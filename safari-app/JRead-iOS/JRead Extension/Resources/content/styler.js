@@ -2445,14 +2445,20 @@ html [${ARTICLE_ATTR}="1"] [${SEL_TOOLBAR_PIN_ATTR}="1"] {
 /* v2.5.46：標題斷行不沿用站方的 text-wrap: balance。balance 把標題平衡成等長
    幾行，中文長標題在卡片寬度一半左右就折行（Readwise Reader 的
    .document-content h1/h2/h3 { text-wrap: balance }，Jimmy 2026-11-23 回報副標題
-   「在一半就折行」）。改用 pretty：第一行排滿、只避免末行剩孤字。先寫 auto 當退路
-   ——不支援 pretty 的引擎（Safari 26 以前）丟掉第二條，仍會蓋掉站方的 balance。
-   只管 text-wrap-style，不動 text-wrap-mode（站方 nowrap 另有用途，不在本規則）。 */
-[${ARTICLE_ATTR}="1"] :is(h1, h2, h3, h4, h5, h6),
-[data-jread-promoted-outside="1"] :is(h1, h2, h3, h4, h5, h6),
-:is(h1, h2, h3, h4, h5, h6)[data-jread-promoted-outside="1"] {
+   「在一半就折行」）。
+   v3.8.3：範圍擴到卡片內所有文字、值從 pretty 改成 auto。Safari 的 pretty 為了避免
+   末行過短會整段提早斷行（Playwright WebKit 實測 620px 寬的段落每行只排到 544px，
+   Chromium 的 pretty 只調最後幾行、每行照樣排滿），站方的 text-pretty（X 長文的
+   p.text-pretty，Jimmy 2026-11-29 Safari 截圖「進入閱讀模式後，文字寬度受限」）
+   與 v2.5.46 自己給標題設的 pretty 都會讓 Safari 的文字只排到卡片約九成寬。
+   text-wrap-style 會繼承，站方可能設在任何一層容器，所以卡片本身與所有子孫都蓋回 auto。
+   代價：Chrome 上標題末行剩孤字時不再自動調整。只管 text-wrap-style，不動
+   text-wrap-mode（站方 nowrap 另有用途，不在本規則）。 */
+[${ARTICLE_ATTR}="1"],
+[${ARTICLE_ATTR}="1"] *,
+[data-jread-promoted-outside="1"],
+[data-jread-promoted-outside="1"] * {
   text-wrap-style: auto !important;
-  text-wrap-style: pretty !important;
 }`;
       const segByline = () => `
 /* v1.0.8：byline meta 區一行正規化（標記由 apply() 結構偵測，見 BYLINE_ATTR
