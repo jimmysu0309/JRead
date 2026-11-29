@@ -283,6 +283,29 @@
     border-radius: 4px; background: rgba(255,214,0,.22); color: inherit; font-size: 11px; font-weight: 700; line-height: 16px; vertical-align: 1px; }
   .jr-card-snippet b { color: var(--text); font-weight: 700; }
   .jr-search-more { height: 1px; }
+  /* v3.8.0：AI 搜尋（工具列 AI 鈕開著＝連結色字＋框線，同 .is-on）；對話：問題靠右泡泡、查了什麼淡色小字、
+     說明一段、每張卡片下面寫列入理由（左側連結色線＋正文字色，不只靠顏色區分） */
+  .jr-tool-ai { font-weight: 700; letter-spacing: .02em; }
+  .jr-tool-ai[hidden], .jr-tool-tags[hidden] { display: none; }
+  .jr-ai-turn { display: flex; flex-direction: column; gap: 10px; margin: 0 0 24px; }
+  .jr-ai-q { display: flex; justify-content: flex-end; }
+  .jr-ai-q-text {
+    max-width: 85%; padding: 8px 14px; border-radius: 16px 16px 4px 16px;
+    background: var(--card); border: 1px solid var(--line); color: var(--text);
+    font-size: 15px; font-weight: 600; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  .jr-ai-steps { display: flex; flex-direction: column; gap: 2px; padding: 0 2px; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .jr-ai-step::before { content: '·'; display: inline-block; width: 12px; font-weight: 700; }
+  .jr-ai-thinking { animation: jr-ai-pulse 1.4s ease-in-out infinite; }
+  @keyframes jr-ai-pulse { 50% { opacity: .45; } }
+  @media (prefers-reduced-motion: reduce) { .jr-ai-thinking { animation: none; } }
+  .jr-ai-answer, .jr-ai-outro, .jr-ai-error { margin: 0; padding: 0 2px; font-size: 15px; line-height: 1.7; color: var(--text); white-space: pre-line; overflow-wrap: anywhere; }
+  .jr-ai-outro { font-size: 14px; color: var(--muted); }
+  .jr-ai-items { display: flex; flex-direction: column; gap: 12px; }
+  .jr-ai-reason {
+    margin-top: 8px; padding-left: 10px; border-left: 2px solid var(--link);
+    font-size: calc(13.5px * var(--jr-feed-scale, 1)); line-height: 1.6; color: var(--text);
+  }
 
   /* v3.1.0：卡片副標＝作者 · 網站（太長時截這段）＋日期（不截）；摘要兩行 */
   .jr-card-meta { display: flex; align-items: baseline; min-width: 0; }
@@ -394,6 +417,7 @@
   <!-- v3.1.0：清單多選（JReader），reader-feed init 掛上 -->
   <script src="reader-select.js"></script>
   <!-- v3.1.0：JReader 書庫工具列（搜尋 / 貼網址 / 標籤），須在 reader-feed 前 -->
+  <script src="reader-ai-search.js"></script>
   <script src="reader-library.js"></script>
   <!-- v3.7.14：卡片右鍵「文章資訊」用同一個面板（清單模式），須在 reader-feed 前 -->
   <script src="reader-info.js"></script>
