@@ -993,6 +993,31 @@
     };
   }
 
+  // v3.8.3：搜尋歷史（JReader SPEC §16，跨裝置同步——Jimmy 2026-11-29 選）。kind＝'text'（關鍵字）/ 'ai'。
+  // action：'list'（預設）/ 'add'（帶 q）/ 'delete'（帶 q，刪一筆）/ 'clear'（清空這一種）。四種都回最新清單
+  // { ok, items: [{ q, at }] }（新到舊）。舊版 JReader 沒有這支（404）→ { ok:false, error:'NO_SERVER' }
+  async function searchHistoryJReader({ token, base, action, kind, q, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const k = kind === 'ai' ? 'ai' : 'text';
+    const act = action || 'list';
+    const query = typeof q === 'string' ? q.trim() : '';
+    if ((act === 'add' || act === 'delete') && !query) return { ok: false, error: 'EMPTY' };
+    let url = apiUrl(base, '/api/v1/search-history') + '?kind=' + k;
+    if (act === 'delete') url += '&q=' + encodeURIComponent(query);
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS,
+      method: act === 'add' ? 'POST' : (act === 'delete' || act === 'clear') ? 'DELETE' : 'GET',
+      url: act === 'add' ? apiUrl(base, '/api/v1/search-history') : url,
+      body: act === 'add' ? () => ({ kind: k, q: query }) : undefined
+    });
+    if (r.result) return r.result;
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
+    const data = await readJsonBody(r.res);
+    const items = data && Array.isArray(data.items) ? data.items.filter((i) => i && typeof i.q === 'string' && i.q) : [];
+    return { ok: true, items: items.map((i) => ({ q: i.q, at: Number(i.at) || 0 })) };
+  }
+
   // GET <base>/api/v1/tags → { ok, tags: [{ name, count }] }
   async function listJReaderTags({ token, base, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
@@ -1901,6 +1926,7 @@
     searchJReader,
     aiSearchJReader,
     aiSearchStatusJReader,
+    searchHistoryJReader,
     AI_SEARCH_TIMEOUT_MS,
     listJReaderTags,
     setJReaderTags,

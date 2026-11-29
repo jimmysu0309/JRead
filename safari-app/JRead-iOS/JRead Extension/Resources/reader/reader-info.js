@@ -25,6 +25,7 @@
   const OPEN_STYLE_ID = '__jread-info-open-style';
   const OPEN_CSS = 'html[' + OPEN_ATTR + '] #__jread-page-indicator, html[' + OPEN_ATTR + '] #__jread-scrub-track' +
     ' { display: none !important; }';
+  const CLOSE_ANIM_MS = 200;  // 收起動畫長度，跟 CSS .panel 的 transition 200ms 一致
   const DRAG_CLOSE_PX = 80;
   const DRAG_SLOP_PX = 6;      // 手指移動多少才判定是拖面板還是捲內容
   const DRAG_FLICK_PX = 24;    // 快速往下甩：至少拉這麼多
@@ -169,6 +170,9 @@
       text-decoration: underline dashed; text-underline-offset: 3px; text-align: left; }
     .pivot:hover { text-decoration-style: solid; }
     .sep { color: var(--muted); }
+    .prog-line { display: flex; align-items: baseline; gap: 12px; }
+    .mark-read { font-size: 13px; }
+    .mark-read:disabled { opacity: .5; cursor: default; }
     .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin: 6px 0 0; }
     .bar > i { display: block; height: 100%; background: var(--link); }
     .seg { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--line); }
@@ -417,6 +421,31 @@
       if (!stale()) toast(doneText(LOCATION_ACTION[loc]) || '已移動', 'success');
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'move', location: loc, doc: Object.assign({}, data) });
     });
+    // v3.8.3：設為已閱讀＝閱讀進度寫成 1（Readwise 相容 PATCH /api/v3/update，與位置記憶寫回同一支 PC.updateReadingProgress）
+    let markingRead = false;
+    async function markRead() {
+      if (markingRead) return;
+      markingRead = true;
+      render();
+      let r;
+      try { r = await PC.updateReadingProgress({ service, creds, id, progress: 1 }); } catch (_) { r = null; }
+      markingRead = false;
+      if (!r || !r.ok) {
+        if (opened) render();
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '設為已閱讀' }) : '設為已閱讀失敗', 'error');
+        return;
+      }
+      data.reading_progress = 1;
+      if (o.docData) o.docData.reading_progress = 1;
+      // 清單快取裡這篇的進度已過時：拿掉，回清單時重抓（同搬資料夾）
+      if (RC && typeof RC.removeFromFeed === 'function' && typeof RC.accountKey === 'function' && storage) {
+        try { await RC.removeFromFeed(storage, RC.accountKey(service, creds), id); } catch (_) {}
+      }
+      if (opened) render();
+      toast('已設為已閱讀', 'success');
+      if (typeof o.onChanged === 'function') o.onChanged({ kind: 'progress', doc: Object.assign({}, data) });
+    }
+
     function move(loc) {
       if (loc === data.location) return Promise.resolve();
       editGen++;
@@ -661,7 +690,18 @@
       // 清單頁開的面板：頁面捲動跟這篇無關，進度用文件記的值
       const p = Math.round((o.feed ? docProgress(data) : currentProgress(win, NS)) * 100);
       const prog = el(doc, 'div');
-      prog.appendChild(doc.createTextNode(p + '%'));
+      const progLine = el(doc, 'div', 'prog-line');
+      progLine.appendChild(doc.createTextNode(p + '%'));
+      // v3.8.3（Jimmy 2026-11-29「文章列表右鍵選單的文章資訊的閱讀進度加入設為已閱讀功能」）：清單頁開的面板才有——
+      // 文章頁的進度跟著捲動位置走，設成 100% 下一次捲動就被位置記憶寫回去
+      if (o.feed && p < 100 && typeof PC.updateReadingProgress === 'function') {
+        const mr = el(doc, 'button', 'linkbtn mark-read', '設為已閱讀');
+        mr.type = 'button';
+        mr.disabled = markingRead;
+        mr.addEventListener('click', markRead);
+        progLine.appendChild(mr);
+      }
+      prog.appendChild(progLine);
       const bar = el(doc, 'div', 'bar');
       const fill = el(doc, 'i');
       fill.style.width = p + '%';
@@ -1037,6 +1077,8 @@
       applyTheme();
       panel.classList.toggle('wide', (win.innerWidth || 0) >= WIDE_MIN_PX);
       panel.classList.toggle('sheet', (win.innerWidth || 0) < WIDE_MIN_PX);
+      cancelHide(); // 收起動畫還沒跑完又打開：取消待會的 display:none
+      if (backdrop) backdrop.style.display = '';
       panel.classList.remove('open');
       hostEl.style.display = 'block';
       doc.documentElement.setAttribute(OPEN_ATTR, '');
@@ -1051,10 +1093,33 @@
       if (!opened) return Promise.resolve();
       opened = false;
       const saving = saveNotes(); // 打到一半就關面板：立刻存
-      if (hostEl) hostEl.style.display = 'none';
       doc.documentElement.removeAttribute(OPEN_ATTR);
+      // v3.8.3（Jimmy 2026-11-29「iOS 文章資訊卡片下拉隱藏的動作沒有動畫，相當不自然」）：原本當下 display:none，
+      // 面板瞬間消失。改成先拿掉 .open 讓 transform 滑出（底部面板往下、抽屜往右；下拉放手時從手指的位置接著往下滑），
+      // 動畫跑完才藏 host。背景遮罩當下就拿掉，滑出途中點得到後面的內容
+      if (backdrop) backdrop.style.display = 'none';
       if (panel) panel.classList.remove('open');
+      scheduleHide();
       return saving;
+    }
+
+    let hideTimer = null;
+    let hideOnEnd = null;
+    function cancelHide() {
+      if (hideTimer) { win.clearTimeout(hideTimer); hideTimer = null; }
+      if (hideOnEnd && panel) { panel.removeEventListener('transitionend', hideOnEnd); hideOnEnd = null; }
+    }
+    function scheduleHide() {
+      cancelHide();
+      if (!hostEl) return;
+      const done = () => {
+        cancelHide();
+        if (!opened && hostEl) hostEl.style.display = 'none';
+      };
+      hideOnEnd = (e) => { if (e.target === panel && e.propertyName === 'transform') done(); };
+      if (panel) panel.addEventListener('transitionend', hideOnEnd);
+      // 沒有動畫（prefers-reduced-motion、面板沒在畫面上）就不會有 transitionend：時間到一律收
+      hideTimer = win.setTimeout(done, CLOSE_ANIM_MS + 80);
     }
 
     function toggle() { if (opened) close(); else open(); }
@@ -1091,6 +1156,7 @@
       const saving = close();
       win.removeEventListener('keydown', onPanelKey, true);
       win.removeEventListener('pagehide', onPageHide);
+      cancelHide();
       if (hostEl && hostEl.parentNode) hostEl.parentNode.removeChild(hostEl);
       hostEl = null;
       return saving;
