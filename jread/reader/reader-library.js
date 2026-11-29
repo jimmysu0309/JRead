@@ -564,6 +564,13 @@
       return (scope ? scope + ' 裡' : '') + '找不到含有「' + q + '」的文章';
     }
 
+    // v3.8.1：搜尋 / AI 畫面的網址帶 tab（replaceState，不多一筆瀏覽紀錄）。從結果點進文章後按瀏覽器「上一頁」
+    // 回到的是這個網址 → feed 啟動時 restoreSearch 從 sessionStorage 叫回查詢 / 對話（Jimmy 2026-11-29「上一頁也要叫回
+    // 對話，關鍵字搜尋一起改」；原本網址停在進入搜尋前的分頁，上一頁回來只剩分頁清單）。離開搜尋由 env.reload / selectTab
+    // 換回分頁網址
+    function markUrlTab(tab) {
+      try { win.history.replaceState(null, '', 'reader.html?tab=' + encodeURIComponent(tab)); } catch (_) {}
+    }
     function exitSearch(reload) {
       if (!searching) return;
       if (typeof env.onViewChange === 'function') env.onViewChange();
@@ -599,6 +606,7 @@
         current = { q, offset: 0, count: 0, done: false };
         renderSort(); // 有沒有要找的字決定「相關」在不在
         rememberSearch(q);
+        markUrlTab(SEARCH_TAB);
         try {
           const from = typeof env.currentTabId === 'function' ? env.currentTabId() : null;
           if (session && from) session.setItem(SEARCH_FROM_KEY, from);
@@ -1040,6 +1048,7 @@
           ui.pending.hidden = true;
           ui.searchHead.hidden = true;
           aiThread = (opts && opts.thread) || { turns: [], history: [], metaById: {} };
+          markUrlTab(AI_TAB);
           renderAi();
         } else {
           aiMode = false;
