@@ -2168,6 +2168,11 @@ html [${ARTICLE_ATTR}="1"] [${SEL_TOOLBAR_PIN_ATTR}="1"] {
   bottom: auto !important;
   margin-right: 0 !important;
   transform: none !important;
+  /* v3.8.2：淡入淡出型輪播（splide--fade / slick fade / swiper fade）不靠平移、
+     靠 opacity:0 藏住非作用中的 slide（站方 CSS 疊在同一格）。上面把 slide 拉回
+     垂直堆疊後，透明的 slide 仍各佔一張圖高——topspeed 10 張圖庫攤成 3.5K px
+     空白（Jimmy 2026-11-29）。攤開就要看得到，與本段「每張 slide 仍可讀」一致 */
+  opacity: 1 !important;
 }
 /* [class*="placeholder"] 解釋：lazy-load wrapper 慣例命名（today.line.me
    實機 Jimmy 截圖揭穿 div.placeholder style="padding-top:75.25%" 撐
