@@ -1377,6 +1377,10 @@
         lib = LIB.attach({
           doc, win: global, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg, createCard,
           attachResultMenu,
+          // v3.8.0：AI 搜尋用的 Gemini key（跟送出時的摘要同一把，storage.sync geminiApiKey；網頁版沒有就不出現）
+          getGeminiKey: () => (typeof browser !== 'undefined' && browser.storage && browser.storage.sync
+            ? Promise.resolve(browser.storage.sync.get({ geminiApiKey: '' })).then((r) => (r && r.geminiApiKey) || '')
+            : ''),
           // v3.4.10：搜尋結果的所在資料夾同步給文章快取（同 showDocs）
           noteDocs: (docs) => { if (RC && typeof RC.noteLocations === 'function') RC.noteLocations(account, docs); },
           currentTabId: () => (currentTab ? currentTab.id : null),

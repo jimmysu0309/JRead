@@ -81,8 +81,8 @@
   // 資料夾標籤放在副標最前面、獨立的小框（Jimmy 2026-11-24：原本接在副標尾端，作者網站一長
   // 就被截掉、也跟作者網站同色看不出來）。有摘錄時拿掉卡片的摘要，不疊四行
   // dateMode 'saved'：依存入日期排序（最新 / 最舊）時卡片日期顯示存入日期，跟排序對得上
-  function createResultCard(doc, document, createCard, terms, dateMode) {
-    const card = createCard(doc, document, { archivable: false, tabId: SEARCH_TAB, showLocation: true, dateMode });
+  function createResultCard(doc, document, createCard, terms, dateMode, tabId) {
+    const card = createCard(doc, document, { archivable: false, tabId: tabId || SEARCH_TAB, showLocation: true, dateMode });
     if (!card) return null;
     if (doc.snippet) {
       const summary = card.querySelector('.jr-card-summary');
@@ -197,6 +197,13 @@
     add.title = '貼網址存文章';
     add.setAttribute('aria-label', '貼網址存文章');
     add.setAttribute('aria-expanded', 'false');
+    // v3.8.0：AI 搜尋切換鈕（有 Gemini key、用 token 連 JReader 時才出現，attach 判斷）
+    const ai = el(document, 'button', 'jr-tool-btn jr-tool-ai', 'AI');
+    ai.type = 'button';
+    ai.hidden = true;
+    ai.title = 'AI 搜尋：用一句話描述想找的文章';
+    ai.setAttribute('aria-label', 'AI 搜尋');
+    ai.setAttribute('aria-pressed', 'false');
     const tags = el(document, 'button', 'jr-tool-btn jr-tool-tags', '標籤');
     tags.type = 'button';
     tags.setAttribute('aria-haspopup', 'menu');
@@ -205,6 +212,7 @@
     close.type = 'button';
     close.setAttribute('aria-label', '收起工具列');
     bar.appendChild(search);
+    bar.appendChild(ai);
     bar.appendChild(add);
     bar.appendChild(tags);
     bar.appendChild(close);
@@ -281,7 +289,7 @@
     svg.appendChild(circle);
     svg.appendChild(line);
     fab.appendChild(svg);
-    return { root, inner, bar, close, fab, search, add, tags, addRow, url, submit, filter, searchHead, searchCount, sortBar, folderBar, pending };
+    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, searchHead, searchCount, sortBar, folderBar, pending };
   }
 
   // env：{ doc, win, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg,
@@ -343,6 +351,7 @@
       ui.fab.hidden = expanded;
       ui.fab.setAttribute('aria-expanded', expanded ? 'true' : 'false');
       doc.body.classList.toggle('jr-tools-open', expanded);
+      if (expanded) refreshAiAvailability(); // 設定頁剛填好 Gemini key：下次打開工具列就看得到 AI 鈕
       if (expanded && (!opts || opts.focus !== false)) ui.search.focus();
       if (!expanded && menu) closeTagMenu();
       syncKeyboard();
@@ -354,6 +363,14 @@
       const clearTag = !!(opts && opts.clearTag && activeTag);
       // 停頓中還沒送出的搜尋一起取消，不然收起後才在背景搜尋、清單被換掉
       if (debounce) { win.clearTimeout(debounce); debounce = null; }
+      // AI 搜尋中：× / Esc＝結束這串對話、回到分頁清單
+      if (aiMode) {
+        setAiMode(false);
+        setAddOpen(false);
+        setExpanded(false);
+        ui.fab.focus();
+        return;
+      }
       if (clearTag) { activeTag = null; renderFilterChip(); }
       ui.search.value = '';
       if (searching) searchOrBrowse('');
@@ -438,7 +455,7 @@
     ui.close.addEventListener('click', () => collapse({ clearTag: true }));
     // 只用標籤瀏覽（沒有搜尋字）時點外面照樣收：畫面上沒有要留著的搜尋字，圓鈕藍框提醒還在篩選
     doc.addEventListener('pointerdown', (e) => {
-      if (!expanded || (searching && hasQuery()) || !ui.addRow.hidden) return;
+      if (!expanded || aiMode || (searching && hasQuery()) || !ui.addRow.hidden) return;
       const t = e.target;
       if (ui.root.contains(t) || ui.fab.contains(t) || (menu && menu.el.contains(t))) return;
       setExpanded(false);
@@ -654,6 +671,7 @@
     }
 
     ui.search.addEventListener('input', () => {
+      if (aiMode) return; // AI 搜尋按 Enter 才送出（每問一次都花 Gemini 用量）
       if (debounce) win.clearTimeout(debounce);
       const q = ui.search.value.trim();
       debounce = win.setTimeout(() => {
@@ -681,6 +699,7 @@
         escapeSearch();
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        if (aiMode) { runAi(ui.search.value.trim()); return; }
         if (debounce) { win.clearTimeout(debounce); debounce = null; }
         const q = ui.search.value.trim();
         if (canQuery(q)) searchOrBrowse(q);
@@ -914,10 +933,192 @@
       setExpanded(true);
     });
 
+    // ---- AI 搜尋（v3.8.0；問 AI 的流程與單一回合畫面在 reader-ai-search.js）----
+    // 工具列「AI」鈕切換：搜尋框改成問句輸入、按 Enter 送出；畫面是一串對話（問題、查了什麼、說明、
+    // 每張卡片下面寫列入理由），可以接著追問。跟關鍵字搜尋共用「searching」狀態（分頁列藏起來、自動更新
+    // 與多選都當成搜尋畫面）。對話存 sessionStorage：從結果卡片點進文章再退回（?tab=ai）原樣叫回、不重問
+    const AI = global.__JReadReaderAiSearch ||
+      (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-ai-search.js') : null);
+    const AI_TAB = AI ? AI.AI_TAB : 'ai';
+    const AI_STATE_KEY = AI ? AI.STATE_KEY : 'jread:aiThread';
+    const SEARCH_PLACEHOLDER = ui.search.placeholder;
+    const AI_PLACEHOLDER = '問 AI 找文章';
+    let aiMode = false;
+    let aiKey = '';
+    let aiThread = null; // { turns: [turn], history: Gemini contents, metaById }
+    let aiBusy = false;
+    let aiGen = 0;
+    // 能不能用：模組在、MCP 收得到 token（網頁版的 host session 不行，JReader MCP 不收 cookie）、有 Gemini key
+    const aiUsable = () => !!AI && !!creds.token && creds.token !== PC.HOST_SESSION_TOKEN && typeof env.getGeminiKey === 'function';
+    function refreshAiAvailability() {
+      if (!aiUsable()) { ui.ai.hidden = !aiMode; return; }
+      Promise.resolve().then(() => env.getGeminiKey()).then((k) => {
+        aiKey = typeof k === 'string' ? k.trim() : '';
+        ui.ai.hidden = !aiKey && !aiMode;
+      }, () => {});
+    }
+    refreshAiAvailability();
+
+    function saveAi() {
+      if (!session || !aiThread) return;
+      const turns = aiThread.turns.filter((t) => t.status !== 'running');
+      try {
+        session.setItem(AI_STATE_KEY, JSON.stringify({ turns, history: aiThread.history, metaById: aiThread.metaById }));
+      } catch (_) {
+        // 超過容量：不存追問用的 history，畫面照樣叫得回來
+        try { session.setItem(AI_STATE_KEY, JSON.stringify({ turns, history: [], metaById: {} })); } catch (__) {}
+      }
+    }
+    function loadAi() {
+      let st = null;
+      try { st = session ? JSON.parse(session.getItem(AI_STATE_KEY) || 'null') : null; } catch (_) { st = null; }
+      if (!st || !Array.isArray(st.turns) || !st.turns.length) return null;
+      return {
+        turns: st.turns.filter((t) => t && t.status !== 'running'),
+        history: Array.isArray(st.history) ? st.history : [],
+        metaById: st.metaById && typeof st.metaById === 'object' ? st.metaById : {}
+      };
+    }
+
+    // 結果卡片：沿用 feed 卡片＋右鍵選單；刪除就從對話裡拿掉、搬資料夾就更新存著的文件
+    function aiCard(d) {
+      const card = createResultCard(d, doc, env.createCard, [], null, AI_TAB);
+      if (!card || typeof env.attachResultMenu !== 'function') return card;
+      env.attachResultMenu(card, d, {
+        changed: (nd) => {
+          if (!aiThread) return;
+          for (const t of aiThread.turns) {
+            if (!Array.isArray(t.items)) continue;
+            if (nd) { for (const it of t.items) if (it.id === d.id) it.doc = nd; }
+            else t.items = t.items.filter((it) => it.id !== d.id);
+          }
+          saveAi();
+          renderAi();
+        }
+      });
+      return card;
+    }
+    function renderAi() {
+      env.listEl.textContent = '';
+      const turns = aiThread ? aiThread.turns : [];
+      if (!turns.length) {
+        env.showMsg('用一句話描述想找的文章，AI 會搜尋你的書庫，並說明每一篇為什麼列入', false);
+        return;
+      }
+      env.hideMsg();
+      for (const t of turns) env.listEl.appendChild(AI.renderTurn(doc, t, aiCard));
+    }
+
+    function setAiMode(on, opts) {
+      on = !!on;
+      if (on && !AI) return;
+      if (on !== aiMode) {
+        if (on) {
+          if (debounce) { win.clearTimeout(debounce); debounce = null; }
+          if (searching) exitSearch(false); // 關鍵字搜尋 / 標籤瀏覽先離開（不重載分頁清單，馬上換成 AI 畫面）
+          if (activeTag) { activeTag = null; renderFilterChip(); }
+          if (!(opts && opts.thread)) {
+            try {
+              const from = typeof env.currentTabId === 'function' ? env.currentTabId() : null;
+              if (session && from) session.setItem(SEARCH_FROM_KEY, from);
+            } catch (_) {}
+          }
+          if (typeof env.onViewChange === 'function') env.onViewChange();
+          env.cancelPending();
+          aiMode = true;
+          searching = true;
+          doc.body.classList.add('jr-searching', 'jr-ai-mode');
+          tabsEl.hidden = true;
+          ui.pending.hidden = true;
+          ui.searchHead.hidden = true;
+          aiThread = (opts && opts.thread) || { turns: [], history: [], metaById: {} };
+          renderAi();
+        } else {
+          aiMode = false;
+          aiGen++;
+          aiBusy = false;
+          aiThread = null;
+          try { if (session) session.removeItem(AI_STATE_KEY); } catch (_) {}
+          doc.body.classList.remove('jr-ai-mode');
+          env.hideMsg();
+          exitSearch(!(opts && opts.reload === false));
+        }
+      }
+      ui.search.value = '';
+      ui.ai.classList.toggle('is-on', aiMode);
+      ui.ai.setAttribute('aria-pressed', aiMode ? 'true' : 'false');
+      ui.ai.hidden = !aiMode && !aiKey;
+      ui.tags.hidden = aiMode; // AI 自己決定怎麼篩，標籤篩選不套
+      ui.search.placeholder = aiMode ? AI_PLACEHOLDER : SEARCH_PLACEHOLDER;
+      ui.search.setAttribute('aria-label', aiMode ? 'AI 搜尋' : '搜尋文章');
+      ui.search.enterKeyHint = aiMode ? 'send' : 'search';
+    }
+    ui.ai.addEventListener('click', () => {
+      setAiMode(!aiMode);
+      ui.search.focus();
+    });
+
+    async function runAi(q) {
+      if (!aiMode || aiBusy || !q || !aiThread) return;
+      const gen = aiGen;
+      const thread = aiThread;
+      aiBusy = true;
+      const turn = { question: q, steps: [], status: 'running' };
+      thread.turns.push(turn);
+      ui.search.value = '';
+      env.hideMsg();
+      if (thread.turns.length === 1) env.listEl.textContent = '';
+      let node = AI.renderTurn(doc, turn, aiCard);
+      env.listEl.appendChild(node);
+      if (typeof node.scrollIntoView === 'function') { try { node.scrollIntoView({ block: 'start' }); } catch (_) {} }
+      const update = () => {
+        if (gen !== aiGen) return;
+        const next = AI.renderTurn(doc, turn, aiCard);
+        if (node.parentNode) node.parentNode.replaceChild(next, node);
+        node = next;
+      };
+      let r;
+      try {
+        r = await AI.run({
+          question: q, history: thread.history, metaById: thread.metaById, apiKey: aiKey, PC, rw,
+          onStep: (label) => { turn.steps.push(label); update(); }
+        });
+      } catch (_) { r = { ok: false, error: 'HTTP' }; }
+      if (gen !== aiGen) return;
+      if (r && r.ok) {
+        // 卡片要縮圖、摘要、資料夾：抓完整文件（抓不到退回工具結果裡的欄位）
+        const docs = await Promise.all(r.items.map((it) => Promise.resolve()
+          .then(() => PC.getJReaderDocument(Object.assign({ id: it.id }, rw)))
+          .then((x) => (x && x.ok && x.doc) || null, () => null)));
+        if (gen !== aiGen) return;
+        turn.items = r.items.map((it, i) => ({ id: it.id, reason: it.reason, doc: docs[i] || AI.metaToDoc(r.metaById[it.id]) }))
+          .filter((it) => it.doc);
+        turn.intro = r.intro;
+        turn.outro = r.outro;
+        turn.status = 'done';
+        thread.history = r.history;
+        thread.metaById = r.metaById;
+        if (typeof env.noteDocs === 'function') env.noteDocs(docs.filter(Boolean));
+      } else {
+        turn.status = 'error';
+        turn.error = AI.errorText(r);
+      }
+      aiBusy = false;
+      update();
+      saveAi();
+    }
+
     // 文章頁退出回 reader.html?tab=search：叫回上次的查詢。回 true＝已接手，feed 不必載入分頁
     function restoreSearch(search) {
       let tab = null;
       try { tab = new URLSearchParams(search || '').get('tab'); } catch (_) {}
+      if (tab === AI_TAB) {
+        const st = loadAi();
+        if (!st || !AI) return false;
+        setExpanded(true, { focus: false });
+        setAiMode(true, { thread: st });
+        return true;
+      }
       if (tab !== SEARCH_TAB) return false;
       let q = null;
       try { q = session ? session.getItem(LAST_SEARCH_KEY) : null; } catch (_) { q = null; }
@@ -943,6 +1144,9 @@
       isPending: (id) => pendingIds.has(String(id)),
       hasPending: () => pendingIds.size > 0, // 清單自動更新等抓取結束再做（reader-feed autoRefresh）
       isSearching: () => searching,
+      isAiMode: () => aiMode,
+      setAiMode,
+      runAi,
       isExpanded: () => expanded,
       setExpanded,
       collapse,
