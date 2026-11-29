@@ -145,7 +145,8 @@
   // 由 reader-feed LATER_TEXT 自己帶
   const ACTION_DONE = Object.freeze({
     archive: '已封存', later: '已加入 Later', inbox: '已移回 Inbox',
-    trash: '已移到垃圾桶', restore: '已還原', purge: '已永久刪除'
+    trash: '已移到垃圾桶', restore: '已還原', purge: '已永久刪除',
+    read: '已設為已閱讀' // v3.8.5：清單右鍵與文章資訊面板的「設為已閱讀」
   });
 
   // 垃圾桶保留天數：JReader 每篇文件都帶 trash_keep_days（伺服器 src/store.ts TRASH_KEEP_DAYS 的值）。

@@ -451,6 +451,9 @@
   let selectHook = null;
   // v3.7.14：卡片右鍵「文章資訊」（Jimmy 2026-11-28；reader-info.js 的面板以清單模式開，JReader 才有）
   let infoHook = null;
+  // v3.8.5：卡片右鍵「設為已閱讀」（Jimmy 2026-11-29「右鍵選單也加上設為已閱讀」）。能寫閱讀進度的服務
+  // （Readwise、JReader：PC.supportsProgressWrite）才有，init 設定；{ can(doc), run(doc, card) }
+  let markReadHook = null;
 
   // 沒有任何動作時右鍵保留瀏覽器原生選單；有「刪除」等選單項時才接管
   // v3.1.0：有原始網址就多一項「開啟原始網址」（排第一個、不經 onPick，本頁直接開新分頁），所有服務都有
@@ -465,6 +468,7 @@
     if (caps.inbox) items.push({ kind: 'inbox', label: INBOX_TEXT.menu });
     if (caps.archive) items.push({ kind: 'archive', label: '封存' });
     if (caps.restore) items.push({ kind: 'restore', label: '還原' });
+    if (markReadHook && !caps.restore && markReadHook.can(doc)) items.push({ kind: 'markread', label: '設為已閱讀' });
     if (selectHook) items.push({ kind: 'select', label: '選取' });
     if (caps.trash) items.push({ kind: 'trash', label: '刪除', danger: true });
     if (caps.purge) items.push({ kind: 'purge', label: '永久刪除', danger: true });
@@ -473,8 +477,11 @@
       if (kind === 'source') { RCM.openSourceUrl(win, doc); return undefined; }
       if (kind === 'info') { if (infoHook) infoHook.open(doc); return undefined; }
       if (kind === 'select') { if (selectHook) selectHook.start(card); return undefined; }
+      if (kind === 'markread') { if (markReadHook) return markReadHook.run(doc, card); return undefined; }
       return onPick(kind);
     };
+    // 「設為已閱讀」做完（doc.reading_progress 變 1）就不再列：每次開選單時重算
+    const menuItems = () => items.filter((it) => it.kind !== 'markread' || (markReadHook && markReadHook.can(doc)));
     CARD_ACTIONS.set(card, { kinds: new Set(items.map((it) => it.kind)), pick });
     // 觸控長按（v3.2.7，Jimmy 2026-11-25「iOS 文章列表長按卡片要跳選單，不是選文字」）：
     // iOS WebKit 長按不送 contextmenu，只會進文字選取 / 系統連結選單，右鍵選單永遠叫不出來。
@@ -494,7 +501,7 @@
         lp = null;
         if (card.classList.contains('is-busy') || card.classList.contains('is-swiping')) return;
         lpOpenedAt = Date.now();
-        openCardMenu(card, x, y, items, pick);
+        openCardMenu(card, x, y, menuItems(), pick);
       }, LONG_PRESS_MS) };
     });
     card.addEventListener('pointermove', (e) => {
@@ -512,7 +519,7 @@
       e.preventDefault();
       clearSelectionInCard(card);
       if (Date.now() - lpOpenedAt < LONG_PRESS_CLICK_GUARD_MS) return;
-      openCardMenu(card, e.clientX, e.clientY, items, pick);
+      openCardMenu(card, e.clientX, e.clientY, menuItems(), pick);
     });
   }
 
@@ -1460,6 +1467,31 @@
               });
             } catch (_) { infoPanel = null; }
             if (infoPanel) infoPanel.open();
+          }
+        };
+      }
+
+      // v3.8.5：卡片右鍵「設為已閱讀」＝閱讀進度寫成 1（PC.updateReadingProgress，與位置記憶寫回、文章資訊面板同一支）。
+      // 分頁清單、搜尋結果、同作者 / 同網域、AI 結果的卡片都經 attachContextMenu，一起有。垃圾桶裡的、已經讀完的不列。
+      // 成功：清單快取拿掉這篇；搜尋中重跑查詢（AI 對話不重問）；分頁清單用畫面上那份重畫再背景更新（Progress 分頁會依伺服器結果增減）
+      if (typeof PC.supportsProgressWrite === 'function' && PC.supportsProgressWrite(service) && typeof PC.updateReadingProgress === 'function') {
+        markReadHook = {
+          can: (d) => !!d && d.id != null && !d.deleted_at && !(Number(d.reading_progress) >= 1),
+          run: async (d, card) => {
+            if (card) card.classList.add('is-busy');
+            let r;
+            try { r = await PC.updateReadingProgress({ service, creds, id: String(d.id), progress: 1 }); } catch (_) { r = null; }
+            if (card) card.classList.remove('is-busy');
+            if (!r || !r.ok) { toast(archiveErrorMessage(r, '設為已閱讀'), 'error'); return; }
+            d.reading_progress = 1;
+            if (RC) { try { await RC.removeFromFeed(local, account, d.id); } catch (_) {} }
+            toast(DONE.read, 'success');
+            if (lib && lib.isSearching()) { if (!(typeof lib.isAiMode === 'function' && lib.isAiMode())) lib.refreshSearch(); return; }
+            const cfg = currentTab || initialTab;
+            if (shown && shown.cfg === cfg) {
+              showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) ? Object.assign({}, x, { reading_progress: 1 }) : x)), cfg);
+            }
+            loadList(cfg, { refresh: true, silent: true });
           }
         };
       }
