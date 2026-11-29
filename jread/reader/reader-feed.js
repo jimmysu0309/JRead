@@ -1288,12 +1288,17 @@
         // 有快取時，背景更新失敗只跳 toast、不把清單換成錯誤訊息。API 可能比讀快取
         // 還早失敗（離線時 fetch 當場 reject）——先等快取讀完再決定，離線才看得到清單。
         // 空的快取比照沒有快取：顯示載入失敗，不顯示「目前沒有文章」
+        // v3.8.6：裝置沒有網路時（飛航模式），畫面上已經是快取清單就不跳錯誤 toast——離線閱讀
+        // 本來就是設計好的情境，使用者自己知道沒網路（Jimmy 2026-11-30）。伺服器連不上（裝置有網路）
+        // 照舊跳 toast，文案由 serviceErrorMessage 分「沒有網路連線」／「連不上伺服器」
+        const offline = () => !!(PC && typeof PC.isDeviceOffline === 'function' && PC.isDeviceOffline());
         const fail = (withCache, withoutCache) => {
           if (silent) return;
           cacheRead.then((docs) => {
             if (gen !== loadGen) return;
             if (usable(docs) || (refresh && docs)) { // 背景更新：畫面上已經是清單（可能真的是空的），只跳 toast
               if (cachedSig === null) { cachedSig = RC.feedSignature(docs); showDocs(docs, cfg); }
+              if (offline()) return;
               toast(withCache, 'error');
             } else {
               showMsg(withoutCache, true);
@@ -1332,6 +1337,7 @@
           freshArrived = true;
           // list fetch reject（iOS 偶發）：surface 出來，不要卡在「載入中…」
           const detail = String(err && err.message || err);
+          if (offline()) { fail('沒有網路連線，更新清單失敗', '沒有網路連線，載入失敗'); return; }
           fail('更新清單失敗：' + detail, '載入失敗：' + detail);
         });
       }

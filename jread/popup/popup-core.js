@@ -1820,12 +1820,21 @@
     return !!result && (result.error === 'TIMEOUT' ||
       (result.error === 'NETWORK' && result.message === 'TIMEOUT'));
   }
+  // v3.8.6：裝置本身沒有網路（navigator.onLine === false：飛航模式、Wi-Fi 與行動網路都關）。
+  // Jimmy 2026-11-30 回報 iOS App 飛航模式下清單跳「網路錯誤，更新清單失敗」——要分得出
+  //「手機沒網路」與「伺服器連不上」。onLine 只在確定斷線時是 false；true 不保證連得到
+  //（例如 Wi-Fi 要登入），所以只拿 false 當訊號，true 時歸到「連不上伺服器」
+  function isDeviceOffline() {
+    try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch (_) { return false; }
+  }
   function serviceErrorMessage(result, opts) {
     const action = (opts && opts.action) || '載入';
     if (result && (result.error === 'AUTH' || result.error === 'NO_CREDENTIALS')) return '登入憑證無效或已過期';
     if (result && result.error === 'CONFIG') return `此版本未內建 Instapaper 金鑰，無法${action}`;
     if (isTimeoutResult(result)) return `伺服器沒有回應，${action}失敗，請再試一次`;
-    if (result && result.error === 'NETWORK') return `網路錯誤，${action}失敗，請稍後再試`;
+    if (result && result.error === 'NETWORK') {
+      return isDeviceOffline() ? `沒有網路連線，${action}失敗` : `連不上伺服器，${action}失敗，請稍後再試`;
+    }
     if (result && result.error === 'RATE_LIMIT') return `${(opts && opts.service === 'jreader') ? 'JReader' : 'Readwise'} 請求太頻繁，${action}失敗，請稍候一分鐘再試`;
     const detail = result && result.status ? `（HTTP ${result.status}）` : '';
     return `${action}失敗${detail}`;
@@ -1965,6 +1974,7 @@
     saveResultToast,
     serviceErrorMessage,
     isTimeoutResult,
+    isDeviceOffline,
     saveDocumentFlow,
     SAVE_PROGRESS,
     SAVE_PROGRESS_TOAST_ID,

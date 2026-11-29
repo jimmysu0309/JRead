@@ -6243,10 +6243,15 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
     };
     const alt = squash(media.getAttribute && media.getAttribute('alt'));
     let branch = media;
+    // v3.8.6：圖是容器裡最後的內容（字都排在圖前面）時繼續往上爬，找緊接在容器後面的圖說。
+    // Wired 分欄頁首：header > [grid > [標題列, 首圖格], grid > [圖說]]——圖那一支前面有
+    // 標題、後面沒東西，圖說在外層的下一個兄弟。爬過這種層以後 branch 會帶字（都在圖前面），
+    // 不再用「圖那一支帶字」擋；改由 tailMode 的條件把關：候選必須緊接、不能大半是連結
+    let tailMode = false;
     for (let k = 0; k < DIV_CAP_MAX_CLIMB; k++) {
       const parent = branch.parentElement;
       if (!parent || parent === articleEl || !articleEl.contains(parent)) return null;
-      if (visTxt(branch)) return null; // 圖那一支帶字（圖在段落裡）；沒畫出來的字不算（arstechnica 燈箱副本）
+      if (!tailMode && visTxt(branch)) return null; // 圖那一支帶字（圖在段落裡）；沒畫出來的字不算（arstechnica 燈箱副本）
       let cand = null;
       let multi = false;
       for (let s = branch.nextElementSibling; s; s = s.nextElementSibling) {
@@ -6277,7 +6282,22 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         while (s && s !== cand && (hidden(s) || (!txt(s) && !s.matches(DIV_CAP_MEDIA_SEL) && !s.querySelector(DIV_CAP_MEDIA_SEL)))) s = s.nextElementSibling;
         adjacent = s === cand;
       }
-      if (prevText && !adjacent) return null;
+      if (prevText && !cand) {
+        // 圖那一支後面沒有帶字的兄弟、前面有 → 圖是這個容器的尾巴，往上一層找
+        tailMode = true;
+        branch = parent;
+        continue;
+      }
+      if (tailMode && cand) {
+        let s = branch.nextElementSibling;
+        while (s && s !== cand && (hidden(s) || (!txt(s) && !s.matches(DIV_CAP_MEDIA_SEL) && !s.querySelector(DIV_CAP_MEDIA_SEL)))) s = s.nextElementSibling;
+        if (s !== cand) return null;
+        // 大半是連結的一行（標籤列、延伸閱讀）不是圖說
+        let linkLen = 0;
+        for (const a of cand.querySelectorAll('a[href]')) linkLen += txt(a).length;
+        if (linkLen > txt(cand).length * 0.5) return null;
+      }
+      if (prevText && !adjacent && !tailMode) return null;
       if (cand) {
         if (!candOk(cand)) return null;
         if (!win || !win.getComputedStyle) return null;
