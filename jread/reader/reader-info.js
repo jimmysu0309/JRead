@@ -442,7 +442,7 @@
         try { await RC.removeFromFeed(storage, RC.accountKey(service, creds), id); } catch (_) {}
       }
       if (opened) render();
-      toast('已設為已閱讀', 'success');
+      toast(doneText('read'), 'success');
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'progress', doc: Object.assign({}, data) });
     }
 
