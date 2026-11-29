@@ -738,7 +738,7 @@
   //     HTTP；validateReadwiseToken 沒有 429 分類——都是收斂前的既有行為，刻意不統一）
   // 回 { result }（已分類的錯誤，呼叫端直接 return）或 { res }（交給呼叫端判讀）。
   // rateLimitResult 是 function declaration（定義在下方），hoist 後可用。
-  async function readwiseRequest({ token, fetchImpl, precheck, url, method, body, keepalive, timeoutMs, defaultTimeoutMs, classify } = {}) {
+  async function readwiseRequest({ token, fetchImpl, precheck, url, method, body, keepalive, timeoutMs, defaultTimeoutMs, classify, headers } = {}) {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) return { result: { ok: false, error: 'NO_FETCH' } };
     if (!token || typeof token !== 'string' || !token.trim()) {
@@ -755,6 +755,8 @@
     } else {
       opts.headers = { 'Authorization': `Token ${token.trim()}` };
     }
+    // v3.8.0：額外 header（AI 搜尋帶 X-Gemini-Key）；沒給＝與之前完全相同
+    if (headers && typeof headers === 'object') Object.assign(opts.headers, headers);
     if (typeof body === 'function') {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body());
@@ -939,6 +941,55 @@
       results: data && Array.isArray(data.results) ? data.results : [],
       // 摘錄要標粗的字（伺服器依查詢語法算好；reader-library highlightTerms 直接用）
       terms: data && Array.isArray(data.terms) ? data.terms.filter((t) => typeof t === 'string') : []
+    };
+  }
+
+  // ---- v3.8.0 AI 搜尋（JReader 伺服器端跑；JReader SPEC §15）----
+  // 流程（Gemini ↔ JReader MCP 唯讀工具）住在 JReader `src/ai-search.ts`，JRead 只送問題、畫回答。
+  // AI 供應商同摘要（Gemini flash-lite）：有自己設定的 geminiApiKey 就經 X-Gemini-Key 帶上（優先），
+  // 沒有就用使用者在 JReader 總覽頁存的那把（網頁版走這條，host session 照樣能用）。
+  // 6 輪來回、每輪 Gemini 最多 60 秒 → 時限放寬到 180 秒
+  const AI_SEARCH_TIMEOUT_MS = 180000;
+  // GET <base>/api/v1/ai-search → { ok, storedKey }：這個帳號有沒有在伺服器存 key（決定要不要顯示 AI 鈕）。
+  // 舊版 JReader 沒有這支（404）→ { ok:false, error:'NO_SERVER' }
+  async function aiSearchStatusJReader({ token, base, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'GET',
+      url: apiUrl(base, '/api/v1/ai-search')
+    });
+    if (r.result) return r.result;
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
+    const data = await readJsonBody(r.res);
+    return { ok: true, storedKey: !!(data && data.stored_key) };
+  }
+  // POST <base>/api/v1/ai-search { question, history } → { ok, text, metaById, history, steps }。
+  // 錯誤碼：NO_KEY（409，兩邊都沒 key）/ AUTH（Gemini key 無效；JReader token 無效是 JREADER_AUTH）/ RATE_LIMIT /
+  // TIMEOUT / EMPTY / NO_SERVER（舊版 JReader）/ NETWORK / HTTP
+  const AI_SEARCH_ERRORS = { NO_GEMINI_KEY: 'NO_KEY', GEMINI_AUTH: 'AUTH', GEMINI_RATE_LIMIT: 'RATE_LIMIT', GEMINI_TIMEOUT: 'TIMEOUT', GEMINI_EMPTY: 'EMPTY', GEMINI_NETWORK: 'NETWORK' };
+  async function aiSearchJReader({ token, base, question, history, geminiKey, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const key = typeof geminiKey === 'string' ? geminiKey.trim() : '';
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: AI_SEARCH_TIMEOUT_MS, method: 'POST',
+      url: apiUrl(base, '/api/v1/ai-search'),
+      headers: key ? { 'X-Gemini-Key': key } : undefined,
+      body: () => ({ question, history: Array.isArray(history) ? history : [] })
+    });
+    if (r.result) return r.result.error === 'AUTH' ? Object.assign({}, r.result, { error: 'JREADER_AUTH' }) : r.result;
+    const data = await readJsonBody(r.res);
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    if (!r.res.ok) {
+      const code = data && typeof data.error === 'string' ? data.error : '';
+      return { ok: false, status: r.res.status, error: AI_SEARCH_ERRORS[code] || 'HTTP', code };
+    }
+    return {
+      ok: true,
+      text: data && typeof data.text === 'string' ? data.text : '',
+      metaById: data && data.metaById && typeof data.metaById === 'object' ? data.metaById : {},
+      history: data && Array.isArray(data.history) ? data.history : [],
+      steps: data && Array.isArray(data.steps) ? data.steps : []
     };
   }
 
@@ -1848,6 +1899,9 @@
     supportsLibraryTools,
     supportsExtensionReader,
     searchJReader,
+    aiSearchJReader,
+    aiSearchStatusJReader,
+    AI_SEARCH_TIMEOUT_MS,
     listJReaderTags,
     setJReaderTags,
     saveUrlToJReader,
