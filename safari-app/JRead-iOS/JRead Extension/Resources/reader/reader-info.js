@@ -26,6 +26,9 @@
   const OPEN_CSS = 'html[' + OPEN_ATTR + '] #__jread-page-indicator, html[' + OPEN_ATTR + '] #__jread-scrub-track' +
     ' { display: none !important; }';
   const DRAG_CLOSE_PX = 80;
+  const DRAG_SLOP_PX = 6;      // 手指移動多少才判定是拖面板還是捲內容
+  const DRAG_FLICK_PX = 24;    // 快速往下甩：至少拉這麼多
+  const DRAG_FLICK_V = 0.5;    // 快速往下甩：放手前速度（px/ms）
   const NOTES_SAVE_MS = 800; // 筆記停頓多久自動存
   // 閱讀速度（成人默讀一般文章）：
   // - 英文 238 詞／分：Brysbaert 2019 統合分析（190 篇研究、1.9 萬人）非小說的平均值
@@ -542,6 +545,7 @@
       panel = el(doc, 'aside', 'panel');
       panel.setAttribute('role', 'dialog');
       panel.setAttribute('aria-label', '文章資訊');
+      attachSheetTouchDrag(panel);
       shadow.appendChild(backdrop);
       shadow.appendChild(panel);
       doc.documentElement.appendChild(hostEl);
@@ -906,9 +910,17 @@
       return wrap;
     }
 
+    // 底部面板拖曳收起。
+    // 滑鼠：只有把手能拖（pointer 事件）。
+    // 觸控（v3.7.17，Jimmy 2026-11-29「下拉要隱藏，目前只有點卡片以外的地方才隱藏」）：整個面板都能往下拉——
+    // 原本只有 40×5px 的把手接拖曳，手指幾乎按不到。面板內容捲在最上面（scrollTop ≤ 0）時往下拉＝拖面板，
+    // 其餘照常捲內容；同一筆手勢先往上捲回頂端再繼續往下拉，也會接成拖面板（iOS 原生 sheet 的手感）。
+    // 從把手起手一律拖面板；從輸入框 / 筆記起手不接（留給選字、捲 textarea）。
+    // 拉超過 DRAG_CLOSE_PX，或快速往下甩（≥ DRAG_FLICK_PX 且速度 ≥ DRAG_FLICK_V）就收起
     function attachDrag(grab) {
       let start = null;
       grab.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch') return; // 觸控走面板層的 touch 事件
         if (!panel.classList.contains('sheet')) return;
         start = e.clientY;
         try { grab.setPointerCapture(e.pointerId); } catch (_) {}
@@ -928,6 +940,61 @@
       };
       grab.addEventListener('pointerup', end);
       grab.addEventListener('pointercancel', end);
+    }
+
+    function attachSheetTouchDrag(p) {
+      let t = null; // { x, y, lastY, lastT, v, mode: null|'drag'|'scroll'|'pass', originY, onGrab }
+      // 可打字元素判定：單一資料源 NS.isTextInputTarget（監聽掛在 shadow 裡，e.target 就是實際元素）
+      const startsInEditable = (e) => !!(NS && typeof NS.isTextInputTarget === 'function' && NS.isTextInputTarget(e.target));
+      const reset = () => { p.style.transition = ''; p.style.transform = ''; };
+      p.addEventListener('touchstart', (e) => {
+        t = null;
+        if (!p.classList.contains('sheet') || !e.touches || e.touches.length !== 1) return;
+        if (startsInEditable(e)) return;
+        const tp = e.touches[0];
+        const path = typeof e.composedPath === 'function' ? e.composedPath() : [e.target];
+        const onGrab = path.some((n) => n && n.classList && n.classList.contains('grab'));
+        t = { x: tp.clientX, y: tp.clientY, lastY: tp.clientY, lastT: Date.now(), v: 0, mode: null, originY: tp.clientY, onGrab };
+      }, { passive: true });
+      p.addEventListener('touchmove', (e) => {
+        if (!t || !e.touches || e.touches.length !== 1) return;
+        const tp = e.touches[0];
+        const now = Date.now();
+        const goingDown = tp.clientY > t.lastY;
+        if (!t.mode) {
+          const dx = tp.clientX - t.x;
+          const dy = tp.clientY - t.y;
+          if (Math.abs(dx) < DRAG_SLOP_PX && Math.abs(dy) < DRAG_SLOP_PX) return;
+          // 橫向起手＝'pass'（整筆手勢都不接）；縱向起手才可能是拖面板或捲內容
+          if (!t.onGrab && Math.abs(dx) > Math.abs(dy)) { t.mode = 'pass'; return; }
+          t.mode = (t.onGrab || (p.scrollTop <= 0 && dy > 0)) ? 'drag' : 'scroll';
+          if (t.mode === 'drag') { t.originY = t.y; p.style.transition = 'none'; }
+        } else if (t.mode === 'scroll' && p.scrollTop <= 0 && goingDown) {
+          // 先往上捲回頂端、同一筆手勢繼續往下拉：從這裡起算拖曳
+          t.mode = 'drag';
+          t.originY = t.lastY;
+          p.style.transition = 'none';
+        }
+        if (t.mode === 'drag') {
+          if (e.cancelable) e.preventDefault(); // 拖面板時不讓內容一起捲 / 回彈
+          p.style.transform = 'translateY(' + Math.max(0, tp.clientY - t.originY) + 'px)';
+        }
+        const dt = Math.max(1, now - t.lastT);
+        t.v = (tp.clientY - t.lastY) / dt;
+        t.lastY = tp.clientY;
+        t.lastT = now;
+      }, { passive: false });
+      const end = () => {
+        if (!t) return;
+        const st = t;
+        t = null;
+        if (st.mode !== 'drag') return;
+        const dy = st.lastY - st.originY;
+        reset();
+        if (dy > DRAG_CLOSE_PX || (dy >= DRAG_FLICK_PX && st.v >= DRAG_FLICK_V)) close();
+      };
+      p.addEventListener('touchend', end);
+      p.addEventListener('touchcancel', () => { if (t && t.mode === 'drag') reset(); t = null; });
     }
 
     function applyTheme() {
