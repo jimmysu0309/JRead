@@ -172,6 +172,8 @@
     }
   }
 
+  const HISTORY_BLUR_MS = 250; // 搜尋框失焦後多久收起搜尋歷史（觸控點歷史項目時 blur 先到、click 後到）
+
   function el(document, tag, cls, text) {
     const e = document.createElement(tag);
     if (cls) e.className = cls;
@@ -233,6 +235,11 @@
 
     const filter = el(document, 'div', 'jr-filter');
     filter.hidden = true;
+    // v3.8.3：搜尋歷史（點進空白搜尋框時列在工具列上方；JReader 伺服器存、跨裝置同步）
+    const history = el(document, 'div', 'jr-history');
+    history.hidden = true;
+    history.setAttribute('role', 'listbox');
+    history.setAttribute('aria-label', '搜尋歷史');
     // 搜尋結果上方：左邊資料夾篩選、右邊排序三段切換，下一行「找到 N 篇」（窄畫面排序會折到下一行）
     const searchHead = el(document, 'div', 'jr-search-head');
     searchHead.hidden = true;
@@ -267,6 +274,7 @@
     searchHead.appendChild(searchMeta);
     const pending = el(document, 'div', 'jr-list jr-pending-list');
 
+    inner.appendChild(history);
     inner.appendChild(filter);
     inner.appendChild(addRow);
     inner.appendChild(bar);
@@ -289,7 +297,7 @@
     svg.appendChild(circle);
     svg.appendChild(line);
     fab.appendChild(svg);
-    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, searchHead, searchCount, sortBar, folderBar, pending };
+    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, history, searchHead, searchCount, sortBar, folderBar, pending };
   }
 
   // env：{ doc, win, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg,
@@ -704,13 +712,19 @@
       if (e.isComposing || e.keyCode === 229) return; // 注音 / 拼音選字中的 Enter、Esc 交給輸入法
       if (e.key === 'Escape') {
         e.preventDefault();
+        if (!ui.history.hidden && histActive >= 0) { histActive = -1; markHistory(); return; }
         escapeSearch();
       } else if (e.key === 'Enter') {
         e.preventDefault();
+        if (aiMode && histActive >= 0) { const b = histButtons()[histActive]; if (b) { b.click(); return; } }
         if (aiMode) { runAi(ui.search.value.trim()); return; }
+        if (histActive >= 0) { const b = histButtons()[histActive]; if (b) { b.click(); return; } }
         if (debounce) { win.clearTimeout(debounce); debounce = null; }
         const q = ui.search.value.trim();
         if (canQuery(q)) searchOrBrowse(q);
+        if (hasSearchable(q)) recordHistory('text', q);
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        moveHistory(e);
       }
     });
 
@@ -1082,6 +1096,7 @@
       aiBusy = true;
       const turn = { question: q, steps: [], status: 'running' };
       thread.turns.push(turn);
+      recordHistory('ai', q);
       ui.search.value = '';
       env.hideMsg();
       if (thread.turns.length === 1) env.listEl.textContent = '';
@@ -1124,6 +1139,144 @@
       update();
       saveAi();
     }
+
+    // ---- 搜尋歷史（v3.8.3，Jimmy 2026-11-29「文字搜尋和 AI 搜尋加入搜尋歷史功能」，選了跨裝置同步）----
+    // 存在 JReader 伺服器（GET/POST/DELETE /api/v1/search-history，JReader SPEC §16），文字與 AI 各一串、新到舊。
+    // 何時記：關鍵字搜尋按 Enter、或從結果點進文章（邊打邊搜的半截字不記）；AI 搜尋送出問題就記。
+    // 何時列出：搜尋框有焦點而且是空的（文字模式列文字的、AI 模式列 AI 的）。點一筆＝填回去重搜 / 重問；
+    // 每筆 × 刪除、最下面「清除搜尋歷史」。上下鍵選、Enter 用選到的那筆。舊版 JReader 沒這支端點＝不顯示
+    const hist = { text: null, ai: null };  // 最近一次從伺服器拿到的清單（null＝還沒拿）
+    let histServer = typeof PC.searchHistoryJReader === 'function';
+    let histActive = -1;
+    let histGen = 0;
+    const histKind = () => (aiMode ? 'ai' : 'text');
+    const histButtons = () => Array.from(ui.history.querySelectorAll('.jr-history-q'));
+    function markHistory() {
+      histButtons().forEach((b, i) => {
+        b.classList.toggle('is-active', i === histActive);
+        b.setAttribute('aria-selected', i === histActive ? 'true' : 'false');
+      });
+    }
+    function shouldShowHistory() {
+      return histServer && expanded && doc.activeElement === ui.search && !ui.search.value.trim() && !aiBusy;
+    }
+    function hideHistory() {
+      histActive = -1;
+      ui.history.hidden = true;
+      ui.history.textContent = '';
+    }
+    function renderHistory() {
+      if (!shouldShowHistory()) { hideHistory(); return; }
+      const kind = histKind();
+      const items = hist[kind];
+      if (!items || !items.length) { hideHistory(); return; }
+      ui.history.textContent = '';
+      histActive = -1;
+      for (const it of items) {
+        const row = el(doc, 'div', 'jr-history-row');
+        const b = el(doc, 'button', 'jr-history-q', it.q);
+        b.type = 'button';
+        b.setAttribute('role', 'option');
+        b.setAttribute('aria-selected', 'false');
+        b.title = it.q;
+        b.addEventListener('click', () => pickHistory(kind, it.q));
+        const x = el(doc, 'button', 'jr-history-x', '×');
+        x.type = 'button';
+        x.setAttribute('aria-label', '從搜尋歷史移除 ' + it.q);
+        x.addEventListener('click', () => removeHistory(kind, it.q));
+        row.appendChild(b);
+        row.appendChild(x);
+        ui.history.appendChild(row);
+      }
+      const clear = el(doc, 'button', 'jr-history-clear', '清除搜尋歷史');
+      clear.type = 'button';
+      clear.addEventListener('click', () => clearHistory(kind));
+      ui.history.appendChild(clear);
+      ui.history.hidden = false;
+    }
+    // 按歷史清單的按鈕不讓搜尋框失焦（滑鼠：擋 mousedown 的預設動作）。觸控擋不住失焦，所以 blur 晚一點才收，
+    // 讓 click 先落到按鈕上
+    ui.history.addEventListener('mousedown', (e) => { e.preventDefault(); });
+    async function histCall(args) {
+      if (!histServer) return null;
+      let r = null;
+      try { r = await PC.searchHistoryJReader(Object.assign({}, rw, args)); } catch (_) { r = null; }
+      if (r && r.error === 'NO_SERVER') { histServer = false; hideHistory(); return null; }
+      return r && r.ok ? r : null;
+    }
+    // 打開清單前先畫手上的、再跟伺服器拿新的（別台裝置剛搜過的也看得到）
+    async function showHistory() {
+      if (!shouldShowHistory()) { hideHistory(); return; }
+      const kind = histKind();
+      renderHistory();
+      const gen = ++histGen;
+      const r = await histCall({ action: 'list', kind });
+      if (!r || gen !== histGen) return;
+      hist[kind] = r.items;
+      if (histKind() === kind) renderHistory();
+    }
+    function applyHistory(kind, r) {
+      if (!r) return;
+      hist[kind] = r.items;
+      if (!ui.history.hidden && histKind() === kind) renderHistory();
+    }
+    function recordHistory(kind, q) {
+      const query = String(q || '').trim();
+      if (!query || !histServer) return;
+      // 先在本機排到最前（下一次打開馬上看得到），再送伺服器
+      const norm = query.replace(/\s+/g, ' ').toLowerCase();
+      if (hist[kind]) hist[kind] = [{ q: query, at: Date.now() }].concat(hist[kind].filter((i) => i.q.replace(/\s+/g, ' ').toLowerCase() !== norm));
+      ++histGen;
+      histCall({ action: 'add', kind, q: query }).then((r) => applyHistory(kind, r));
+    }
+    function pickHistory(kind, q) {
+      hideHistory();
+      if (kind === 'ai') {
+        if (!aiMode) return;
+        runAi(q);
+        return;
+      }
+      if (debounce) { win.clearTimeout(debounce); debounce = null; }
+      ui.search.value = q;
+      searchOrBrowse(q);
+      recordHistory('text', q);
+    }
+    function removeHistory(kind, q) {
+      if (hist[kind]) hist[kind] = hist[kind].filter((i) => i.q !== q);
+      renderHistory();
+      ++histGen;
+      histCall({ action: 'delete', kind, q }).then((r) => applyHistory(kind, r));
+    }
+    function clearHistory(kind) {
+      hist[kind] = [];
+      hideHistory();
+      ++histGen;
+      histCall({ action: 'clear', kind }).then((r) => applyHistory(kind, r));
+    }
+    function moveHistory(e) {
+      const btns = histButtons();
+      if (ui.history.hidden || !btns.length) return;
+      e.preventDefault();
+      // 清單在搜尋框上方：上鍵往上（越舊）、下鍵往下回到搜尋框
+      if (e.key === 'ArrowUp') histActive = histActive < 0 ? btns.length - 1 : Math.max(0, histActive - 1);
+      else histActive = histActive < 0 || histActive >= btns.length - 1 ? -1 : histActive + 1;
+      markHistory();
+      if (histActive >= 0) { try { btns[histActive].scrollIntoView({ block: 'nearest' }); } catch (_) { /* jsdom */ } }
+    }
+    ui.search.addEventListener('focus', () => { showHistory(); });
+    ui.search.addEventListener('blur', () => {
+      win.setTimeout(() => { if (doc.activeElement !== ui.search) hideHistory(); }, HISTORY_BLUR_MS);
+    });
+    ui.search.addEventListener('input', () => {
+      if (ui.search.value.trim()) hideHistory(); else showHistory();
+    });
+    // 從關鍵字搜尋結果點進文章＝這個查詢有用，記下來（只打字沒按 Enter 的情況）
+    env.listEl.addEventListener('click', (e) => {
+      if (!searching || aiMode || !hasQuery()) return;
+      const a = e.target && e.target.closest && e.target.closest('a[href]');
+      if (a && env.listEl.contains(a)) recordHistory('text', current.q);
+    }, true);
+    ui.ai.addEventListener('click', () => { if (doc.activeElement === ui.search) showHistory(); });
 
     // 文章頁退出回 reader.html?tab=search：叫回上次的查詢。回 true＝已接手，feed 不必載入分頁
     function restoreSearch(search) {

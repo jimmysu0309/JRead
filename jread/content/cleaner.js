@@ -11444,8 +11444,71 @@
     try { r = m.getBoundingClientRect(); } catch (_) { return false; }
     return !!r && r.width > 0 && r.height > 0 && r.width < BUTTON_ICON_IMG_MAX && r.height < BUTTON_ICON_IMG_MAX;
   }
+  // v3.8.3：輪播的導覽縮圖不是主文媒體。圖庫下方那排縮圖每張是
+  // `<li role="button" aria-controls="<主圖那張 slide 的 id>">`（Splide nav、「Go to slide N」），
+  // 縮圖就是被它控制的那張大圖的小尺寸版本——大圖已經在主文裡，縮圖只是遙控器
+  // （topspeed 圖庫，Jimmy 2026-11-29：縮圖列在閱讀模式被壓成細線）。網址帶不同尺寸參數，
+  // hideDuplicateImageIndexBlocks（要求網址完全相同）不會命中。
+  // 判定看 ARIA 結構（aria-controls 指向的元素）、不比網址：被控制的元素存在、不是按鈕的
+  // 祖先或子孫、本身含媒體、而且沒被藏起來（燈箱 dialog 平常是 display:none，點圖放大的
+  // 按鈕 aria-controls 指向它時照舊當主文媒體保護）
+  function isNavThumbButton(btn) {
+    const ids = String((btn.getAttribute && btn.getAttribute('aria-controls')) || '').split(/\s+/).filter(Boolean);
+    if (!ids.length) return false;
+    const doc = btn.ownerDocument;
+    const win = doc && doc.defaultView;
+    for (const id of ids) {
+      const t = doc.getElementById(id);
+      if (!t || t === btn || t.contains(btn) || btn.contains(t)) continue;
+      if (!t.querySelector('img, picture, video')) continue;
+      let shown = true;
+      for (let n = t; n && n.nodeType === 1; n = n.parentElement) {
+        if (n.hidden || (n.dataset && n.dataset.jreadHidden === '1')) { shown = false; break; }
+        let cs = null;
+        try { cs = win && win.getComputedStyle ? win.getComputedStyle(n) : null; } catch (_) { cs = null; }
+        if (cs && cs.display === 'none') { shown = false; break; }
+      }
+      if (shown) return true;
+    }
+    return false;
+  }
+  // 導覽縮圖清掉後，裝縮圖的那一排（站方給了固定高度，topspeed 是 93px）變成空框：
+  // 往上找「除了被藏的縮圖之外沒有任何字或媒體」的最外層祖先一起藏。不越過主文根、
+  // 不越過含被控制元素（大圖輪播）的那一層
+  function hasShownContent(el) {
+    const isHiddenInside = (n) => {
+      for (let p = n; p && p !== el.parentElement; p = p.parentElement) {
+        if (p.nodeType === 1 && p.dataset && p.dataset.jreadHidden === '1') return true;
+      }
+      return false;
+    };
+    for (const m of el.querySelectorAll('img, picture, video, iframe, canvas, svg')) {
+      if (!isHiddenInside(m)) return true;
+    }
+    const doc = el.ownerDocument;
+    const tw = doc.createTreeWalker(el, 4 /* SHOW_TEXT */);
+    for (let t = tw.nextNode(); t; t = tw.nextNode()) {
+      if (t.nodeValue && t.nodeValue.trim() && !isHiddenInside(t.parentElement)) return true;
+    }
+    return false;
+  }
+  function hideEmptiedNavThumbStrips(articleEl, navBtns, hidden) {
+    for (const btn of navBtns) {
+      const doc = btn.ownerDocument;
+      const targets = String(btn.getAttribute('aria-controls') || '').split(/\s+/)
+        .map((id) => id && doc.getElementById(id)).filter(Boolean);
+      let strip = null;
+      for (let p = btn.parentElement; p && p !== articleEl && articleEl.contains(p); p = p.parentElement) {
+        if (targets.some((t) => p.contains(t))) break;
+        if (hasShownContent(p)) break;
+        strip = p;
+      }
+      if (strip) hide(strip, hidden);
+    }
+  }
   function buttonWrapsContentMedia(btn) {
     if (!btn.querySelector) return false;
+    if (isNavThumbButton(btn)) return false;
     if (btn.querySelector('picture, video')) return true;
     const imgs = btn.querySelectorAll('img');
     if (!imgs.length) return false;
@@ -11726,7 +11789,10 @@
   }
 
   function hideInsideArticleAllButtons(articleEl, hidden) {
+    const navThumbs = [];
     for (const btn of articleEl.querySelectorAll(INTERACTIVE_BTN_SEL)) {
+      if (btn !== articleEl && !(btn.dataset && btn.dataset.jreadHidden === '1') &&
+          btn.querySelector && btn.querySelector('img, picture, video') && isNavThumbButton(btn)) navThumbs.push(btn);
       if (btn === articleEl) continue;
       if (btn.contains && btn.contains(articleEl)) continue;
       if (btn.dataset && btn.dataset.jreadHidden === '1') continue;
@@ -11741,6 +11807,8 @@
       if (keepButtonAsText(btn, hidden)) continue;
       hide(btn, hidden);
     }
+    // v3.8.3：導覽縮圖清掉後收掉空掉的縮圖列（見 isNavThumbButton）
+    hideEmptiedNavThumbStrips(articleEl, navThumbs.filter((b) => b.dataset && b.dataset.jreadHidden === '1'), hidden);
     hideShadowButtons(articleEl, hidden, 0);
     hideTabStrips(articleEl, hidden);
   }
@@ -16458,7 +16526,19 @@
     startHlClickWatch(articleEl, hiddenList);
 
     const mo = new MutationObserver(mutations => {
+      // v3.8.3：輪播 library 晚初始化才補上的導覽縮圖 ARIA（見 isNavThumbButton）
+      const lateNavThumbs = [];
       for (const m of mutations) {
+        if (m.type === 'attributes') {
+          const t = m.target;
+          if (t && t.nodeType === 1 && t !== articleEl && articleEl.contains(t) &&
+              !(t.dataset && t.dataset.jreadHidden === '1') && t.matches && t.matches(INTERACTIVE_BTN_SEL) &&
+              t.querySelector && t.querySelector('img, picture, video') && isNavThumbButton(t)) {
+            hide(t, hiddenList);
+            if (t.dataset && t.dataset.jreadHidden === '1') lateNavThumbs.push(t);
+          }
+          continue;
+        }
         // review A-10：祖先鏈分支 hide 過的節點離開 DOM → 撤記錄（見 releaseDetachedOutsideHide）
         for (const node of m.removedNodes) releaseDetachedOutsideHide(node, hiddenList);
         for (const node of m.addedNodes) {
@@ -16571,6 +16651,7 @@
           hideTailEmptiedButtonCards(articleEl, hiddenList, node);
         }
       }
+      if (lateNavThumbs.length) hideEmptiedNavThumbStrips(articleEl, lateNavThumbs, hiddenList);
     });
 
     // 觀察主文祖先鏈上每一層 parent 的 childList（到 body 為止，含 body）
@@ -16583,7 +16664,10 @@
     // 新增：觀察 articleEl 本身的 subtree——接 SPA 站晚到的 lazy-load 推薦
     // widget。subtree 涵蓋整棵內部樹；只對新 addedNodes 走雜訊判定不遞迴
     // scan 全樹，效能可控。
-    mo.observe(articleEl, { childList: true, subtree: true });
+    // v3.8.3：attributes 只看 role / aria-controls——Splide 這類輪播在閱讀模式進場後才
+    // 初始化，縮圖的 role="button"、aria-controls 是那時才補上的（topspeed 實測：clean 當下
+    // 縮圖還沒有這兩個屬性，靜態按鈕規則看不到它們）
+    mo.observe(articleEl, { childList: true, subtree: true, attributes: true, attributeFilter: ['role', 'aria-controls'] });
     activeObserver = mo;
   }
 

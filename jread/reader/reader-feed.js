@@ -1442,7 +1442,9 @@
           else if (ev.kind === 'restore') { if (cfg && cfg.trash) removedIds.set(d.id, scopeKeyFor(cfg)); }
           else if (ev.kind === 'move' && ev.location) removedIds.set(d.id, LEFT_FOR_PREFIX + ev.location);
           if (shown && shown.cfg === cfg) {
-            showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) && ev.kind === 'move' ? Object.assign({}, x, { location: ev.location }) : x)), cfg);
+            // v3.8.3：設為已閱讀（kind 'progress'）＝卡片的進度條換成 100%
+            const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress } : null;
+            showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) && patch ? Object.assign({}, x, patch) : x)), cfg);
           }
           loadList(cfg, { refresh: true, silent: true });
         };
