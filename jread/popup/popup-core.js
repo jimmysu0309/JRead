@@ -664,38 +664,6 @@
   // 呼叫 Gemini 產生摘要。回 { ok:true, summary } 或 { ok:false, error }。
   // 任何失敗（無 key / 無內文 / 網路 / 非 2xx / 空回應）都回 ok:false，呼叫端據此
   // 決定 fallback（不帶 summary 照送，讓 Readwise 自行處理）。
-  // 呼叫 Gemini generateContent（v3.8.0 從摘要抽出，AI 搜尋共用同一個 model 與 key 規則）。
-  // body＝generateContent 的請求內容。回 { ok:true, data } 或 { ok:false, error[, status, data, message] }；
-  // error：NO_FETCH / NO_KEY / TIMEOUT / NETWORK / AUTH（401·403）/ RATE_LIMIT（429）/ HTTP
-  async function geminiGenerate({ apiKey, body, fetchImpl, timeoutMs } = {}) {
-    const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
-    if (!f) return { ok: false, error: 'NO_FETCH' };
-    if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
-      return { ok: false, error: 'NO_KEY' };
-    }
-    let res;
-    try {
-      res = await fetchWithTimeout(f, buildGeminiSummaryUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-        body: JSON.stringify(body || {})
-      }, typeof timeoutMs === 'number' ? timeoutMs : SUMMARY_FETCH_TIMEOUT_MS);
-    } catch (networkErr) {
-      if (networkErr && networkErr.jreadTimeout) return { ok: false, error: 'TIMEOUT' };
-      return { ok: false, error: 'NETWORK', message: String(networkErr && networkErr.message || networkErr) };
-    }
-    let data = null;
-    try { data = await res.json(); } catch (_) { /* 非 JSON 忽略 */ }
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, status: res.status, error: 'AUTH', data };
-    }
-    if (res.status === 429) return { ok: false, status: 429, error: 'RATE_LIMIT', data };
-    if (!res.ok) {
-      return { ok: false, status: res.status, error: 'HTTP', data };
-    }
-    return { ok: true, data };
-  }
-
   async function generateGeminiSummary({ apiKey, title, author, domain, text, fetchImpl, timeoutMs } = {}) {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) return { ok: false, error: 'NO_FETCH' };
@@ -706,14 +674,28 @@
       return { ok: false, error: 'NO_TEXT' };
     }
     const prompt = buildSummaryPrompt({ title, author, domain, text });
-    // v1.8.0：摘要是加分項，逾時回 TIMEOUT 讓呼叫端照原樣送出（不阻斷送出）
-    const r = await geminiGenerate({ apiKey, fetchImpl: f, timeoutMs, body: { contents: [{ parts: [{ text: prompt }] }] } });
-    if (!r.ok) {
-      // 摘要沿用原本的錯誤碼：429 歸 HTTP（RATE_LIMIT 是 AI 搜尋新增的分類）
-      return r.error === 'RATE_LIMIT' ? { ok: false, status: 429, error: 'HTTP', data: r.data } : r;
+    let res;
+    try {
+      res = await fetchWithTimeout(f, buildGeminiSummaryUrl(), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+      }, typeof timeoutMs === 'number' ? timeoutMs : SUMMARY_FETCH_TIMEOUT_MS);
+    } catch (networkErr) {
+      // v1.8.0：摘要是加分項，逾時回 TIMEOUT 讓呼叫端照原樣送出（不阻斷送出）
+      if (networkErr && networkErr.jreadTimeout) return { ok: false, error: 'TIMEOUT' };
+      return { ok: false, error: 'NETWORK', message: String(networkErr && networkErr.message || networkErr) };
     }
-    const summary = extractGeminiText(r.data);
-    if (!summary) return { ok: false, error: 'EMPTY', data: r.data };
+    let data = null;
+    try { data = await res.json(); } catch (_) { /* 非 JSON 忽略 */ }
+    if (res.status === 401 || res.status === 403) {
+      return { ok: false, status: res.status, error: 'AUTH', data };
+    }
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: 'HTTP', data };
+    }
+    const summary = extractGeminiText(data);
+    if (!summary) return { ok: false, error: 'EMPTY', data };
     return { ok: true, summary };
   }
 
@@ -773,7 +755,7 @@
     } else {
       opts.headers = { 'Authorization': `Token ${token.trim()}` };
     }
-    // v3.8.0：額外 header（MCP 要 Accept / MCP-Protocol-Version）；沒給＝與之前完全相同
+    // v3.8.0：額外 header（AI 搜尋帶 X-Gemini-Key）；沒給＝與之前完全相同
     if (headers && typeof headers === 'object') Object.assign(opts.headers, headers);
     if (typeof body === 'function') {
       opts.headers['Content-Type'] = 'application/json';
@@ -962,38 +944,53 @@
     };
   }
 
-  // v3.8.0：呼叫 JReader 的 MCP 端點（POST <base>/api/mcp，JSON-RPC，無狀態、不必先 initialize）。
-  // AI 搜尋讓 Gemini 用 MCP 的工具（search / semantic_search / get_document…），工具定義與查詢規則
-  // 只住在 JReader（src/mcp.ts），JRead 不另寫一份。MCP 只收 Token header（不收 cookie）：
-  // 網頁版的 host session 呼叫不了，呼叫端據此不顯示 AI 搜尋。
-  // 回應可能是 JSON 或 SSE（event: message / data: {...}）。回 { ok:true, result } 或
-  // { ok:false, error }；error：NO_BASE / NO_TOKEN / NO_SESSION_AUTH / AUTH / TIMEOUT / NETWORK / HTTP / RPC / BAD_RESPONSE
-  const MCP_PROTOCOL_VERSION = '2025-06-18';
-  const MCP_FETCH_TIMEOUT_MS = 30000;
-  let mcpSeq = 0;
-  function parseMcpBody(raw) {
-    const t = typeof raw === 'string' ? raw : '';
-    const data = t.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('') || t;
-    try { return JSON.parse(data); } catch (_) { return null; }
-  }
-  async function callJReaderMcp({ token, base, method, params, fetchImpl, timeoutMs } = {}) {
+  // ---- v3.8.0 AI 搜尋（JReader 伺服器端跑；JReader SPEC §15）----
+  // 流程（Gemini ↔ JReader MCP 唯讀工具）住在 JReader `src/ai-search.ts`，JRead 只送問題、畫回答。
+  // AI 供應商同摘要（Gemini flash-lite）：有自己設定的 geminiApiKey 就經 X-Gemini-Key 帶上（優先），
+  // 沒有就用使用者在 JReader 總覽頁存的那把（網頁版走這條，host session 照樣能用）。
+  // 6 輪來回、每輪 Gemini 最多 60 秒 → 時限放寬到 180 秒
+  const AI_SEARCH_TIMEOUT_MS = 180000;
+  // GET <base>/api/v1/ai-search → { ok, storedKey }：這個帳號有沒有在伺服器存 key（決定要不要顯示 AI 鈕）。
+  // 舊版 JReader 沒有這支（404）→ { ok:false, error:'NO_SERVER' }
+  async function aiSearchStatusJReader({ token, base, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
-    if (token === HOST_SESSION_TOKEN) return { ok: false, error: 'NO_SESSION_AUTH' };
-    const id = ++mcpSeq;
     const r = await readwiseRequest({
-      token, fetchImpl, timeoutMs, defaultTimeoutMs: MCP_FETCH_TIMEOUT_MS, method: 'POST',
-      url: apiUrl(base, '/api/mcp'),
-      headers: { 'Accept': 'application/json, text/event-stream', 'MCP-Protocol-Version': MCP_PROTOCOL_VERSION },
-      body: () => ({ jsonrpc: '2.0', id, method, params: params || {} })
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'GET',
+      url: apiUrl(base, '/api/v1/ai-search')
     });
     if (r.result) return r.result;
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
     if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
-    let raw = '';
-    try { raw = await r.res.text(); } catch (_) { raw = ''; }
-    const msg = parseMcpBody(raw);
-    if (!msg) return { ok: false, error: 'BAD_RESPONSE' };
-    if (msg.error) return { ok: false, error: 'RPC', message: String(msg.error.message || '') };
-    return { ok: true, result: msg.result };
+    const data = await readJsonBody(r.res);
+    return { ok: true, storedKey: !!(data && data.stored_key) };
+  }
+  // POST <base>/api/v1/ai-search { question, history } → { ok, text, metaById, history, steps }。
+  // 錯誤碼：NO_KEY（409，兩邊都沒 key）/ AUTH（Gemini key 無效；JReader token 無效是 JREADER_AUTH）/ RATE_LIMIT /
+  // TIMEOUT / EMPTY / NO_SERVER（舊版 JReader）/ NETWORK / HTTP
+  const AI_SEARCH_ERRORS = { NO_GEMINI_KEY: 'NO_KEY', GEMINI_AUTH: 'AUTH', GEMINI_RATE_LIMIT: 'RATE_LIMIT', GEMINI_TIMEOUT: 'TIMEOUT', GEMINI_EMPTY: 'EMPTY', GEMINI_NETWORK: 'NETWORK' };
+  async function aiSearchJReader({ token, base, question, history, geminiKey, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const key = typeof geminiKey === 'string' ? geminiKey.trim() : '';
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: AI_SEARCH_TIMEOUT_MS, method: 'POST',
+      url: apiUrl(base, '/api/v1/ai-search'),
+      headers: key ? { 'X-Gemini-Key': key } : undefined,
+      body: () => ({ question, history: Array.isArray(history) ? history : [] })
+    });
+    if (r.result) return r.result.error === 'AUTH' ? Object.assign({}, r.result, { error: 'JREADER_AUTH' }) : r.result;
+    const data = await readJsonBody(r.res);
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    if (!r.res.ok) {
+      const code = data && typeof data.error === 'string' ? data.error : '';
+      return { ok: false, status: r.res.status, error: AI_SEARCH_ERRORS[code] || 'HTTP', code };
+    }
+    return {
+      ok: true,
+      text: data && typeof data.text === 'string' ? data.text : '',
+      metaById: data && data.metaById && typeof data.metaById === 'object' ? data.metaById : {},
+      history: data && Array.isArray(data.history) ? data.history : [],
+      steps: data && Array.isArray(data.steps) ? data.steps : []
+    };
   }
 
   // GET <base>/api/v1/tags → { ok, tags: [{ name, count }] }
@@ -1902,9 +1899,9 @@
     supportsLibraryTools,
     supportsExtensionReader,
     searchJReader,
-    callJReaderMcp,
-    parseMcpBody,
-    MCP_PROTOCOL_VERSION,
+    aiSearchJReader,
+    aiSearchStatusJReader,
+    AI_SEARCH_TIMEOUT_MS,
     listJReaderTags,
     setJReaderTags,
     saveUrlToJReader,
@@ -1953,7 +1950,6 @@
     READWISE_API_URL,
     READWISE_AUTH_URL,
     GEMINI_MODEL,
-    geminiGenerate,
     GEMINI_MAX_CHARS
   };
 

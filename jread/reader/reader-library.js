@@ -933,7 +933,7 @@
       setExpanded(true);
     });
 
-    // ---- AI 搜尋（v3.8.0；問 AI 的流程與單一回合畫面在 reader-ai-search.js）----
+    // ---- AI 搜尋（v3.8.0；流程在 JReader 伺服器，解析與單一回合畫面在 reader-ai-search.js）----
     // 工具列「AI」鈕切換：搜尋框改成問句輸入、按 Enter 送出；畫面是一串對話（問題、查了什麼、說明、
     // 每張卡片下面寫列入理由），可以接著追問。跟關鍵字搜尋共用「searching」狀態（分頁列藏起來、自動更新
     // 與多選都當成搜尋畫面）。對話存 sessionStorage：從結果卡片點進文章再退回（?tab=ai）原樣叫回、不重問
@@ -948,15 +948,23 @@
     let aiThread = null; // { turns: [turn], history: Gemini contents, metaById }
     let aiBusy = false;
     let aiGen = 0;
-    // 能不能用：模組在、MCP 收得到 token（網頁版的 host session 不行，JReader MCP 不收 cookie）、有 Gemini key
-    const aiUsable = () => !!AI && !!creds.token && creds.token !== PC.HOST_SESSION_TOKEN && typeof env.getGeminiKey === 'function';
+    // 能不能用：模組在，而且有 key——JRead 自己設定的 geminiApiKey，或使用者在 JReader 總覽頁存的（伺服器 GET /api/v1/ai-search）。
+    // 流程在 JReader 伺服器跑，網頁版（host session）也能用；舊版 JReader 沒有這支端點＝不顯示
+    let aiStored = false;
+    let aiServer = true;
     function refreshAiAvailability() {
-      if (!aiUsable()) { ui.ai.hidden = !aiMode; return; }
-      Promise.resolve().then(() => env.getGeminiKey()).then((k) => {
+      if (!AI || typeof PC.aiSearchJReader !== 'function') { ui.ai.hidden = !aiMode; return; }
+      const local = typeof env.getGeminiKey === 'function' ? Promise.resolve().then(() => env.getGeminiKey()).catch(() => '') : Promise.resolve('');
+      const server = typeof PC.aiSearchStatusJReader === 'function'
+        ? Promise.resolve().then(() => PC.aiSearchStatusJReader(rw)).catch(() => null) : Promise.resolve(null);
+      Promise.all([local, server]).then(([k, st]) => {
         aiKey = typeof k === 'string' ? k.trim() : '';
-        ui.ai.hidden = !aiKey && !aiMode;
+        aiServer = !(st && st.error === 'NO_SERVER');
+        aiStored = !!(st && st.ok && st.storedKey);
+        ui.ai.hidden = !aiAvailable() && !aiMode;
       }, () => {});
     }
+    const aiAvailable = () => aiServer && (!!aiKey || aiStored);
     refreshAiAvailability();
 
     function saveAi() {
@@ -1047,7 +1055,7 @@
       ui.search.value = '';
       ui.ai.classList.toggle('is-on', aiMode);
       ui.ai.setAttribute('aria-pressed', aiMode ? 'true' : 'false');
-      ui.ai.hidden = !aiMode && !aiKey;
+      ui.ai.hidden = !aiMode && !aiAvailable();
       ui.tags.hidden = aiMode; // AI 自己決定怎麼篩，標籤篩選不套
       ui.search.placeholder = aiMode ? AI_PLACEHOLDER : SEARCH_PLACEHOLDER;
       ui.search.setAttribute('aria-label', aiMode ? 'AI 搜尋' : '搜尋文章');
@@ -1080,7 +1088,7 @@
       let r;
       try {
         r = await AI.run({
-          question: q, history: thread.history, metaById: thread.metaById, apiKey: aiKey, PC, rw,
+          question: q, history: thread.history, apiKey: aiKey, PC, rw,
           onStep: (label) => { turn.steps.push(label); update(); }
         });
       } catch (_) { r = { ok: false, error: 'HTTP' }; }
