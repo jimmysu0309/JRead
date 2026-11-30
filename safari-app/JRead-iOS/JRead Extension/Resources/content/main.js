@@ -1058,6 +1058,11 @@
     // 2. 移除 jread 注入的 style 元素（避免汙染 Readwise 端）
     const injected = clone.querySelectorAll('style#__jread-style, style[data-jread]');
     injected.forEach(n => n.remove());
+    // 2.4 div 圖說 → <figure> + <figcaption>（v3.8.8）。收件端沒有站方樣式、認不出
+    // 「比內文小的那段字是圖說」，改用語意標籤交代。要在 2.45 轉 <p> 之前（圖說殼
+    // 常是裸 div）、2.6 空殼 prune 之前（搬走圖說後留下的空殼交給 prune）、3 剝標記
+    // 之前跑。單一資料源在 NS.semanticizeDivCaptionsForExport
+    NS.semanticizeDivCaptionsForExport(clone);
     // 2.45 通用「裸 div 段落」標記（v1.7.21）。archive.today 改寫頁 / 部分 CMS
     // 的正文段落是裸 <div>（零 <p>），Readwise Reader 端 sanitizer 剝 inline
     // style、raw 模式（翻譯頁）又不吃站方 stylesheet → 段落全擠在一起

@@ -1087,6 +1087,59 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return marked;
     },
 
+    // v3.8.8：div 圖說匯出成 <figure> + <figcaption>。在**傳入的 clone** 上就地操作
+    //（buildCleanHtml，要在剝 data-jread-* 之前跑）。
+    // 根因（Jimmy 2026-11-30 回報 Wired〈repair café〉網頁版圖說正確、送 JReader 後圖說
+    // 跟內文一樣大）：styler findDivCaption 認 div 圖說要量「字級比容器小」，那是站方
+    // CSS 給的；匯出後收件端沒有站方樣式（JReader 讀取端剝 style、也沒站方樣式表），
+    // 圖說字級＝內文字級 → JReader 文章頁重跑 styler 時不再認得、照內文排。Readwise /
+    // Instapaper 同樣只看得到一段普通文字。
+    // 通則：閱讀模式已認定的圖說（CAP_DIV 標記）改寫成語意標籤，收件端不必再猜：
+    //   - 圖說已在含該圖的 <figure> 裡、figure 還沒有 figcaption → 圖說元素改名 figcaption
+    //   - 否則新建 <figure>：放在「圖那一支」的位置（沿 CAP_MEDIA 標記往下走到不含字的
+    //     那層，避免把同格的作者列、標題一起包進去），把那一支與圖說搬進去。圖說原本的
+    //     殼變空，由後面的空殼 prune 收掉
+    // 這條驗 X、不驗 Y：只處理 styler 標過 CAP_DIV 的圖說；收件端怎麼排 figcaption 由
+    // 收件端決定（JReader 走 styler 的 figcaption 規則）
+    semanticizeDivCaptionsForExport(clone) {
+      if (!clone || !clone.querySelectorAll) return 0;
+      const doc = clone.ownerDocument;
+      const MEDIA = '[data-jread-cap-media="1"]';
+      let n = 0;
+      for (const cap of Array.from(clone.querySelectorAll('[data-jread-cap-div]'))) {
+        if (!clone.contains(cap) || cap.querySelector('figcaption, [data-jread-cap-div]')) continue;
+        // 找圖那一支：往上找第一個「有不含圖說的子元素帶 CAP_MEDIA 標記」的祖先
+        let branch = null;
+        for (let a = cap.parentElement; a && !branch; a = a === clone ? null : a.parentElement) {
+          for (const c of a.children) {
+            if (c.contains(cap)) continue;
+            if (c.matches(MEDIA)) { branch = c; break; }
+          }
+        }
+        if (!branch) continue;
+        // 往下走到不含字的那層（圖片格本身），途中只沿 CAP_MEDIA 鏈
+        while (branch && (branch.textContent || '').trim()) {
+          branch = Array.from(branch.children).find((c) => c.matches(MEDIA)) || null;
+        }
+        if (!branch) continue;
+        const fc = doc.createElement('figcaption');
+        for (const attr of Array.from(cap.attributes)) fc.setAttribute(attr.name, attr.value);
+        while (cap.firstChild) fc.appendChild(cap.firstChild);
+        const fig = cap.closest('figure');
+        if (fig && fig.contains(branch) && !fig.querySelector('figcaption')) {
+          cap.replaceWith(fc);
+        } else {
+          const nf = doc.createElement('figure');
+          branch.before(nf);
+          nf.appendChild(branch);
+          nf.appendChild(fc);
+          cap.remove();
+        }
+        n++;
+      }
+      return n;
+    },
+
     // v0.8.138：偵測當前頁是否已被翻譯擴充（Shinkansen 等）翻譯。單一資料源——
     // cleaner.js 的 translationGuardActive（標題 promote 位置決策）與 main.js 的
     // extractReaderPayload（Readwise gate 決策）共用。訊號：Shinkansen 翻譯後在
