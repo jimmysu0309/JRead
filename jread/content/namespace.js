@@ -715,8 +715,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // heading）跳過；文字 > 300 字視為非主標（detector 誤圈整塊容器時的防線）。
     // innerText 取可見文字（display:none 子節點不入列）；jsdom 無 innerText 時退
     // textContent（僅測試環境會走到）。
-    findCardTitleHeading(card) {
-      if (!card || !card.querySelectorAll) return '';
+    // v3.9.0：回傳主標元素與文字 { el, text }（統一作者列要插在主標後面）。findCardTitleHeading
+    // 只取文字，兩者共用這一份判定
+    findCardTitleElement(card) {
+      if (!card || !card.querySelectorAll) return null;
       const visibleText = (el) => {
         if (el.closest && el.closest('[data-jread-hidden="1"]')) return null;
         const raw = el.innerText != null ? el.innerText : el.textContent;
@@ -744,16 +746,16 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         if (outside.querySelectorAll) {
           for (const h of outside.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
             const t = visibleText(h);
-            if (t) return t;
+            if (t) return { el: h, text: t };
           }
         }
         const t = visibleText(outside);
-        if (t) return t;
+        if (t) return { el: outside, text: t };
       }
       // 1) 第一個可見 h1
       for (const h of card.querySelectorAll('h1')) {
         const t = visibleText(h);
-        if (t) return t;
+        if (t) return { el: h, text: t };
       }
       // 2) 無 h1：DOM order 取內文段落前的首個可見 h2
       const doc = card.ownerDocument;
@@ -764,7 +766,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
           const tag = n.tagName;
           if (tag === 'H2') {
             const t = visibleText(n);
-            if (t) return t;
+            if (t) return { el: n, text: t };
           } else if (tag === 'P') {
             const raw = n.innerText != null ? n.innerText : n.textContent;
             // v1.7.40：內文長段落門檻改 CJK 權重（批次 2 review D2——原 raw 80
@@ -774,7 +776,12 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
           }
         }
       }
-      return '';
+      return null;
+    },
+
+    findCardTitleHeading(card) {
+      const r = window.__JRead.findCardTitleElement(card);
+      return r ? r.text : '';
     },
 
     // 2026-10-07 review C-7：這頁是否「宣告自己就是這篇文章的正式位置」——
@@ -1044,6 +1051,98 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         }
       }
       return marked;
+    },
+
+    // v3.9.0：統一作者列的文字（「作者　·　網站　·　日期」）。格式跟 JReader 文章頁
+    // reader-article.js buildArticleContainer 的作者列一致（同一份事實的雙實作：分隔符
+    // 「　·　」、日期 YYYY-MM-DD 本地時區、抓不到的欄位省略；reader-cache formatDay 是
+    // 另一端，forcing 在 v390-meta-line.spec.js 逐筆比對兩端輸出）
+    META_LINE_SEP: '　·　',
+    formatDay(raw) {
+      if (raw == null || raw === '') return '';
+      const n = typeof raw === 'number' ? raw : (/^\d+$/.test(String(raw)) ? Number(raw) : NaN);
+      const d = Number.isFinite(n) ? new Date(n < 1e12 ? n * 1000 : n) : new Date(String(raw));
+      if (isNaN(d.getTime())) return '';
+      const p = (x) => String(x).padStart(2, '0');
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    },
+    metaLineText(meta) {
+      const m = meta || {};
+      const parts = [];
+      if (m.author) parts.push(String(m.author));
+      if (m.site) parts.push(String(m.site));
+      const d = window.__JRead.formatDay(m.date);
+      if (d) parts.push(d);
+      return parts.join(window.__JRead.META_LINE_SEP);
+    },
+
+    // v3.9.0：JSON-LD 的作者欄位（從 main.js 搬來，單一資料源）。author 是字串 / 物件 /
+    // 陣列 / 藏在 @graph 裡都認；陣列＝多位作者全部收、去重、用「, 」串接。nameOnPage(name)
+    // 由呼叫端提供：「組織型」作者在頁面上看不到這個名字＝佔位署名（維基百科「Contributors to
+    // Wikimedia projects」），當成沒有
+    findJsonLdAuthor(data, nameOnPage) {
+      if (!data) return '';
+      if (Array.isArray(data)) {
+        for (const item of data) {
+          const a = window.__JRead.findJsonLdAuthor(item, nameOnPage);
+          if (a) return a;
+        }
+        return '';
+      }
+      if (typeof data !== 'object') return '';
+      if (data['@graph']) {
+        const a = window.__JRead.findJsonLdAuthor(data['@graph'], nameOnPage);
+        if (a) return a;
+      }
+      if (data.author) {
+        const v = data.author;
+        if (typeof v === 'string') return v.trim();
+        if (Array.isArray(v)) {
+          // v3.9.0：多位作者全部收（原本只取第一位——統一作者列與送出的 author 欄位都少了
+          // 共同作者；語料庫 The Verge / Slate / GQ / chinatalk 實例）。去重、用「, 」串接
+          const names = [];
+          for (const x of v) {
+            let t = '';
+            if (typeof x === 'string') t = x.trim();
+            else if (x && typeof x === 'object' && x.name) {
+              t = String(x.name).trim();
+              if (t && x['@type'] === 'Organization' && nameOnPage && !nameOnPage(t)) t = '';
+            }
+            if (t && names.indexOf(t) === -1) names.push(t);
+          }
+          if (names.length) return names.join(', ');
+        } else if (typeof v === 'object' && v.name) {
+          const t = String(v.name).trim();
+          // v3.9.0：「組織」型作者而且頁面上根本沒出現這個名字＝站方填的佔位署名（維基百科
+          // 「Contributors to Wikimedia projects」／各語系同義字），當成沒抓到、往下找。
+          // 只管組織型：人名在翻譯頁會被譯掉，拿頁面文字比對會誤殺
+          if (t && v['@type'] === 'Organization' && nameOnPage && !nameOnPage(t)) return '';
+          if (t) return t;
+        }
+      }
+      return '';
+    },
+
+    // v3.9.0：作者名清理。抽取來源（JSON-LD / meta / 頁面上的作者元素）常夾帶非名字的字：
+    // 作者元素連日期一起抓（紐約時報中文網「PATRICK McGEE2026 年 4 月 24 日」）、使用者卡片
+    // 連聲望數字（Stack Overflow「Keven Augusto 1,25522」）、名單尾巴的逗號（PLOS「Amy
+    // Lewis,」）、開頭的「By」。統一作者列（標題下那一行）與送出的 author 欄位共用
+    // （2026-11-30 Jimmy：閱讀模式改用「作者 · 網站 · 日期」一行）。
+    // 這條驗 X、不驗 Y：只剝頭尾的非名字片段；名字本身翻譯與否、對不對不在這裡判斷
+    cleanAuthorName(raw) {
+      let s = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!s) return '';
+      s = s.replace(/^(?:written\s+)?by(?:\s*:\s*|\s+)/i, '').replace(/^(?:作者|文)\s*[:：｜|／/]\s*/, '');
+      // 日期起頭的那段之後全切掉（年份＋年／年份-月、英文月份＋日、日＋英文月份）
+      const MON = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
+      const dateRe = new RegExp('(?:(?:19|20)\\d{2}\\s*年|(?:19|20)\\d{2}[-/.]\\d{1,2}|\\b' + MON + '\\s+\\d{1,2}\\b|\\b\\d{1,2}\\s+' + MON + '\\b)');
+      const dm = s.match(dateRe);
+      if (dm && dm.index >= 2) s = s.slice(0, dm.index);
+      // 名字後面空格接一串數字（聲望、讚數、留言數）→ 切掉
+      const nm = s.match(/\s[\d.,]+(?:[kKmM萬千])?(?:\s|$)/);
+      if (nm && nm.index >= 2) s = s.slice(0, nm.index);
+      s = s.replace(/[\s,，、;；:：|｜/／·•–—-]+$/, '').replace(/^[\s,，、;；:：|｜/／·•–—-]+/, '').trim();
+      return s.length > 160 ? '' : s; // 多位作者串起來可能超過 80 字
     },
 
     // v0.8.127：標記 reader 內 display:none 的子樹供 Readwise 匯出移除，回傳被標記的

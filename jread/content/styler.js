@@ -148,6 +148,15 @@
   // v2.5.32：byline climb 的圖說 guard 門檻（figcaption 文字 >= 這個長度＝照片說明，
   // 不是頭像下的作者名；見 apply() 內 bhasImageCaption）
   const BYLINE_CAPTION_MIN_LEN = 25;
+  // v3.9.0：統一作者列（Jimmy 2026-11-30「JReader 顯示作者、網站和日期的方式很精準，能用在
+  // extension 嗎」）。標題下插一行「作者　·　網站　·　日期」（META_LINE_ATTR，跟 JReader 文章頁
+  // 那行同格式、同樣是一般段落），站方作者列整個藏起來（BYLINE_OFF_ATTR）。只藏「看得到的字
+  // 都是短片段」的作者列——偵測範圍偶爾會包進副標題或引言（Vanity Fair、space.com），那種
+  // 留著不藏，寧可重複也不吃掉內容。見 passMetaLine
+  const META_LINE_ATTR = 'data-jread-meta-line';
+  const BYLINE_OFF_ATTR = 'data-jread-byline-off';
+  // 作者列裡任何一段看得到的字超過這個長度（cjkWeightedLen）＝夾了句子，不藏
+  const BYLINE_OFF_MAX_SEG = 60;
   const BYLINE_WRAP_ATTR = 'data-jread-byline-wrap';
   const BYLINE_ITEM_ATTR = 'data-jread-byline-item';
   const BYLINE_RT_ATTR = 'data-jread-byline-rt';
@@ -237,7 +246,7 @@
   // 2026-10-07 review B-08：styler 以 CSS display:none 隱藏的標記集合（isVisiblyShown
   // 共用）——新增「標記即隱藏」的 attr 時要一併加進來，否則 firstInk / edge / 標題
   // 錨點會錨在看不見的元素上。
-  const STYLER_HIDDEN_MARK_SEL = `[${KICKER_ATTR}], [${BYLINE_RT_ATTR}], [${BYLINE_TIME_ATTR}], [${BYLINE_PROGRAM_ATTR}], [${BYLINE_SEP_ATTR}]`;
+  const STYLER_HIDDEN_MARK_SEL = `[${KICKER_ATTR}], [${BYLINE_RT_ATTR}], [${BYLINE_TIME_ATTR}], [${BYLINE_PROGRAM_ATTR}], [${BYLINE_SEP_ATTR}], [${BYLINE_OFF_ATTR}]`;
   const BYLINE_SEP_RE = /^[·•‧∙|/／\\\-–—,、.。;；:：]+$/;
   // v2.5.9：「標記即隱藏」的元素身上若已有別人寫的 inline `display:… !important`
   // （cleaner 塌 flex / grid 時給窄 cell 的 `inline-block` 與 icon 釘寬、CHILD_DECLS
@@ -2515,6 +2524,20 @@ html [${ARTICLE_ATTR}="1"] [${SEL_TOOLBAR_PIN_ATTR}="1"] {
 }
 [${ARTICLE_ATTR}="1"] [${BYLINE_RT_ATTR}] {
   display: none !important;
+}
+/* v3.9.0：統一作者列取代的站方作者列（見 BYLINE_OFF_ATTR） */
+[${ARTICLE_ATTR}="1"] [${BYLINE_OFF_ATTR}] {
+  display: none !important;
+}
+/* v3.9.0：統一作者列那一行插在主標後面，主標的父層常是 flex / grid（Wired 頁首 flex 直排：
+   那行縮成字寬 357px、版心 608px）。撐滿一整列：flex 直排靠 align-self、橫排靠 flex-basis
+   換行、grid 跨全部欄 */
+[${META_LINE_ATTR}] {
+  align-self: stretch !important;
+  flex: 0 0 100% !important;
+  grid-column: 1 / -1 !important;
+  /* 頁首置中的站（Wired 翻譯頁量到置中）也貼行起始側，跟 JReader 文章頁那行一樣 */
+  text-align: start !important;
 }
 /* v2.5.52：作者列裡站方 pseudo 畫的分隔符／空字串裝飾殼（見 BYLINE_PSEUDO_SEP_ATTR） */
 [${ARTICLE_ATTR}="1"] [${BYLINE_PSEUDO_SEP_ATTR}~="before"]::before,
@@ -5409,6 +5432,9 @@ html.${HTML_CLASS}.jread-orion body {
     let p = textNode.parentElement;
     while (p && p !== articleEl.parentElement) {
       if (PANGU_SKIP_TAGS.has(p.tagName)) return true;
+      // v3.9.0：統一作者列是欄位拼起來的 metadata（分隔符「　·　」含全形空白，會被當成中文
+      // 語境、把作者名之間的「, 」轉成「，」），不補空白、不轉標點
+      if (p.hasAttribute && p.hasAttribute(META_LINE_ATTR)) return true;
       const ce = p.getAttribute && p.getAttribute('contenteditable');
       if (ce === 'true' || ce === '') return true;
       if (p === articleEl) break;
@@ -7134,6 +7160,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       let viewportSnap = null;
       const bylineMarks = [];
       const bylineDispSnap = [];
+      // v3.9.0：統一作者列注入的那一行（restore 時移除）
+      const metaLineEls = [];
       // v2.5.40：日期與時刻同一段文字時切出來的時刻 span（restore 拆回原文字節點）
       const bylineTimeSplits = [];
       // v1.8.3：首 / 末「可見」direct child 標記（見 EDGE_FIRST_ATTR 註解）
@@ -7144,7 +7172,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       // T12：跨 pass 共享狀態（passGalleryFlex 建立；ratio / fixed-height
       // pass 讀取）——非 snapshot 欄位，restore 不經手
       let mediaAncestors;
-      const snapshotNow = () => ({ articleEl, ancestors, htmlHadClass, firstInk, firstInkPriorMt, firstInkPriorMtPriority, ancestorPaddingSnap, negMarginSnap, figurePaddingSnap, contentWidthSnap, translateResetSnap, captionFsSnap, captionAlignSnap, titleFsSnap, heroFloorSnap, titleLineSnap, capReattachSnap, galleryFlex, ratioBoxes, fixedHeightBoxes, absFillShells, minHeightBoxes, textColFlex, decolumnLoadCleanup, wpConstrained, wideScroll, cellFloorSnap, tableFitSnap, ariaCellSnap, ariaFlowShellMarked, ariaHeaderKeepSnap, panguSnap, inlineImgs, inlineImgPins, contentImgs, iconImgs, upscaleImgs, contentImgLoadCleanup, playerMarked, siteUiMarked, fillIframes, embedWrapMarked, ratioClassMarked, embedFillMarked, aspectPseudoMarked, headingLinkMarked, absAnchorMarked, preFlexStretchMarked, defloatTextMarked, capMediaMarked, shadowHostMarked, textDivMarked, prewrapParaSnap, cjkJustifyMarked, decorResetMarked, leadLetterMarked, iconPadMarked, inlineFlowPMarked, contrastBgSnap, themeColorSnap, viewportSnap, bylineMarks, bylineDispSnap, bylineTimeSplits, edgeMarks, headingSpacerMarks, quoteMarks, firstLetterMarked, selBgMarked });
+      const snapshotNow = () => ({ articleEl, ancestors, htmlHadClass, firstInk, firstInkPriorMt, firstInkPriorMtPriority, ancestorPaddingSnap, negMarginSnap, figurePaddingSnap, contentWidthSnap, translateResetSnap, captionFsSnap, captionAlignSnap, titleFsSnap, heroFloorSnap, titleLineSnap, capReattachSnap, galleryFlex, ratioBoxes, fixedHeightBoxes, absFillShells, minHeightBoxes, textColFlex, decolumnLoadCleanup, wpConstrained, wideScroll, cellFloorSnap, tableFitSnap, ariaCellSnap, ariaFlowShellMarked, ariaHeaderKeepSnap, panguSnap, inlineImgs, inlineImgPins, contentImgs, iconImgs, upscaleImgs, contentImgLoadCleanup, playerMarked, siteUiMarked, fillIframes, embedWrapMarked, ratioClassMarked, embedFillMarked, aspectPseudoMarked, headingLinkMarked, absAnchorMarked, preFlexStretchMarked, defloatTextMarked, capMediaMarked, shadowHostMarked, textDivMarked, prewrapParaSnap, cjkJustifyMarked, decorResetMarked, leadLetterMarked, iconPadMarked, inlineFlowPMarked, contrastBgSnap, themeColorSnap, viewportSnap, bylineMarks, bylineDispSnap, bylineTimeSplits, metaLineEls, edgeMarks, headingSpacerMarks, quoteMarks, firstLetterMarked, selBgMarked });
 
       const passInjectCss = () => {
         NS.injectCssText(STYLE_ID, buildCss(theme, opts, overrides));
@@ -11603,6 +11631,74 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         panguSnap = panguEnabled ? panguInstall(articleEl) : null;
       };
 
+      // v3.9.0：統一作者列（見 META_LINE_ATTR 常數註解）。在 passBylineKicker 之後（要用它標的
+      // 站方作者列）、passFirstInkTopMargin 之前（藏掉的作者列不能被當成第一個看得到的元素）。
+      // 1. 站方作者列 root 看得到的字都是短片段 → 標 BYLINE_OFF_ATTR 藏起來
+      // 2. 標題後面插一行 <p>（JReader 文章頁 reader-byline 已經有自己那行 → 不插；FB / X 合成
+      //    頁自帶作者頭 → 整段跳過）
+      // 這條驗 X、不驗 Y：只處理 passBylineKicker 認得的作者列；沒認出來的站方作者列照舊顯示，
+      // 會跟新那行重複（2026-11-30 語料庫 109 頁約 9 站，記在 SPEC）
+      const passMetaLine = () => {
+        const doc = articleEl.ownerDocument;
+        const win = doc && doc.defaultView;
+        if (!doc || !win || typeof NS.metaLineText !== 'function') return;
+        if (doc.querySelector('[data-jread-fb-reader], [data-jread-x-reader]')) return;
+        const segOk = (root) => {
+          const tw = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
+          let n;
+          while ((n = tw.nextNode())) {
+            const t = n.data.replace(/\s+/g, ' ').trim();
+            if (!t) continue;
+            const el = n.parentElement;
+            if (!el || el.closest(STYLER_HIDDEN_MARK_SEL + ', [data-jread-hidden="1"]')) continue;
+            let shown = true;
+            try {
+              const cs = win.getComputedStyle(el);
+              // display: contents 的殼沒有自己的框、字照樣畫出來；沒有排版的環境（jsdom）一律當看得到
+              shown = cs.display !== 'none' && cs.visibility !== 'hidden' &&
+                (cs.display === 'contents' || !el.getClientRects || el.getClientRects().length > 0 ||
+                 !doc.documentElement.getClientRects().length);
+            } catch (_) { shown = true; }
+            if (!shown) continue;
+            if (NS.cjkWeightedLen(t) > BYLINE_OFF_MAX_SEG) return false;
+          }
+          return true;
+        };
+        // 有替代的那一行才藏站方作者列：JReader 文章頁自己那行，或這裡要插的那行。兩個都沒有
+        //（抽不到任何欄位、readerMeta 不在）就維持站方作者列，作者資訊不能整個消失
+        const hostLine = (NS.state && NS.state.readerHostPage) || !!articleEl.querySelector('[data-jread-reader-byline]');
+        let text = '';
+        let hasAuthor = false;
+        if (!hostLine && typeof NS.readerMeta === 'function') {
+          try {
+            const meta = NS.readerMeta(articleEl) || {};
+            hasAuthor = !!meta.author;
+            text = NS.metaLineText(meta);
+          } catch (_) { text = ''; }
+        }
+        if (!hostLine && !text) return;
+        // 抓不到作者時站方作者列不藏：作者名可能只在那裡（報導者、Lawfare 語料庫實例），
+        // 藏掉＝作者資訊整個消失；新那行照插（網站、日期），日期會重複但不掉資訊
+        const hideSite = hostLine || hasAuthor;
+        for (const root of hideSite ? articleEl.querySelectorAll(`[${BYLINE_ATTR}]`) : []) {
+          if (root.parentElement && root.parentElement.closest(`[${BYLINE_ATTR}]`)) continue;
+          if (root.closest('[data-jread-reader-byline]') || root.hasAttribute(META_LINE_ATTR)) continue;
+          if (!segOk(root)) continue;
+          root.setAttribute(BYLINE_OFF_ATTR, '1');
+          bylineMarks.push({ el: root, attr: BYLINE_OFF_ATTR });
+          takeOverInlineDisplayForHiddenMark(root, bylineDispSnap);
+        }
+        if (hostLine) return;
+        const line = doc.createElement('p');
+        line.setAttribute(META_LINE_ATTR, '1');
+        line.setAttribute('translate', 'no'); // 作者名、網域、日期都不翻（跟 JReader 存的欄位一致）
+        line.textContent = text;
+        const t = NS.findCardTitleElement ? NS.findCardTitleElement(articleEl) : null;
+        if (t && t.el && articleEl.contains(t.el) && t.el !== articleEl) t.el.after(line);
+        else articleEl.insertBefore(line, articleEl.firstChild);
+        metaLineEls.push(line);
+      };
+
       // ─── T12：pass 執行順序（單一資料源）──────────────────────────
       // 順序即依賴：各 pass 開頭註解記載「必須在 X 之前/之後」的理由；
       // 關鍵配對由 test/regression/styler-apply-pass-order.spec.js forcing。
@@ -11641,6 +11737,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         passInstallListeners,
         passHeadingPseudoSpacerReset,
         passBylineKicker,
+        passMetaLine,
         passFirstInkTopMargin,
         passVisibleEdgeChildMarks,
         passBlockquoteMarks,
@@ -11956,6 +12053,10 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             if (span.parentNode) span.parentNode.removeChild(span);
           } catch (_) { /* 節點已被站方移除 */ }
         }
+      }
+      // v3.9.0：移除統一作者列注入的那一行
+      if (Array.isArray(snapshot.metaLineEls)) {
+        for (const el of snapshot.metaLineEls) { if (el && el.parentNode) el.parentNode.removeChild(el); }
       }
       if (Array.isArray(snapshot.bylineMarks)) {
         for (const m of snapshot.bylineMarks) {

@@ -1062,6 +1062,9 @@
     // 1.1 選取文字當下放行的站方浮動工具列（v1.9.15，cleaner allowSelectionToolbar）
     //     是 UI 不是內容，不送出
     clone.querySelectorAll('[data-jread-sel-toolbar="1"]').forEach(n => n.remove());
+    // 1.2 統一作者列（v3.9.0，styler passMetaLine 注入）不送出：收件端用 author /
+    //     published_date 欄位自己顯示（JReader 文章頁就是這一行的出處），body 再帶一份會重複
+    clone.querySelectorAll('[data-jread-meta-line]').forEach(n => n.remove());
     // 2. 移除 jread 注入的 style 元素（避免汙染 Readwise 端）
     const injected = clone.querySelectorAll('style#__jread-style, style[data-jread]');
     injected.forEach(n => n.remove());
@@ -1261,7 +1264,8 @@
     if (document.querySelector('[data-jread-x-reader]')) {
       return extractXAuthorHandle();
     }
-    return extractGenericAuthor();
+    // v3.9.0：清掉作者名夾帶的日期、數字、By、尾標點（NS.cleanAuthorName 單一資料源）
+    return NS.cleanAuthorName(extractGenericAuthor());
   }
 
   // 註：x.com/twitter.com hostname 比對是 X 合成 reader（x-thread.js site module）
@@ -1361,39 +1365,20 @@
     return name;
   }
 
+  function jsonLdNameOnPage(name) {
+    const sq = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+    // 看得到的字（innerText）：textContent 會把 body 裡的 JSON-LD <script> 本身算進去
+    //（英文維基 JSON-LD 放在 body，名字永遠「找得到」）。閱讀卡片優先，沒有才看整頁
+    const root = (NS.state && NS.state.articleEl) || document.body;
+    const raw = root ? (root.innerText != null ? root.innerText : root.textContent) : '';
+    const body = sq(raw);
+    return !!body && body.indexOf(sq(name)) !== -1;
+  }
+
+  // v3.9.0：解析邏輯搬到 NS.findJsonLdAuthor（jsdom 可直接測的單一資料源）；
+  // 「組織型作者要在頁面上出現」的判斷由這裡提供（讀 live 頁面）
   function findJsonLdAuthor(data) {
-    if (!data) return '';
-    if (Array.isArray(data)) {
-      for (const item of data) {
-        const a = findJsonLdAuthor(item);
-        if (a) return a;
-      }
-      return '';
-    }
-    if (typeof data !== 'object') return '';
-    if (data['@graph']) {
-      const a = findJsonLdAuthor(data['@graph']);
-      if (a) return a;
-    }
-    if (data.author) {
-      const v = data.author;
-      if (typeof v === 'string') return v.trim();
-      if (Array.isArray(v)) {
-        for (const x of v) {
-          if (typeof x === 'string') {
-            const t = x.trim();
-            if (t) return t;
-          } else if (x && typeof x === 'object' && x.name) {
-            const t = String(x.name).trim();
-            if (t) return t;
-          }
-        }
-      } else if (typeof v === 'object' && v.name) {
-        const t = String(v.name).trim();
-        if (t) return t;
-      }
-    }
-    return '';
+    return NS.findJsonLdAuthor(data, jsonLdNameOnPage);
   }
 
   // v0.7.167：抽 published_date 送 Readwise Reader（ISO 8601 字串)。
@@ -1523,6 +1508,18 @@
     // v0.8.37：站名尾綴切法收斂到 NS.stripSiteSuffix（單一資料源）
     return NS.stripSiteSuffix(rawTitle) || rawTitle;
   }
+
+  // v3.9.0：統一作者列（styler passMetaLine）要的三個欄位。跟送出的 payload 同一套抽取
+  //（作者 extractAuthor、日期 extractPublishedDate、網站＝原文網址的網域去 www，JReader
+  // 伺服器沒收到 site_name 時也是這樣補）——閱讀模式看到的就是 JReader 會顯示的那行
+  NS.readerMeta = function (articleEl) {
+    resetJsonLdCache();
+    const card = articleEl || NS.state.articleEl;
+    const url = (card && NS.findOriginalArticleUrl && NS.findOriginalArticleUrl(card, location.href)) || location.href;
+    let site = '';
+    try { site = new URL(url).hostname.replace(/^www\./i, ''); } catch (_) { site = ''; }
+    return { author: extractAuthor(), date: extractPublishedDate(), site };
+  };
 
   // v3.4.2：opts.service＝這次要送去的儲存服務（'readwise' / 'instapaper' / 'jreader'），
   // 決定影片 iframe 要不要轉縮圖＋圖說（buildCleanHtml 步驟 3.45）
