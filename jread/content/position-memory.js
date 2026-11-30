@@ -547,7 +547,7 @@
     else if (verdict === 'moved') moved = true;
   }
 
-  // 封存鍵（Article View 的 E）按鍵形狀的單一來源：無修飾鍵的 e / E、非組字、焦點不在
+  // 封存鍵（Article View 的 A；v3.10.0 前是 E，Jimmy 2026-12-01 改：E 讓給編輯文章）按鍵形狀的單一來源：無修飾鍵的 a / A、非組字、焦點不在
   // 可打字元素。reader-article.js attachArchiveKey 的 keydown 用這個函式（v2.5.9 收成
   // 單一來源；v2.5.8 是兩邊各寫一份、靠 spec 對拍）。住這個檔的理由：本檔在一般網頁與
   // Article View 都會載入、且排在 reader-article.js 之前；反過來一般網頁拿不到。
@@ -556,7 +556,7 @@
   // forcing：v259-archive-key-single-source.spec.js
   function isArchiveKeyShape(e, NS) {
     if (!e || e.type !== 'keydown') return false;
-    if (e.key !== 'e' && e.key !== 'E') return false;
+    if (e.key !== 'a' && e.key !== 'A') return false;
     if (e.isComposing || e.keyCode === 229) return false;
     if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return false;
     if (NS && typeof NS.isTextInputTarget === 'function' && NS.isTextInputTarget(e.target)) return false;

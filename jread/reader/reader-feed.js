@@ -619,7 +619,8 @@
   //（CARD_ACTIONS）：封存區沒有 E、沒有原始網址沒有 V。動作讓卡片離開清單時選取移到下一張。
   // 輸入框裡、選字中、帶修飾鍵、事件已被別人處理（右鍵選單、確認框、快速鍵說明開著）都不收
   // v3.4.4：D＝刪除（移到垃圾桶，JReader 才有這個動作；走右鍵選單同一份 'trash'，先跳確認框、再按 D 確認）
-  const KB_KEYS = { j: 'next', k: 'prev', enter: 'open', e: 'archive', l: 'later', v: 'source', d: 'trash' };
+  // v3.10.0：封存 E → A（Jimmy 2026-12-01「E 是編輯，A 是存檔」；文章頁 E 改成編輯文章，清單頁跟著換，同一個動作兩頁同一個鍵）
+  const KB_KEYS = { j: 'next', k: 'prev', enter: 'open', a: 'archive', l: 'later', v: 'source', d: 'trash' };
   function attachKeyboardNav(listEl, doc) {
     if (!listEl || !doc) return null;
     let selId = null;

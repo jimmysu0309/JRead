@@ -1,0 +1,567 @@
+// JRead — Article View 編輯文章（v3.10.0）
+//
+// Jimmy 2026-12-01「JReader 的網頁版加入編輯文章的功能，可以針對文章翻譯的問題更正」。裁定：整篇編輯模式（按
+// 「編輯文章」或 E 進入（封存從 E 改 A），點文字直接改，上方工具列「取消 / 儲存」）、所有 JReader 文章頁都有（網頁版、擴充的
+// JReader 頁、iOS App；Readwise / Instapaper 與公開分享頁沒有）、標題與內文都能改。
+//
+// 怎麼存回去（關鍵：畫面上的 DOM 不能直接存）——閱讀模式畫出來的主文被 cleaner / styler 動過（inline 樣式、
+// 隱藏、重點 <mark>、pangu 空白…），整份序列化回去會把這些都寫進伺服器。做法：
+//   1. buildArticleContainer（reader-article.js，opts.keepSource）在清理前把伺服器給的 html_content 複製一份
+//     「原稿」，並記下「畫面上的元素 → 原稿裡對應的元素」（WeakMap；清理是原地進行，留下來的元素就是畫面上那些）
+//   2. 編輯模式只讓「葉節點區塊」（段落、標題、清單項、圖說、表格格子…裡面沒有別的區塊）可以打字，每塊各自
+//     contenteditable（plaintext-only）：不能跨段刪除、Enter 不斷段、貼上只收純文字——段落結構不會變
+//   3. 儲存時每個改過的區塊算「改前文字 → 改後文字」的差異，套到原稿對應元素的文字節點上（只動有改的字，
+//     同一段裡沒改到的連結、粗體原樣保留），原稿整份送 PUT /api/v1/documents/<id>/content
+//   4. 成功後走「重新抓取文章」同一條路（刪這篇的本機快取＋重新整理），畫面換成伺服器上的新版本
+// 原稿文字跟畫面文字不一樣時（JRead 排版加了空白之類）先對齊兩者再換算位置；差太多就放棄那一段、告訴使用者。
+//
+// dual export：module.exports 給 jsdom spec、window.__JReadReaderEdit 給頁面。
+(function (global) {
+  'use strict';
+
+  const EDITING_ATTR = 'data-jread-editing';      // <html> 上：編輯模式中（畫重點的選取工具列看到就不出來）
+  const BLOCK_ATTR = 'data-jread-edit-block';     // 可編輯的區塊；值 'changed'＝改過
+  const BAR_ID = '__jread-edit-bar';
+  const STYLE_ID = '__jread-edit-style';
+  // 區塊元素。葉節點＝自己是區塊、裡面沒有別的區塊
+  const BLOCK_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'figcaption', 'dt', 'dd', 'td', 'th',
+    'caption', 'pre', 'div', 'section', 'article', 'aside', 'header', 'footer', 'figure', 'summary', 'details', 'address',
+    'main', 'nav', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'ul', 'ol', 'dl', 'hgroup'];
+  const BLOCK_SEL = BLOCK_TAGS.join(', ');
+  // 原稿文字跟畫面文字對不上的比例超過這個就放棄那一段（不冒險改錯地方）
+  const MAX_DRIFT_RATIO = 0.3;
+  // 差異之間只隔這麼幾個沒改的字就併成一段（避免逐字比對把一句改寫拆成零碎的替換、插進錯的格式裡）
+  const MERGE_GAP = 2;
+  // LCS 表格上限（字數相乘）：超過就整段中間當一個替換
+  const LCS_MAX_CELLS = 2500000;
+
+  // ---- 純函式 ----
+
+  // a → b 的差異：[{ start, end, text }]（a 的 [start, end) 換成 text），依位置排序、不重疊。
+  // opts.merge === false：不併相鄰差異（對齊原稿與畫面文字用，要最細的對應）
+  function diffText(a, b, opts) {
+    a = String(a == null ? '' : a);
+    b = String(b == null ? '' : b);
+    if (a === b) return [];
+    let pre = 0;
+    const minLen = Math.min(a.length, b.length);
+    while (pre < minLen && a.charCodeAt(pre) === b.charCodeAt(pre)) pre++;
+    let suf = 0;
+    while (suf < minLen - pre && a.charCodeAt(a.length - 1 - suf) === b.charCodeAt(b.length - 1 - suf)) suf++;
+    const am = a.slice(pre, a.length - suf);
+    const bm = b.slice(pre, b.length - suf);
+    const n = am.length;
+    const m = bm.length;
+    if (!n || !m || n * m > LCS_MAX_CELLS) return [{ start: pre, end: pre + n, text: bm }];
+    // LCS 長度表（倒著填，方便正向回溯）
+    const W = m + 1;
+    const L = new Uint32Array((n + 1) * W);
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = m - 1; j >= 0; j--) {
+        L[i * W + j] = am.charCodeAt(i) === bm.charCodeAt(j) ? L[(i + 1) * W + j + 1] + 1
+          : Math.max(L[(i + 1) * W + j], L[i * W + j + 1]);
+      }
+    }
+    const hunks = [];
+    let i = 0;
+    let j = 0;
+    let cur = null;
+    const flush = () => { if (cur) { hunks.push(cur); cur = null; } };
+    while (i < n || j < m) {
+      if (i < n && j < m && am.charCodeAt(i) === bm.charCodeAt(j)) { flush(); i++; j++; continue; }
+      if (!cur) cur = { start: pre + i, end: pre + i, text: '' };
+      if (j < m && (i >= n || L[i * W + j + 1] >= L[(i + 1) * W + j])) { cur.text += bm[j]; j++; } else { i++; cur.end = pre + i; }
+    }
+    flush();
+    return opts && opts.merge === false ? hunks : mergeHunks(hunks, a);
+  }
+
+  // 只隔 MERGE_GAP 個字以內的相鄰差異併成一段（中間沒改的字放進替換文字裡）
+  function mergeHunks(hunks, a) {
+    const out = [];
+    for (const h of hunks) {
+      const last = out[out.length - 1];
+      if (last && h.start - last.end <= MERGE_GAP) {
+        last.text += a.slice(last.end, h.start) + h.text;
+        last.end = h.end;
+      } else {
+        out.push({ start: h.start, end: h.end, text: h.text });
+      }
+    }
+    return out;
+  }
+
+  // 用 s → r 的差異把 r 上的位置換成 s 上的位置。落在 r 多出來的字裡：在那段開頭＝那段在 s 的開頭，否則＝結尾
+  function mapOffset(hunksSR, p) {
+    let sPos = 0;
+    let rPos = 0;
+    for (const h of hunksSR) {
+      const eq = h.start - sPos;
+      if (p < rPos + eq) return sPos + (p - rPos);
+      rPos += eq;
+      sPos = h.start;
+      if (p < rPos + h.text.length || (p === rPos && h.text.length === 0)) return p === rPos ? h.start : h.end;
+      rPos += h.text.length;
+      sPos = h.end;
+    }
+    return sPos + (p - rPos);
+  }
+
+  function isExcised(node, root, excise) {
+    for (let n = node.parentNode; n && n !== root; n = n.parentNode) {
+      if (n.nodeType === 1 && excise.has(String(n.localName || '').toLowerCase())) return true;
+    }
+    return false;
+  }
+
+  // 原稿元素裡「畫面看得到」的文字節點（清理時整棵拿掉的標籤——svg、button…——裡的字不算）
+  function textNodesOf(el, excise) {
+    const out = [];
+    const ex = excise || new Set();
+    const walk = (n) => {
+      for (let c = n.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3) out.push(c);
+        else if (c.nodeType === 1 && !ex.has(String(c.localName || '').toLowerCase())) walk(c);
+      }
+    };
+    if (el && !(el.nodeType === 1 && ex.has(String(el.localName || '').toLowerCase()))) walk(el);
+    return out;
+  }
+  function visibleText(el, excise) {
+    return textNodesOf(el, excise).map((t) => t.data).join('');
+  }
+
+  // 把差異（el 可見文字上的位置）套到 el 的文字節點：刪的範圍可能跨好幾個節點；插入的字放進起點所在的節點
+  //（起點剛好在兩個節點交界時放進後面那個；在全文最後就接在最後一個節點）。由後往前套、每套一段重算節點位置，
+  // 前面的位置不會跑掉
+  function applyHunks(el, hunks, excise) {
+    if (!textNodesOf(el, excise).length) return false;
+    const sorted = hunks.slice().sort((x, y) => y.start - x.start);
+    for (const h of sorted) {
+      const spans = [];
+      let off = 0;
+      for (const t of textNodesOf(el, excise)) { spans.push({ t, s: off, e: off + t.data.length }); off += t.data.length; }
+      if (!spans.length || h.start < 0 || h.end > off || h.start > h.end) return false;
+      const target = spans.find((sp) => h.start >= sp.s && h.start < sp.e)
+        || spans.filter((sp) => sp.e === h.start).pop() || spans[spans.length - 1];
+      const insertAt = h.start - target.s;
+      for (const sp of spans) {
+        const a = Math.max(h.start, sp.s);
+        const b = Math.min(h.end, sp.e);
+        if (a >= b) continue;
+        const d = sp.t.data;
+        sp.t.data = d.slice(0, a - sp.s) + d.slice(b - sp.s);
+      }
+      // 刪除都在 insertAt 之後（或同一點），target 前段不受影響
+      if (h.text) target.t.data = target.t.data.slice(0, insertAt) + h.text + target.t.data.slice(insertAt);
+    }
+    // 改到沒字的行內殼（連結、粗體…，裡面也沒有圖）拿掉，不留空的 <a>
+    const empties = Array.from(el.querySelectorAll('a, b, strong, i, em, span, u, s, small, sup, sub, mark, code, q, cite, abbr'));
+    for (const e of empties.reverse()) {
+      if (!e.parentNode || e.textContent) continue;
+      if (e.querySelector('img, picture, video, audio, br, svg, math')) continue;
+      e.parentNode.removeChild(e);
+    }
+    return true;
+  }
+
+  // 一個區塊：使用者在畫面上把 before 改成 after；原稿元素的可見文字是 sourceText。回原稿上的差異，或 null（對不上）
+  function planBlockEdit(sourceText, before, after) {
+    // 編輯器打的空白常是 nbsp（連續空白、行尾）：原本沒有 nbsp 的段落一律換回一般空白再比
+    if (String(before).indexOf('\u00a0') === -1) after = String(after).replace(/\u00a0/g, ' ');
+    const user = diffText(before, after).map((h) => ({ start: h.start, end: h.end, text: h.text.replace(/\u00a0/g, ' ') }));
+    if (!user.length) return [];
+    if (sourceText === before) return user;
+    const drift = diffText(sourceText, before, { merge: false });
+    let changed = 0;
+    for (const h of drift) changed += Math.max(h.end - h.start, h.text.length);
+    if (changed > Math.max(sourceText.length, before.length) * MAX_DRIFT_RATIO) return null;
+    return user.map((h) => {
+      const s = mapOffset(drift, h.start);
+      const e = Math.max(s, mapOffset(drift, h.end));
+      return { start: s, end: e, text: h.text };
+    });
+  }
+
+  // 標題：空白收成一個、去頭尾
+  function cleanTitle(t) {
+    return String(t == null ? '' : t).replace(/[\s\u00a0]+/g, ' ').trim();
+  }
+
+  // 把各區塊的修改套到原稿的複本上，回 { html, applied, failed }。source＝{ root, map }（reader-article
+  // articleSource）；edits＝[{ el（畫面上的區塊）, before, after }]。原稿本身不動（存失敗可以再試）
+  function buildEditedHtml(source, edits, excise) {
+    const root = source.root;
+    const all = Array.from(root.querySelectorAll('*'));
+    const clone = root.cloneNode(true);
+    const cloneAll = clone.querySelectorAll('*');
+    const index = new Map();
+    all.forEach((e, i) => index.set(e, i));
+    let applied = 0;
+    const failed = [];
+    for (const ed of edits) {
+      const srcEl = source.map.get(ed.el);
+      const idx = srcEl ? index.get(srcEl) : undefined;
+      const target = idx != null ? cloneAll[idx] : null;
+      if (!target) { failed.push(ed); continue; }
+      const plan = planBlockEdit(visibleText(target, excise), ed.before, ed.after);
+      if (!plan) { failed.push(ed); continue; }
+      if (!plan.length) continue;
+      if (!applyHunks(target, plan, excise)) { failed.push(ed); continue; }
+      applied++;
+    }
+    return { html: clone.innerHTML, applied, failed };
+  }
+
+  // 畫面主文裡可以編輯的區塊：有原稿對應、裡面沒有別的區塊、有字、畫得出來
+  function editableBlocks(bodyEl, source, isRendered) {
+    if (!bodyEl || !source) return [];
+    const vis = isRendered || ((e) => e.getClientRects && e.getClientRects().length > 0);
+    const out = [];
+    for (const el of Array.from(bodyEl.querySelectorAll(BLOCK_SEL))) {
+      if (!source.map.has(el)) continue;
+      if (el.querySelector(BLOCK_SEL)) continue;
+      if (!el.textContent || !el.textContent.trim()) continue;
+      if (!vis(el)) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  // ---- 頁面上的編輯模式 ----
+
+  const BAR_CSS = `
+    :host { all: initial; }
+    .bar {
+      position: fixed; z-index: 2147483600; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); box-sizing: border-box;
+      padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: 12px;
+      background: var(--bg); color: var(--fg); box-shadow: 0 6px 24px rgba(0,0,0,.18);
+      font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
+    }
+    .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .label b { font-weight: 600; }
+    .count { color: var(--muted); }
+    button {
+      flex: none; width: 64px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+      color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button.save { background: var(--link); border-color: var(--link); color: #fff; }
+    button:disabled { opacity: .55; cursor: default; }
+  `;
+  // 改過的區塊底色與 body 往下推（工具列不壓標題）用 inline !important：styler 對主文與 body 下了權重很高的
+  // !important（`[data-jread-active="1"] :not(figure):not(…)… { background: transparent !important }`），樣式表
+  // 蓋不過（2026-12-01 真瀏覽器量：底色 transparent、body padding 0）。離開編輯模式時 style 屬性原樣還原
+  const BAR_SPACE_PX = 64;
+  // 淡藍：重點是黃色，改過的段落不能跟重點像（2026-12-01 截圖比對）
+  const CHANGED_BG = 'rgba(66, 133, 244, .16)';
+  const PAGE_CSS = (link) => `
+    [${EDITING_ATTR}] [${BLOCK_ATTR}] { cursor: text !important; border-radius: 3px !important; outline: 1px dashed transparent !important; outline-offset: 3px !important; }
+    [${EDITING_ATTR}] [${BLOCK_ATTR}]:hover { outline-color: ${link} !important; }
+    [${EDITING_ATTR}] [${BLOCK_ATTR}]:focus { outline: 2px solid ${link} !important; outline-offset: 3px !important; }
+  `;
+
+  // opts：{ doc, win, NS, PC, creds, docData, container, source, excise, toast?, dialog?, RC?, isPaged?, refetch?,
+  //        isRendered? }。回 { start, cancel, save, isEditing, changedCount }；不能用（沒有原稿、服務不支援）回 null
+  function attach(opts) {
+    const o = opts || {};
+    const { doc, win, NS, PC, creds, docData, container, source } = o;
+    if (!doc || !win || !PC || typeof PC.updateJReaderContent !== 'function') return null;
+    if (!creds || !creds.token || !docData || docData.id == null || !container || !source) return null;
+    const id = String(docData.id);
+    const excise = o.excise || new Set();
+    const RC = o.RC || global.__JReadReaderCache;
+    const toast = o.toast || ((msg, kind) => {
+      if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(msg, { kind: kind || 'info', id: 'jr-edit' });
+    });
+    const D = o.dialog || global.__JReadReaderDialog;
+    const confirmDialog = (text) => (D && typeof D.confirm === 'function' ? D.confirm(text, { doc, win }) : Promise.resolve(true));
+
+    let editing = false;
+    let busy = false;
+    let blocks = [];          // [{ el, before }]
+    let titleEl = null;
+    let titleBefore = '';
+    let hostEl = null;
+    let countEl = null;
+    let saveBtn = null;
+    let cancelBtn = null;
+    let styleEl = null;
+    let savedExit = null;
+    let bodyStyle = null;     // 進編輯模式前 body 的 style 屬性（null＝沒有）
+
+    function themeColors() {
+      const c = RC && typeof RC.themeColorsOf === 'function' ? RC.themeColorsOf(win, container) : null;
+      return c || { bg: '#ffffff', fg: '#1a1a1a', muted: 'rgba(26,26,26,0.62)', line: 'rgba(26,26,26,0.14)', link: '#1a73e8' };
+    }
+
+    function changed() {
+      const list = blocks.filter((b) => b.el.textContent !== b.before);
+      const t = titleEl ? cleanTitle(titleEl.textContent) : titleBefore;
+      return { list, title: titleEl && t !== titleBefore ? t : null };
+    }
+    function changedCount() {
+      const c = changed();
+      return c.list.length + (c.title != null ? 1 : 0);
+    }
+    function updateBar() {
+      const mark = (b, on) => {
+        b.el.setAttribute(BLOCK_ATTR, on ? 'changed' : '');
+        if (on) b.el.style.setProperty('background-color', CHANGED_BG, 'important');
+        else restoreStyle(b);
+      };
+      for (const b of blocks) mark(b, b.el.textContent !== b.before);
+      if (titleEl) mark(titleBlock, cleanTitle(titleEl.textContent) !== titleBefore);
+      const n = changedCount();
+      if (countEl) countEl.textContent = n ? '　·　已修改 ' + n + ' 處' : '　·　點文字直接修改';
+      if (saveBtn) saveBtn.disabled = busy || !n;
+      if (cancelBtn) cancelBtn.disabled = busy;
+    }
+
+    function buildBar() {
+      hostEl = doc.createElement('div');
+      hostEl.id = BAR_ID;
+      const root = hostEl.attachShadow ? hostEl.attachShadow({ mode: 'open' }) : hostEl;
+      const c = themeColors();
+      for (const k of ['bg', 'fg', 'muted', 'line', 'link']) hostEl.style.setProperty('--' + k, c[k]);
+      const style = doc.createElement('style');
+      style.textContent = BAR_CSS;
+      root.appendChild(style);
+      const bar = doc.createElement('div');
+      bar.className = 'bar';
+      bar.setAttribute('role', 'toolbar');
+      bar.setAttribute('aria-label', '編輯文章');
+      const label = doc.createElement('span');
+      label.className = 'label';
+      const b = doc.createElement('b');
+      b.textContent = '編輯中';
+      label.appendChild(b);
+      countEl = doc.createElement('span');
+      countEl.className = 'count';
+      label.appendChild(countEl);
+      bar.appendChild(label);
+      cancelBtn = doc.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'cancel';
+      cancelBtn.textContent = '取消';
+      cancelBtn.addEventListener('click', () => { cancel(); });
+      saveBtn = doc.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'save';
+      saveBtn.textContent = '儲存';
+      saveBtn.addEventListener('click', () => { save(); });
+      bar.appendChild(cancelBtn);
+      bar.appendChild(saveBtn);
+      root.appendChild(bar);
+      doc.documentElement.appendChild(hostEl); // 注入 UI 掛 <html>，不掛 body（styler / cleaner 不碰）
+      styleEl = doc.createElement('style');
+      styleEl.id = STYLE_ID;
+      styleEl.textContent = PAGE_CSS(c.link);
+      (doc.head || doc.documentElement).appendChild(styleEl);
+    }
+
+    // style 屬性原樣放回（進編輯模式前記下的）
+    function restoreStyle(b) {
+      if (b.style == null) b.el.removeAttribute('style');
+      else b.el.setAttribute('style', b.style);
+    }
+    let titleBlock = null;
+
+    function makeEditable(el) {
+      // plaintext-only：不能套格式、貼上只進純文字。不支援的引擎（isContentEditable 仍是 false）退回 true
+      el.setAttribute('contenteditable', 'plaintext-only');
+      if (el.isContentEditable === false) el.setAttribute('contenteditable', 'true');
+      el.setAttribute('spellcheck', 'false');
+      el.setAttribute(BLOCK_ATTR, '');
+    }
+    function unmakeEditable(el) {
+      el.removeAttribute('contenteditable');
+      el.removeAttribute('spellcheck');
+      el.removeAttribute(BLOCK_ATTR);
+    }
+
+    function findTitle() {
+      const want = cleanTitle(docData.title);
+      if (!want) return null;
+      const hs = Array.from(container.querySelectorAll('h1'));
+      const body = container.querySelector('[data-jread-reader-body]');
+      return hs.find((h) => !(body && body.contains(h)) && cleanTitle(h.textContent) === want) || null;
+    }
+
+    function start() {
+      if (editing || busy) return false;
+      if (typeof o.isPaged === 'function' && o.isPaged()) {
+        toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
+        return false;
+      }
+      const bodyEl = container.querySelector('[data-jread-reader-body]');
+      const els = editableBlocks(bodyEl, source, o.isRendered);
+      titleEl = findTitle();
+      if (!els.length && !titleEl) { toast('這篇沒有可以編輯的文字', 'info'); return false; }
+      editing = true;
+      blocks = els.map((el) => ({ el, before: el.textContent, style: el.getAttribute('style') }));
+      titleBefore = titleEl ? cleanTitle(titleEl.textContent) : '';
+      titleBlock = titleEl ? { el: titleEl, style: titleEl.getAttribute('style') } : null;
+      if (doc.body) {
+        bodyStyle = doc.body.getAttribute('style');
+        doc.body.style.setProperty('padding-top', BAR_SPACE_PX + 'px', 'important');
+      }
+      for (const b of blocks) makeEditable(b.el);
+      if (titleEl) makeEditable(titleEl);
+      doc.documentElement.setAttribute(EDITING_ATTR, '');
+      try { const sel = doc.getSelection && doc.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) { /* */ }
+      buildBar();
+      updateBar();
+      // 編輯中離開頁面（Esc / 懸浮按鈕「退出」）：有改過先確認
+      savedExit = NS ? NS.onReaderExit : null;
+      const orig = savedExit;
+      if (NS && typeof orig === 'function') {
+        NS.onReaderExit = function () {
+          if (!changedCount()) { stop(); return orig.apply(this, arguments); }
+          const args = arguments;
+          const self = this;
+          confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true })
+            .then((ok) => { if (ok) { stop(); orig.apply(self, args); } });
+          return undefined;
+        };
+      }
+      return true;
+    }
+
+    // 收掉編輯模式（不還原文字；呼叫端決定要不要重新整理）
+    function stop() {
+      if (!editing) return;
+      editing = false;
+      for (const b of blocks) { unmakeEditable(b.el); restoreStyle(b); }
+      if (titleBlock) { unmakeEditable(titleBlock.el); restoreStyle(titleBlock); }
+      if (doc.body) restoreStyle({ el: doc.body, style: bodyStyle });
+      blocks = [];
+      titleEl = null;
+      titleBlock = null;
+      doc.documentElement.removeAttribute(EDITING_ATTR);
+      if (hostEl && hostEl.parentNode) hostEl.parentNode.removeChild(hostEl);
+      if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
+      hostEl = countEl = saveBtn = cancelBtn = styleEl = null;
+      if (NS && savedExit) NS.onReaderExit = savedExit;
+      savedExit = null;
+    }
+
+    function reload() {
+      if (typeof o.refetch === 'function') return o.refetch();
+      try { win.location.reload(); } catch (_) { /* */ }
+      return null;
+    }
+
+    async function cancel() {
+      if (!editing || busy) return false;
+      if (!changedCount()) { stop(); return true; }
+      const ok = await confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true });
+      if (!ok) return false;
+      stop();
+      // 畫面上的字已經被改過：重新整理回到原本的版本（本機快取還是舊的，不必重抓）
+      try { win.location.reload(); } catch (_) { /* */ }
+      return true;
+    }
+
+    async function save() {
+      if (!editing || busy) return null;
+      const c = changed();
+      if (!c.list.length && c.title == null) { stop(); toast('沒有修改', 'info'); return null; }
+      if (c.title === '') { toast('標題不能空白', 'error'); return null; }
+      let built = null;
+      if (c.list.length) {
+        built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: b.el.textContent })), excise);
+        if (built.failed.length) {
+          if (!built.applied && c.title == null) {
+            toast('這 ' + built.failed.length + ' 段的排版跟原文對不上，無法存回', 'error');
+            return null;
+          }
+          const ok = await confirmDialog({
+            title: '有 ' + built.failed.length + ' 段無法存回',
+            message: '這幾段的排版跟原文對不上，修改不會存。其他修改要先儲存嗎', confirmLabel: '儲存其他修改'
+          });
+          if (!ok) return null;
+        }
+      }
+      const payload = { token: creds.token, base: creds.base, id };
+      if (built && built.applied) payload.html = built.html;
+      if (c.title != null) payload.title = c.title;
+      if (payload.html == null && payload.title == null) { stop(); return null; }
+      busy = true;
+      if (saveBtn) saveBtn.textContent = '儲存中';
+      updateBar();
+      let r;
+      try { r = await PC.updateJReaderContent(payload); } catch (_) { r = null; }
+      busy = false;
+      if (!r || !r.ok) {
+        if (saveBtn) saveBtn.textContent = '儲存';
+        updateBar();
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '儲存修改', service: 'jreader' }) : '儲存失敗', 'error');
+        return r;
+      }
+      stop();
+      toast('已儲存修改', 'success');
+      reload();
+      return r;
+    }
+
+    // 編輯中的輸入限制：Enter 不斷段、不套格式、貼上只收純文字（換行變空白）、不接受拖放
+    function inBlock(t) {
+      const e = t && t.nodeType === 1 ? t : t && t.parentNode;
+      return !!(editing && e && e.closest && e.closest('[' + BLOCK_ATTR + ']'));
+    }
+    doc.addEventListener('beforeinput', (e) => {
+      if (!inBlock(e.target)) return;
+      const it = String(e.inputType || '');
+      if (it === 'insertParagraph' || it === 'insertLineBreak' || it.indexOf('format') === 0 || it === 'insertFromDrop') e.preventDefault();
+    }, true);
+    doc.addEventListener('paste', (e) => {
+      if (!inBlock(e.target)) return;
+      e.preventDefault();
+      const text = String((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/[\r\n]+/g, ' ');
+      if (!text) return;
+      try { doc.execCommand('insertText', false, text); } catch (_) { /* */ }
+    }, true);
+    doc.addEventListener('drop', (e) => { if (inBlock(e.target)) e.preventDefault(); }, true);
+    doc.addEventListener('input', (e) => { if (inBlock(e.target)) updateBar(); }, true);
+
+    // 按鍵：window capture、要在 main.js keyguard 之前註冊（reader-article 在 enterFromContainer 前 attach）。
+    // 編輯中：Esc＝取消、⌘S / Ctrl+S＝儲存、Enter 不斷段；其他按鍵在可編輯區塊裡就是打字（各模組的快速鍵看到
+    // contenteditable 會自己讓開）。沒在編輯：E＝進入編輯模式（Jimmy 2026-12-01；封存改 A）
+    win.addEventListener('keydown', (e) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if (editing) {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancel(); return; }
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
+          e.preventDefault(); e.stopImmediatePropagation(); save(); return;
+        }
+        if (e.key === 'Enter' && inBlock(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+        return;
+      }
+      if (e.key !== 'e' && e.key !== 'E') return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+      if (NS && typeof NS.isTextInputTarget === 'function' && NS.isTextInputTarget(e.target)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      start();
+    }, true);
+    // 有沒存的修改時關分頁 / 重新整理先問（瀏覽器自己的對話框）
+    win.addEventListener('beforeunload', (e) => {
+      if (!editing || busy || !changedCount()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    });
+
+    return { start, cancel, save, stop, isEditing: () => editing, changedCount };
+  }
+
+  const api = {
+    attach, diffText, mergeHunks, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
+    editableBlocks, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
+  };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  } else {
+    global.__JReadReaderEdit = api;
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : (typeof window !== 'undefined' ? window : this));

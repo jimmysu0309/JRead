@@ -790,8 +790,15 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       return { range, segs };
     }
 
+    // v3.10.0：編輯文章模式中（reader-edit.js 在 <html> 設的屬性）選取是要改字，不出「畫重點」、點重點不出選單
+    function editingArticle() {
+      const ED = global.__JReadReaderEdit;
+      return !!(ED && ED.EDITING_ATTR && doc.documentElement && doc.documentElement.hasAttribute(ED.EDITING_ATTR));
+    }
+
     function onSelectionMaybeChanged() {
       if (busy) return;
+      if (editingArticle()) { if (mode) hide(); return; }
       const cur = currentSelection();
       if (cur) {
         setActive(null);
@@ -920,6 +927,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
     doc.addEventListener('click', (e) => {
       if (busy) return;
       if (e.composedPath && e.composedPath().indexOf(host) !== -1) return;
+      if (editingArticle()) { if (mode) hide(); return; }
       const sel = doc.getSelection ? doc.getSelection() : null;
       if (sel && !sel.isCollapsed) return;
       const t = e.target;

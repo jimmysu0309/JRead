@@ -1830,7 +1830,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         // 實作 getter，attribute fallback 兜底（真值為 "true" 或空字串）。
         if (el.isContentEditable) return true;
         const ce = el.getAttribute && el.getAttribute('contenteditable');
-        if (ce === 'true' || ce === '') return true;
+        if (ce === 'true' || ce === '' || ce === 'plaintext-only') return true;
         const root = el.shadowRoot; // 開放式才拿得到；封閉式是 null
         el = root ? root.activeElement : null;
       }
