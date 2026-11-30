@@ -6377,7 +6377,12 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         const onLoad = () => tryDivCap(m, true);
         m.addEventListener('load', onLoad, { once: true });
         loadCleanup.push({ img: m, onLoad });
-        return;
+        // v3.8.9：寬度已排好（≥ 門檻）、只差還沒載入的 lazy 圖，進場當下就照常判定，不等
+        // 載入。findDivCaption 不看圖高，只看 DOM 位置與圖說字級；只等載入的話，沒捲到那張
+        // 就送出（JReader / Readwise）的匯出內容沒有圖說標記，收件端照內文排（Jimmy
+        // 2026-11-30 Wired 翻譯頁送 JReader：5 張只有前 2 張認出來）。load listener 照留：
+        // 進場判不中的，載入後還有一次機會
+        if (!r || r.width < DIV_CAP_MIN_MEDIA_W) return;
       }
       const hit = findDivCaption(m, articleEl, _win);
       if (!hit || hit.cap.hasAttribute(CAP_DIV_ATTR)) return;
