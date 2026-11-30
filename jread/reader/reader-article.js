@@ -202,7 +202,10 @@
     ul.style.cssText = 'margin: 0; padding-left: 1.2em; list-style: disc outside;';
     for (const para of summaryParagraphs(text)) {
       const li = document.createElement('li');
-      li.style.cssText = 'margin: 0.15em 0;';
+      // v3.8.7：字級、行高跟著外層（0.85em）。styler 的內文字級規則（BODY_TEXT_SEL）命中所有 li、
+      // 寫的是使用者字級 !important，外層的 0.85em 傳不下來——v3.7.14 改成清單後摘要變得跟內文一樣大
+      //（Jimmy 2026-11-30）。inline !important 蓋得過樣式表 !important；這是自己建的元素，不走登記簿
+      li.style.cssText = 'margin: 0.15em 0; font-size: inherit !important; line-height: inherit !important;';
       li.textContent = para;
       ul.appendChild(li);
     }
