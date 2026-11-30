@@ -1038,7 +1038,14 @@
     // 無 layout 量不到 computed display）。與 byline / hero 共用 data-jread-rw-strip。
     const hiddenMarked = (NS && NS.stripHiddenForExport)
       ? NS.stripHiddenForExport(rootEl) : [];
+    // v3.8.9：圖說內靠站方 CSS 隔開、HTML 沒有空白的相鄰兩段字（Wired 圖說與出處）。
+    // 要量 layout，在 clone 前標 live；clone 後在標記元素前補空格、還原 live
+    const gapMarked = NS.markCaptionInlineGapsForExport(rootEl);
     const clone = rootEl.cloneNode(true);
+    gapMarked.forEach(el => el.removeAttribute('data-jread-gap-before'));
+    clone.querySelectorAll('[data-jread-gap-before]').forEach((el) => {
+      el.parentNode.insertBefore(el.ownerDocument.createTextNode(' '), el);
+    });
     // 0. 移除文首 byline / dateline meta（Readwise metadata 已記錄作者 + 發表日期）
     //    + 重複的 hero 主圖（image_url 另 render cover）+ display:none 隱藏子樹
     clone.querySelectorAll('[data-jread-rw-strip="1"]').forEach(n => n.remove());

@@ -1087,6 +1087,79 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return marked;
     },
 
+    // v3.8.9：圖說內「靠站方 CSS 隔開、HTML 裡沒有空白」的相鄰兩段字，匯出時補空格。
+    // 根因（Jimmy 2026-11-30，Wired 圖說送 JReader 後變「…California.Photograph: Getty
+    // Images」）：圖說文字與出處是兩個相鄰 <span>、中間沒有空白字元，站方用出處的
+    // ::before 空框撐出約 8px 間距；收件端沒有站方樣式，兩段直接黏在一起。
+    // 通則：在 live DOM 量（clone 沒有 layout）。元素 E 前面緊接著非空白字（前一個兄弟
+    // 節點結尾不是空白）、E 自己開頭也不是空白時，量「畫面上的間距」＝E 的元素框左緣到
+    // E 第一個字左緣（含 padding、border、::before）＋E 的左 margin＋前一個元素的右側
+    // 同款量法。≥ 4px 就標 data-jread-gap-before，buildCleanHtml 在 clone 該元素前插
+    // 一個空格、再還原 live 標記。
+    // 這條驗 X、不驗 Y：只掃圖說（figcaption 與 styler 認出的 div 圖說）裡的元素；內文
+    // 不掃——inline code / kbd 自帶 padding，補空格會把「x`s`」拆開。換行造成的分隔
+    //（站方把出處設成 block）不在範圍內
+    markCaptionInlineGapsForExport(rootEl) {
+      const marked = [];
+      if (!rootEl || !rootEl.querySelectorAll) return marked;
+      const doc = rootEl.ownerDocument;
+      const win = doc && doc.defaultView;
+      if (!win || !win.getComputedStyle || !doc.createRange) return marked;
+      const SKIP = 'code, kbd, samp, var, pre, tt, sub, sup';
+      const firstText = (el, last) => {
+        const tw = doc.createTreeWalker(el, 4 /* SHOW_TEXT */);
+        let t = null, n;
+        while ((n = tw.nextNode())) { if (n.data.trim()) { t = n; if (!last) break; } }
+        return t;
+      };
+      const charRect = (t, i) => {
+        try {
+          const r = doc.createRange();
+          r.setStart(t, i); r.setEnd(t, i + 1);
+          const b = r.getBoundingClientRect();
+          return b && (b.width || b.height) ? b : null;
+        } catch (_) { return null; }
+      };
+      const leadGap = (el) => {
+        const t = firstText(el, false);
+        if (!t) return null;
+        const i = t.data.search(/\S/);
+        const c = charRect(t, i);
+        const rects = el.getClientRects ? el.getClientRects() : [];
+        if (!c || !rects.length) return null;
+        return (c.left - rects[0].left) + (parseFloat(win.getComputedStyle(el).marginLeft) || 0);
+      };
+      const trailGap = (el) => {
+        const t = firstText(el, true);
+        if (!t) return null;
+        const m = t.data.match(/\S\s*$/);
+        const c = m ? charRect(t, m.index) : null;
+        const rects = el.getClientRects ? el.getClientRects() : [];
+        if (!c || !rects.length) return null;
+        return (rects[rects.length - 1].right - c.right) + (parseFloat(win.getComputedStyle(el).marginRight) || 0);
+      };
+      const caps = rootEl.querySelectorAll('figcaption, [data-jread-cap-div]');
+      for (const cap of caps) {
+        for (const el of cap.querySelectorAll('*')) {
+          if (el.closest(SKIP)) continue;
+          const own = el.textContent || '';
+          if (!own.trim() || /^\s/.test(own)) continue;
+          const prev = el.previousSibling;
+          if (!prev) continue;
+          const prevTxt = prev.textContent || '';
+          if (!prevTxt.trim() || /\s$/.test(prevTxt)) continue;
+          if (prev.nodeType === 1 && prev.closest && prev.matches(SKIP)) continue;
+          const lg = leadGap(el);
+          if (lg == null) continue;
+          const tg = prev.nodeType === 1 ? (trailGap(prev) || 0) : 0;
+          if (lg + tg < 4) continue;
+          el.setAttribute('data-jread-gap-before', '1');
+          marked.push(el);
+        }
+      }
+      return marked;
+    },
+
     // v3.8.8：div 圖說匯出成 <figure> + <figcaption>。在**傳入的 clone** 上就地操作
     //（buildCleanHtml，要在剝 data-jread-* 之前跑）。
     // 根因（Jimmy 2026-11-30 回報 Wired〈repair café〉網頁版圖說正確、送 JReader 後圖說
