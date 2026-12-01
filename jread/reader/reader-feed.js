@@ -858,6 +858,21 @@
 
       const tabs = FEED_TABS[service] || FEED_TABS.readwise;
 
+      // v3.12.0：文章重點頁（reader.html?tab=highlights，reader-hl-page.js）。整頁交給它，不建分頁列與書庫工具列
+      const HP = global.__JReadReaderHlPage;
+      const HLM = global.__JReadReaderHighlights;
+      const hasHighlights = !!(HP && HLM && typeof PC.supportsHighlights === 'function' && PC.supportsHighlights(service));
+      let wantHl = false;
+      try { wantHl = new URLSearchParams((global.location && global.location.search) || '').get('tab') === (HP && HP.TAB_ID); } catch (_) { wantHl = false; }
+      if (wantHl && hasHighlights) {
+        const page = HP.mount({
+          doc, win: global, PC, HL: HLM, NS, service, creds, storage: browser.storage.local, toast,
+          listEl, msgEl, tabsEl: doc.getElementById('jr-tabs'), showMsg, hideMsg
+        });
+        api.refreshCurrent = () => page.refresh();
+        return;
+      }
+
       // v1.10.1：本機快取（reader-cache.js）。先畫上次的清單、背景抓新的再替換；
       // 快取模組缺席時照舊只走 API。
       const RC = global.__JReadReaderCache;
@@ -1112,12 +1127,31 @@
         else if (isSub) b = global.sessionStorage.getItem(SUBVIEW_BACK_KEY);
         lastNormalTab = (b && tabs.find((t) => t.id === b && !t.hidden)) || null;
       } catch (_) { lastNormalTab = null; }
-      if (trashTab && listEl && listEl.parentNode) {
+      // v3.12.0：清單最底部的淡色連結一列（文章重點、垃圾桶）。文章重點開 reader.html?tab=highlights，back 帶目前的分頁
+      let footEl = null;
+      let hlLink = null;
+      if ((trashTab || hasHighlights) && listEl && listEl.parentNode) {
+        footEl = doc.createElement('div');
+        footEl.className = 'jr-foot';
+        listEl.parentNode.appendChild(footEl);
+      }
+      if (hasHighlights && footEl) {
+        hlLink = doc.createElement('a');
+        hlLink.className = 'jr-trash-link jr-hl-link';
+        hlLink.textContent = '文章重點';
+        hlLink.href = 'reader.html?tab=' + HP.TAB_ID;
+        hlLink.addEventListener('click', () => {
+          const t = currentTab || initialTab;
+          if (t && !t.hidden) hlLink.href = 'reader.html?tab=' + HP.TAB_ID + '&back=' + encodeURIComponent(t.id);
+        });
+        footEl.appendChild(hlLink);
+      }
+      if (trashTab && footEl) {
         trashLink = doc.createElement('button');
         trashLink.type = 'button';
         trashLink.className = 'jr-trash-link';
         trashLink.textContent = '垃圾桶';
-        listEl.parentNode.appendChild(trashLink);
+        footEl.appendChild(trashLink);
         trashLink.addEventListener('click', () => selectTab(trashTab));
         trashHead = doc.createElement('div');
         trashHead.className = 'jr-trash-head';
@@ -1180,6 +1214,7 @@
         emptyBtn.hidden = cfg !== trashTab;
         trashNoteEl.hidden = cfg !== trashTab;
         trashLink.hidden = inSub;
+        if (hlLink) hlLink.hidden = inSub;
         if (tabsEl) for (const x of tabsEl.querySelectorAll('.jr-tab')) x.classList.toggle('is-active', !inSub && x.getAttribute('data-src') === cfg.id);
       }
 

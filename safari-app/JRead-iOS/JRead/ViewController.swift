@@ -385,6 +385,9 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         case "shareImage":
             // v3.6.0 Textshot：圖卡頁在 iframe 裡，不限主框架（來源已由 isTrusted 驗過）
             shareImage(body, reply: { replyHandler($0, nil) })
+        case "shareFile":
+            // v3.12.0 文章重點匯出：Markdown 寫成暫存檔後開系統分享面板（shim shareFile）
+            shareFile(body, reply: { replyHandler($0, nil) })
         default:
             replyHandler(nil, "unknown op")
         }
@@ -447,6 +450,33 @@ extension ViewController {
         let name = (body["name"] as? String) ?? "JRead.png"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         let items: [Any] = (try? data.write(to: url)) != nil ? [url] : [image]
+        let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        if let pop = vc.popoverPresentationController {
+            pop.sourceView = view
+            pop.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.maxY - 80, width: 1, height: 1)
+            pop.permittedArrowDirections = [.down]
+        }
+        present(vc, animated: true)
+        reply("{\"ok\":true}")
+    }
+}
+
+// MARK: - 文字檔分享（v3.12.0 文章重點匯出）
+
+extension ViewController {
+    /// body：{ text, name }。把文字寫成暫存檔（UTF-8）、開系統分享面板——存到「檔案」、AirDrop、傳給其他 App。
+    /// 檔名去掉路徑字元；寫檔失敗退回分享純文字。iPad 要指定 popover 錨點，否則當掉。回 JSON 字串 { ok }
+    func shareFile(_ body: [String: Any], reply: @escaping (String) -> Void) {
+        guard let text = body["text"] as? String, !text.isEmpty else {
+            reply("{\"ok\":false}")
+            return
+        }
+        var name = ((body["name"] as? String) ?? "JRead.md")
+            .replacingOccurrences(of: "/", with: " ")
+            .replacingOccurrences(of: ":", with: " ")
+        if name.isEmpty { name = "JRead.md" }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let items: [Any] = (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil ? [url] : [text]
         let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let pop = vc.popoverPresentationController {
             pop.sourceView = view

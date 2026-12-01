@@ -39,7 +39,9 @@
 
   const HL_ATTR = 'data-jread-hl';
   const CACHE_KEY = 'readerHighlightCache';
-  const CACHE_VERSION = 2;
+  // v3.12.0：3＝每筆重點多存畫重點時間、每篇多存文章資訊（meta），給文章重點頁（reader-hl-page.js）用。
+  // 舊版快取沒有 meta，版本不符整份作廢、重抓一次全量
+  const CACHE_VERSION = 3;
   // 增量的 updatedAfter 往回退一段，吸收用戶端與 Readwise 的時鐘差 + export 的
   // 同步延遲（增量是整篇替換，重抓到同一篇沒有副作用）
   const SINCE_SLACK_MS = 5 * 60 * 1000;
@@ -412,8 +414,11 @@
   }
 
   // ---- 快取（storage.local readerHighlightCache）--------------------------
-  // { v, account, since, docs: { <文件 id>: [[重點 id, 文字, offset], ...] },
+  // { v, account, since, docs: { <文件 id>: [[重點 id, 文字, offset, 畫重點時間 ISO], ...] },
+  //   meta: { <文件 id>: { title, author, site_name, source_url, image_url, summary, note,
+  //                        published_date, saved_at, trashed_at } },   ← v3.12.0（popup-core exportBookMeta）
   //   local: { <重點 id>: { t, op:'add'|'del', doc, entry } } }
+  // 文章頁與文章重點頁讀寫同一份（單一資料源）：文章頁增量同步、重點頁開啟時全量同步
   // account = token 的雜湊：換帳號 / 換 token 時整份作廢（不存 token 本身）
   // since = 上次同步「開始」的用戶端時間（下次增量從這裡往回退 SINCE_SLACK_MS）
 
@@ -425,7 +430,7 @@
   }
 
   function emptyCache(account) {
-    return { v: CACHE_VERSION, account, since: '', docs: {}, local: {} };
+    return { v: CACHE_VERSION, account, since: '', docs: {}, meta: {}, local: {} };
   }
 
   function cacheUsable(cache, account) {
@@ -434,29 +439,37 @@
   }
 
   function liveEntries(list) {
-    return (list || []).filter(h => h && h.id && !h.deleted).map(h => [h.id, h.content, h.offset]);
+    return (list || []).filter(h => h && h.id && !h.deleted).map(h => [h.id, h.content, h.offset, h.createdAt || null]);
   }
 
-  // 全量結果 → 新快取（local op 由呼叫端另外接上）
-  function cacheFromExport(exportDocs, account, startedAt) {
+  // 全量結果 → 新快取（local op 由呼叫端另外接上）。exportMeta＝export 回的文章資訊（v3.12.0）
+  function cacheFromExport(exportDocs, account, startedAt, exportMeta) {
     const c = emptyCache(account);
     c.since = new Date(startedAt).toISOString();
     for (const docId of Object.keys(exportDocs || {})) {
       const live = liveEntries(exportDocs[docId]);
-      if (live.length) c.docs[docId] = live;
+      if (!live.length) continue;
+      c.docs[docId] = live;
+      if (exportMeta && exportMeta[docId]) c.meta[docId] = exportMeta[docId];
     }
     return c;
   }
 
-  // 增量結果 → 有出現的文章整篇替換（增量回的是該篇全部重點，含已刪除）
-  function mergeExport(cache, exportDocs, startedAt) {
+  // 增量結果 → 有出現的文章整篇替換（增量回的是該篇全部重點，含已刪除）；文章資訊一起換新
+  function mergeExport(cache, exportDocs, startedAt, exportMeta) {
     const docs = Object.assign({}, cache.docs);
+    const meta = Object.assign({}, cache.meta);
     for (const docId of Object.keys(exportDocs || {})) {
       const live = liveEntries(exportDocs[docId]);
-      if (live.length) docs[docId] = live;
-      else delete docs[docId];
+      if (live.length) {
+        docs[docId] = live;
+        if (exportMeta && exportMeta[docId]) meta[docId] = exportMeta[docId];
+      } else {
+        delete docs[docId];
+        delete meta[docId];
+      }
     }
-    return Object.assign({}, cache, { docs, since: new Date(startedAt).toISOString() });
+    return Object.assign({}, cache, { docs, meta, since: new Date(startedAt).toISOString() });
   }
 
   // 本頁剛做的新增 / 刪除蓋回同步結果（export 還沒反映前不能被蓋掉）；過期的丟掉
@@ -476,7 +489,7 @@
   }
 
   function cacheAdd(cache, docId, h, now) {
-    const entry = [h.id, h.content, h.offset == null ? null : h.offset];
+    const entry = [h.id, h.content, h.offset == null ? null : h.offset, new Date(now).toISOString()];
     const local = Object.assign({}, cache.local, { [h.id]: { t: now, op: 'add', doc: docId, entry } });
     return applyLocalOps(Object.assign({}, cache, { local }), now);
   }
@@ -489,6 +502,34 @@
   function highlightsForDoc(cache, docId) {
     const list = cache && cache.docs && cache.docs[docId];
     return (list || []).map(e => ({ id: e[0], content: e[1], highlight_offset: e[2] }));
+  }
+
+  // v3.12.0：文章重點頁（reader-hl-page.js）的讀取與同步。跟文章頁同一份快取、同一組純函式（cacheFromExport /
+  // applyLocalOps），只差在重點頁每次開啟都做**全量**：增量只回「重點有變動」的文章，文章本身的變動（移到垃圾桶、
+  // 改標題、補摘要）不會出現在增量裡；全量才對得到帳（JReader 一次一兩頁、Readwise 577 筆約 4.6 秒，背景跑）。
+  // 文章頁在寬限期內畫 / 刪的（local op）照樣蓋回去。永不 reject
+  async function readStoredCache(storage, token) {
+    if (!storage) return null;
+    try {
+      const got = await storage.get(CACHE_KEY);
+      const c = got && got[CACHE_KEY];
+      return cacheUsable(c, accountKey(token)) ? c : null;
+    } catch (_) { return null; }
+  }
+  async function syncAllHighlights(o) {
+    const opts = o || {};
+    const now = opts.now || (() => Date.now());
+    const account = accountKey(opts.token);
+    const stored = await readStoredCache(opts.storage, opts.token);
+    const startedAt = now();
+    let r = null;
+    try { r = await opts.PC.exportReaderHighlights({ token: opts.token, base: opts.base }); } catch (_) { r = null; }
+    if (!r || !r.ok) return { ok: false, result: r || { ok: false, error: 'NETWORK' }, cache: stored };
+    let next = cacheFromExport(r.docs, account, startedAt, r.meta);
+    next.local = Object.assign({}, stored && stored.local);
+    next = applyLocalOps(next, now());
+    if (opts.storage) { try { await opts.storage.set({ [CACHE_KEY]: next }); } catch (_) { /* 寫不進去下次再抓 */ } }
+    return { ok: true, cache: next };
   }
 
   function incrementalSince(cache) {
@@ -516,6 +557,11 @@ mark[${HL_ATTR}] {
 }
 mark[${HL_ATTR}][data-jread-hl-active] {
   background-color: rgba(255, 170, 0, 0.6) !important;
+}
+/* v3.12.0：從文章重點頁點進來跳到的那條，閃一下（reader-article.js jumpToHighlight 加、約 2 秒後拿掉） */
+mark[${HL_ATTR}][data-jread-hl-flash] {
+  background-color: rgba(255, 150, 0, 0.75) !important;
+  box-shadow: 0 0 0 3px rgba(255, 150, 0, 0.45);
 }`;
   // 唯讀模式點重點沒有動作，游標不該暗示可點（只改游標，顏色與一般 Article View 相同）
   const READONLY_ATTR = 'data-jread-hl-readonly';
@@ -982,7 +1028,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       const r = await PC.exportReaderHighlights(full ? { token, base } : { token, base, updatedAfter: incrementalSince(cache) });
       if (!r || !r.ok) return { ok: false };  // 同步失敗：留著快取標的結果，不打擾使用者
       // await 期間本頁可能新增 / 刪除過（cache 已即時更新）——local op 一併帶過去
-      let next = full ? cacheFromExport(r.docs, account, startedAt) : mergeExport(cache, r.docs, startedAt);
+      let next = full ? cacheFromExport(r.docs, account, startedAt, r.meta) : mergeExport(cache, r.docs, startedAt, r.meta);
       next.local = Object.assign({}, cache && cache.local);
       next = applyLocalOps(next, now());
       cache = next;
@@ -1003,7 +1049,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
     // v2.6.0：唯讀重點（定位＋標記層，公開分享頁用）
     normalizeHighlightList, installMarkStyle, attachReadOnly, READONLY_ATTR,
     accountKey, emptyCache, cacheUsable, cacheFromExport, mergeExport, applyLocalOps,
-    cacheAdd, cacheRemove, highlightsForDoc, incrementalSince, attach,
+    cacheAdd, cacheRemove, highlightsForDoc, incrementalSince, attach, readStoredCache, syncAllHighlights, CACHE_VERSION,
     touchDockSide, highlightItems, LABEL_SHOT
   };
 

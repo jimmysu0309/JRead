@@ -719,6 +719,15 @@
       .catch(() => ({ ok: false, message: '圖片處理失敗' }));
   }
 
-  window.__jreadApp = { haptic, hapticPrepare, hideInputAccessory, shareImage, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
+  // ---- 文字檔分享（v3.12.0 文章重點匯出）------------------------------------------
+  // 重點頁的「分享」與「匯出全部」：Markdown 交給原生寫成暫存檔、開系統分享面板（存到「檔案」、AirDrop、
+  // 傳到其他 App）。WKWebView 的 <a download> 不可靠，所以不走下載。回 { ok }
+  function shareFile(text, name) {
+    return call({ op: 'shareFile', text: String(text == null ? '' : text), name: String(name || 'JRead.md') })
+      .then((r) => ({ ok: !(r && r.ok === false) }))
+      .catch(() => ({ ok: false }));
+  }
+
+  window.__jreadApp = { haptic, hapticPrepare, hideInputAccessory, shareImage, shareFile, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
 })(__JReadHostShimCore);
 })();
