@@ -341,7 +341,9 @@
   // 同一時間只有一個選單；點外面 / Esc / 捲動 / 視窗縮放或失焦即關
   let openMenu = null;
   const LONG_PRESS_MS = 500;            // 觸控長按開卡片選單（與 iOS 系統長按約略同速）
-  const LONG_PRESS_SLOP_PX = 10;        // 位移超過就當捲動 / 滑動，不算長按
+  const LONG_PRESS_SLOP_PX = 10;
+  // v3.14.0：Progress 分頁「隱藏封存的文章」的選擇（localStorage，每台裝置各自記；'1'＝隱藏）
+  const HIDE_ARCHIVE_KEY = 'jread:progressHideArchive';        // 位移超過就當捲動 / 滑動，不算長按
   const LONG_PRESS_CLICK_GUARD_MS = 800; // 長按開選單後吞掉放手補發的 click / contextmenu
   function closeCardMenu() {
     if (!openMenu) return;
@@ -749,7 +751,7 @@
     setLocalThumbsForTest,
     formatMeta, formatCardDate, encodeMeta, createCard, cardCaps, attachKeyboardNav, KB_KEYS, trashConfirmText, TRASH_ACTIONS, pickInitialTab, renderFeed, actionCard, archiveCard, archiveErrorMessage,
     swipeThreshold, swipeDecision, swipeOffset, openCardMenu, closeCardMenu, clearSelectionInCard,
-    LONG_PRESS_MS, LONG_PRESS_SLOP_PX,
+    LONG_PRESS_MS, LONG_PRESS_SLOP_PX, HIDE_ARCHIVE_KEY,
     MAX_ITEMS, MORE_STEP, FEED_TABS, LATER_TEXT, INBOX_TEXT, SWIPE_OUT_MS
   };
 
@@ -935,7 +937,11 @@
           }
         });
       }
-      const emptyText = (cfg) => cfg.empty;
+      // v3.14.0：Progress 分頁長按切換「隱藏封存的文章」（分頁設定 archiveToggle）。預設顯示（v3.1.0 起的行為）
+      let hideArchive = false;
+      try { hideArchive = global.localStorage.getItem(HIDE_ARCHIVE_KEY) === '1'; } catch (_) { hideArchive = false; }
+      const archiveHiddenIn = (cfg) => !!(cfg && cfg.archiveToggle && hideArchive);
+      const emptyText = (cfg) => (archiveHiddenIn(cfg) ? cfg.empty + '（已隱藏封存的文章，長按 ' + cfg.label + ' 可顯示）' : cfg.empty);
 
       // v2.5.5：畫面上這份清單的來源（未過濾的整份 docs＋分頁設定＋當下的分頁世代）。
       // 動作失敗晚到時用它原地重畫（見 onAction 的 .then）
@@ -951,6 +957,7 @@
         const docs = (all || []).filter((d) => {
           if (!d) return false;
           if (lib && lib.isPending(d.id)) return false; // 抓取中的那張由工具列畫
+          if (archiveHiddenIn(cfg) && d.location === 'archive') return false; // v3.14.0 Progress 隱藏封存的
           return !hiddenIn(removedIds.get(d.id), cfg);
         });
         if (!docs.length) {
@@ -1378,6 +1385,51 @@
         });
       }
 
+      // v3.14.0：Progress 分頁鈕長按（觸控、滑鼠都算，LONG_PRESS_MS）或右鍵＝切換「隱藏封存的文章」。
+      // 長按放手補發的 click 吞掉（不當成點分頁）；Android 長按另送 contextmenu，剛切過就只吞掉。
+      // 切完：提示目前狀態；正在看這個分頁就用畫面上那份重畫（不重抓），不在就切過去
+      function toggleArchiveHidden(btn, tab) {
+        hideArchive = !hideArchive;
+        try { global.localStorage.setItem(HIDE_ARCHIVE_KEY, hideArchive ? '1' : '0'); } catch (_) { /* 私密模式：只在這頁有效 */ }
+        btn.classList.toggle('is-filtered', hideArchive);
+        toast(tab.label + '：' + (hideArchive ? '已隱藏封存的文章' : '顯示封存的文章'), 'info');
+        const onIt = currentTab === tab && !(lib && lib.isSearching());
+        if (onIt && shown && shown.cfg === tab) showDocs(shown.all, tab);
+        else selectTab(tab);
+      }
+      function attachArchiveToggle(btn, tab) {
+        btn.title = '長按：顯示或隱藏封存的文章';
+        btn.classList.toggle('is-filtered', hideArchive);
+        let lp = null;
+        let firedAt = 0;
+        const clear = () => { if (lp && lp.timer) global.clearTimeout(lp.timer); lp = null; };
+        btn.addEventListener('pointerdown', (e) => {
+          if (e.isPrimary === false || (e.button != null && e.button !== 0)) return;
+          clear();
+          lp = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: global.setTimeout(() => {
+            lp = null;
+            firedAt = Date.now();
+            toggleArchiveHidden(btn, tab);
+          }, LONG_PRESS_MS) };
+        });
+        btn.addEventListener('pointermove', (e) => {
+          if (!lp || e.pointerId !== lp.id) return;
+          if (Math.abs(e.clientX - lp.x) > LONG_PRESS_SLOP_PX || Math.abs(e.clientY - lp.y) > LONG_PRESS_SLOP_PX) clear();
+        });
+        btn.addEventListener('pointerup', clear);
+        btn.addEventListener('pointercancel', clear);
+        btn.addEventListener('pointerleave', clear);
+        btn.addEventListener('click', (e) => {
+          if (Date.now() - firedAt < LONG_PRESS_CLICK_GUARD_MS) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (Date.now() - firedAt < LONG_PRESS_CLICK_GUARD_MS) return;
+          firedAt = Date.now();
+          toggleArchiveHidden(btn, tab);
+        });
+      }
+
       // 換分頁（分頁列點擊、垃圾桶連結、垃圾桶的「返回」共用）：亮對應的分頁鈕、離開搜尋、同步網址、載入
       function selectTab(picked) {
         if (!picked) return;
@@ -1407,6 +1459,7 @@
           btn.type = 'button';
           btn.setAttribute('data-src', tab.id);
           btn.textContent = tab.label;
+          if (tab.archiveToggle) attachArchiveToggle(btn, tab);
           tabsEl.appendChild(btn);
         });
         tabsEl.addEventListener('click', (e) => {
@@ -1481,6 +1534,8 @@
       const INFO_MOD = global.__JReadReaderInfo;
       if (INFO_MOD && typeof INFO_MOD.attach === 'function' && typeof PC.supportsLibraryTools === 'function' && PC.supportsLibraryTools(service)) {
         let infoPanel = null;
+        const META_PATCH_KEYS = ['title', 'author', 'site_name', 'published_date', 'image_url', 'summary', 'updated_at'];
+        const pickMeta = (d) => { const p = {}; for (const k of META_PATCH_KEYS) if (k in d) p[k] = d[k]; return p; };
         const onInfoChanged = (ev) => {
           const d = ev && ev.doc;
           if (!d || d.id == null) return;
@@ -1494,8 +1549,10 @@
           if (shown && shown.cfg === cfg) {
             // v3.8.3：設為已閱讀（kind 'progress'）＝卡片的進度條換成 100%
             // v3.13.1：產生摘要（kind 'summary'）＝卡片的摘要換新
+            // v3.14.0：編輯文章資訊（kind 'meta'）＝卡片的標題、作者、網站、日期、封面、摘要換新
             const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress }
-              : ev.kind === 'summary' ? { summary: d.summary } : null;
+              : ev.kind === 'summary' ? { summary: d.summary }
+                : ev.kind === 'meta' ? pickMeta(d) : null;
             showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) && patch ? Object.assign({}, x, patch) : x)), cfg);
           }
           loadList(cfg, { refresh: true, silent: true });

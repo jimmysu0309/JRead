@@ -39,6 +39,9 @@
   const CJK_CHARS_PER_MIN = 380;
   const LATIN_WORDS_PER_MIN = 238;
 
+  // v3.14.0 文章資訊可編輯的欄位（順序＝表單順序；正本 PC.JREADER_META_FIELDS，這裡不依賴 popup-core 載入順序）
+  const META_KEYS = ['title', 'author', 'published_date', 'site_name', 'image_url', 'summary'];
+
   const LOCATIONS = [
     { id: 'new', label: 'Inbox' },
     { id: 'later', label: 'Later' },
@@ -242,8 +245,24 @@
     .trash-note { flex: 1 0 100%; font-size: 12px; color: var(--muted); }
     .share-url { display: block; margin: 0 0 8px; font-size: 13px; word-break: break-all; }
     .share-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    /* v3.14.0 編輯文章資訊：標題旁「編輯」、表單每欄一個 label＋輸入框，寬度一律撐滿（同標籤輸入框） */
+    .edit-meta { flex: 0 0 auto; margin-top: 2px; font-size: 13px; }
+    .meta-form { margin: 0 0 16px; }
+    .meta-field { display: block; margin: 0 0 10px; }
+    .meta-input {
+      box-sizing: border-box; display: block; width: 100%; height: 32px; padding: 0 10px;
+      border: 1px solid var(--line); border-radius: 8px; background: transparent;
+      color: var(--fg); font: inherit; font-size: 13px; outline: none;
+    }
+    textarea.meta-input { height: auto; min-height: 96px; padding: 8px 10px; line-height: 1.55; resize: vertical; }
+    .meta-input:focus { border-color: var(--link); }
+    .meta-input.invalid { border-color: #c62828; }
+    .meta-input::placeholder { color: var(--muted); }
+    .meta-error { display: block; min-height: 0; margin-top: 2px; font-size: 12px; color: #c62828; }
+    .meta-actions { display: flex; justify-content: flex-end; gap: 8px; }
+    .act.primary { background: var(--link); border-color: var(--link); color: var(--bg); }
     /* iOS 聚焦小於 16px 的輸入框會自動放大整頁（v3.1.1）：觸控裝置一律 16px。放在最後，權重相同時才蓋得過上面的字級 */
-    @media (pointer: coarse) { .tag-input, .notes { font-size: 16px; } }
+    @media (pointer: coarse) { .tag-input, .notes, .meta-input { font-size: 16px; } }
   `;
 
   function el(document, tag, cls, text) {
@@ -255,6 +274,7 @@
 
   // opts：{ doc, win, NS, PC, service, creds, docData, container, RC?, storage?, toast?, feed?, onChanged?, onEdit?, onRefetch?, onSummary? }
   // onSummary(text)（v3.13.1）：「產生摘要」成功後通知文章頁（標題下的摘要區與文章快取跟著換）
+  // onMeta(fields, doc)（v3.14.0）：「編輯文章資訊」儲存成功後通知文章頁（fields＝這次改了哪些欄位）
   // onEdit / onRefetch（v3.10.0）：面板的「編輯文章」「重新抓取文章」按鈕（文章頁傳；沒傳就不列）
   // feed：清單頁開的（v3.7.14）——不掛快速鍵、進度讀文件、刪除後留在清單；onChanged({ kind, location?, doc })：
   // 搬資料夾 / 刪除 / 還原 / 永久刪除成功後通知（清單更新卡片）
@@ -301,6 +321,11 @@
     let tagChips = null;
     let notesRow = null;
     let notesTA = null;
+    // v3.14.0 編輯文章資訊：metaForm＝表單節點（編輯中跨 render 保留，同標籤列——重建會打斷選字、洗掉打到一半的字）；
+    // metaBase＝開始編輯時各欄的值（只送有改的欄位）
+    let metaForm = null;
+    let metaBase = null;
+    let metaSaving = false;
 
     const toast = o.toast || ((msg, kind) => {
       if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(msg, { kind: kind || 'info', id: 'jr-info' });
@@ -401,6 +426,148 @@
         toast(summaryErrorText(r || { error: 'NETWORK' }), 'error');
       }
       render();
+    }
+
+    // v3.14.0：編輯文章資訊（Jimmy 2026-12-02「加入編輯文章資訊的功能」；裁定：標題、作者、發布日期、網站名稱、摘要、
+    // 封面圖網址全開放，入口在面板標題旁「編輯」）。JReader PATCH /api/v1/documents/<id>/meta，只送有改的欄位。
+    // 成功：面板換新值、清單更新卡片（onChanged kind 'meta'）、文章頁跟著換（o.onMeta：只改摘要就地換、其他重新整理）
+    const canEditMeta = () => typeof PC.updateJReaderMeta === 'function' && !data.deleted_at;
+    // 表單各欄的初始值：發布日期只取年月日（伺服器可能存帶時間的）、封面是預設縮圖＝沒有封面
+    function metaValues(d) {
+      const t = (v) => (v == null ? '' : String(v));
+      const img = t(d.image_url).trim();
+      return {
+        title: t(d.title).trim(), author: t(d.author).trim(), site_name: t(d.site_name).trim(),
+        published_date: /^\d{4}-\d{2}-\d{2}/.test(t(d.published_date)) ? t(d.published_date).slice(0, 10) : '',
+        image_url: img && img !== t(d.default_image_url).trim() ? img : '',
+        summary: t(d.summary).trim()
+      };
+    }
+    // 送出前檢查（伺服器也驗；這裡先擋，錯誤訊息標在那一欄）
+    const META_ERRORS = {
+      title: '標題不能空白，最多 1000 字', author: '最多 500 字', site_name: '最多 500 字',
+      published_date: '日期格式是 YYYY-MM-DD', image_url: '要是 http:// 或 https:// 開頭的網址', summary: '最多 20000 字'
+    };
+    function metaInvalid(k, v) {
+      if (k === 'title') return !v || v.length > 1000;
+      if (k === 'author' || k === 'site_name') return v.length > 500;
+      if (k === 'published_date') return !!v && !/^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (k === 'image_url') return !!v && !/^https?:\/\/\S+$/i.test(v);
+      return v.length > 20000;
+    }
+    function metaInputs() {
+      const out = {};
+      if (!metaForm) return out;
+      for (const k of META_KEYS) out[k] = metaForm.querySelector('[data-meta="' + k + '"]');
+      return out;
+    }
+    function setMetaError(k, msg) {
+      const inputs = metaInputs();
+      for (const key of META_KEYS) {
+        const inp = inputs[key];
+        if (!inp) continue;
+        const bad = key === k;
+        inp.classList.toggle('invalid', bad);
+        inp.setAttribute('aria-invalid', bad ? 'true' : 'false');
+        const err = inp.parentNode && inp.parentNode.querySelector('.meta-error');
+        if (err) err.textContent = bad ? msg : '';
+      }
+      if (k && inputs[k]) { try { inputs[k].focus(); } catch (_) { /* */ } }
+    }
+    function startMetaEdit() {
+      if (!canEditMeta() || metaForm) return false;
+      if (!opened) open();
+      metaBase = metaValues(data);
+      metaForm = buildMetaForm(metaBase);
+      render();
+      const first = metaInputs().title;
+      if (first) { try { first.focus(); } catch (_) { /* */ } }
+      return true;
+    }
+    function cancelMetaEdit() {
+      if (!metaForm || metaSaving) return;
+      metaForm = null;
+      metaBase = null;
+      render();
+    }
+    async function saveMeta() {
+      if (!metaForm || metaSaving) return null;
+      const inputs = metaInputs();
+      const fields = {};
+      for (const k of META_KEYS) {
+        const v = inputs[k] ? String(inputs[k].value || '').trim() : metaBase[k];
+        if (metaInvalid(k, v)) { setMetaError(k, META_ERRORS[k]); return null; }
+        if (v !== metaBase[k]) fields[k] = v;
+      }
+      setMetaError(null, '');
+      if (!Object.keys(fields).length) { cancelMetaEdit(); return { ok: true, unchanged: true }; }
+      metaSaving = true;
+      renderMetaBusy();
+      let r;
+      try { r = await PC.updateJReaderMeta(Object.assign({ id, fields }, rw)); } catch (_) { r = null; }
+      metaSaving = false;
+      renderMetaBusy();
+      if (!r || !r.ok) {
+        if (r && r.error === 'INVALID_PAYLOAD' && r.field && META_ERRORS[r.field]) setMetaError(r.field, META_ERRORS[r.field]);
+        else if (r && r.error === 'NOT_FOUND') toast('儲存失敗：找不到這篇，或 JReader 伺服器還沒更新', 'error');
+        else toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r || { error: 'NETWORK' }, { action: '儲存文章資訊', service: 'jreader' }) : '儲存文章資訊失敗', 'error');
+        return r;
+      }
+      // 伺服器回整篇（v3 list 同形）：六個欄位與 updated_at 換新；標籤、資料夾、筆記這些面板自己管的不拿回應蓋
+      const nd = r.data && typeof r.data === 'object' ? r.data : {};
+      const patch = {};
+      for (const k of META_KEYS) patch[k] = Object.prototype.hasOwnProperty.call(nd, k) ? nd[k] : (fields[k] !== undefined ? fields[k] : data[k]);
+      if (nd.updated_at) patch.updated_at = nd.updated_at;
+      if (nd.default_image_url) patch.default_image_url = nd.default_image_url;
+      data = Object.assign({}, data, patch);
+      if (o.docData) Object.assign(o.docData, patch);
+      metaForm = null;
+      metaBase = null;
+      render();
+      toast('已更新文章資訊', 'success');
+      if (typeof o.onChanged === 'function') o.onChanged({ kind: 'meta', fields: Object.keys(fields), doc: Object.assign({}, data) });
+      if (typeof o.onMeta === 'function') { try { o.onMeta(Object.keys(fields), Object.assign({}, data)); } catch (_) { /* 頁面沒換到不影響面板 */ } }
+      return r;
+    }
+    function renderMetaBusy() {
+      if (!metaForm) return;
+      for (const b of metaForm.querySelectorAll('button')) b.disabled = metaSaving;
+      const save = metaForm.querySelector('[data-meta-act="save"]');
+      if (save) save.textContent = metaSaving ? '儲存中…' : '儲存';
+    }
+    function buildMetaForm(v) {
+      const form = el(doc, 'div', 'meta-form');
+      const field = (k, label, kind, placeholder) => {
+        const lab = el(doc, 'label', 'meta-field');
+        lab.appendChild(el(doc, 'span', 'label', label));
+        const inp = el(doc, kind === 'textarea' ? 'textarea' : 'input', 'meta-input');
+        if (kind !== 'textarea') inp.type = kind || 'text';
+        inp.setAttribute('data-meta', k);
+        inp.autocomplete = 'off';
+        if (placeholder) inp.placeholder = placeholder;
+        inp.value = v[k];
+        lab.appendChild(inp);
+        lab.appendChild(el(doc, 'span', 'meta-error'));
+        form.appendChild(lab);
+      };
+      field('title', '標題', 'text');
+      field('author', '作者', 'text', '沒有作者就留空');
+      field('published_date', '發布日期', 'date');
+      field('site_name', '網站名稱', 'text', '沒有就顯示網域');
+      field('image_url', '封面圖網址', 'url', 'https://');
+      field('summary', '摘要', 'textarea', '沒有摘要就留空');
+      const acts = el(doc, 'div', 'meta-actions');
+      const btn = (label, kind, cls, fn) => {
+        const b = el(doc, 'button', cls, label);
+        b.type = 'button';
+        b.setAttribute('data-meta-act', kind);
+        b.addEventListener('click', fn);
+        acts.appendChild(b);
+      };
+      btn('取消', 'cancel', 'act', cancelMetaEdit);
+      btn('儲存', 'save', 'act primary', () => { saveMeta(); });
+      form.appendChild(acts);
+      return form;
     }
 
     function setNotesStatus(text) {
@@ -677,13 +844,22 @@
       put(grab);
 
       const head = el(doc, 'div', 'head');
-      head.appendChild(el(doc, 'h2', 'title', data.title || '（無標題）'));
+      head.appendChild(el(doc, 'h2', 'title', metaForm ? '編輯文章資訊' : (data.title || '（無標題）')));
+      // v3.14.0：標題旁「編輯」（垃圾桶裡的不給改；編輯中不列）
+      if (!metaForm && canEditMeta()) {
+        const eb = el(doc, 'button', 'linkbtn edit-meta', '編輯');
+        eb.type = 'button';
+        eb.setAttribute('aria-label', '編輯文章資訊');
+        eb.addEventListener('click', startMetaEdit);
+        head.appendChild(eb);
+      }
       const x = el(doc, 'button', 'close', '×');
       x.type = 'button';
       x.setAttribute('aria-label', '關閉文章資訊');
       x.addEventListener('click', close);
       head.appendChild(x);
       put(head);
+      if (metaForm) put(metaForm);
 
       // v3.1.0（Jimmy 2026-11-24「側欄點作者，顯示同一個作者的文章，點網域顯示同個網域的文章」）：
       // 網域、作者是按鈕，點了回清單看同網域 / 同作者的文章；開原文另外一個連結
@@ -710,7 +886,7 @@
       }
       const author = data.author ? String(data.author).trim() : '';
       const date = ymd(data.published_date);
-      if (author || date) {
+      if ((author || date) && !metaForm) {
         const by = doc.createDocumentFragment();
         if (author) by.appendChild(pivot(author, 'author', author, '看這位作者的其他文章'));
         if (author && date) by.appendChild(el(doc, 'span', 'sep', '　·　'));
@@ -823,7 +999,7 @@
       // 少數很長的（最長約 2K 字）面板本身可以捲
       // v3.13.1：JReader 可以產生 / 重新產生摘要（垃圾桶裡的不行）；沒摘要也列這一行放按鈕
       const canSummarize = !data.deleted_at && typeof PC.summarizeJReaderDocument === 'function';
-      if (data.summary || canSummarize) {
+      if ((data.summary || canSummarize) && !metaForm) {
         const box = doc.createDocumentFragment();
         if (data.summary) box.appendChild(el(doc, 'div', 'summary', String(data.summary)));
         if (canSummarize) {
@@ -928,9 +1104,9 @@
     // 把 out 依序放進面板：保留節點（標籤列、筆記列）不拔出來（拔出 DOM 會失焦、中斷選字），
     // 其餘舊節點拿掉、新節點插在保留節點的前後
     function placeRows(out) {
-      const keep = new Set([tagsRow, notesRow].filter(Boolean));
+      const keep = new Set([tagsRow, notesRow, metaForm].filter(Boolean));
       for (const n of Array.from(panel.childNodes)) if (!keep.has(n)) panel.removeChild(n);
-      for (const k of keep) if (!out.includes(k) && k.parentNode === panel) panel.removeChild(k);
+      for (const n of [tagsRow, notesRow, metaForm]) if (n && !out.includes(n) && n.parentNode === panel) panel.removeChild(n);
       let ref = panel.firstChild;
       for (const n of out) {
         if (keep.has(n) && n.parentNode === panel) { ref = n.nextSibling; continue; }
@@ -1150,6 +1326,12 @@
       if (inPanel) {
         if (real && real.classList && real.classList.contains('tag-input')) {
           if (tagKeyHandler) tagKeyHandler(e);
+        } else if (metaForm && real && real.classList && real.classList.contains('meta-input')) {
+          // v3.14.0 編輯文章資訊：Esc＝取消編輯（不關面板）；單行欄位 Enter、摘要 ⌘ / Ctrl＋Enter＝儲存。選字中的不算
+          if (!(e.isComposing || e.keyCode === 229)) {
+            const multi = real.getAttribute('data-meta') === 'summary'; // 摘要是多行欄位
+            if (e.key === 'Escape') { e.preventDefault(); cancelMetaEdit(); } else if (e.key === 'Enter' && (!multi || e.metaKey || e.ctrlKey)) { e.preventDefault(); saveMeta(); }
+          }
         } else if (e.key === 'Escape' && !(e.isComposing || e.keyCode === 229)) {
           e.preventDefault();
           close();
@@ -1214,6 +1396,7 @@
     function close() {
       if (!opened) return Promise.resolve();
       opened = false;
+      if (metaForm && !metaSaving) { metaForm = null; metaBase = null; } // 編輯到一半關面板＝取消（沒按儲存不送）
       const saving = saveNotes(); // 打到一半就關面板：立刻存
       doc.documentElement.removeAttribute(OPEN_ATTR);
       // v3.8.3（Jimmy 2026-11-29「iOS 文章資訊卡片下拉隱藏的動作沒有動畫，相當不自然」）：原本當下 display:none，
@@ -1285,7 +1468,7 @@
     }
 
     // v3.7.14：清單頁右鍵「文章資訊」開的面板（feed 模式）不掛 I / L / D 快速鍵——清單頁沒有「這一篇」
-    if (o.feed) return { open, close, toggle, destroy, isOpen: () => opened, render, refresh, panel: () => panel };
+    if (o.feed) return { open, close, toggle, destroy, editMeta: startMetaEdit, saveMeta, cancelMetaEdit, isOpen: () => opened, render, refresh, panel: () => panel };
 
     // 快速鍵 I：window capture、須在 main.js keyguard 之前註冊（同 H / E 鍵）
     win.addEventListener('keydown', (e) => {
@@ -1336,7 +1519,7 @@
     // 懸浮按鈕選單的「文章資訊」（floating-icon.js 看到這個掛鉤才列出）
     if (NS) NS.onReaderInfo = toggle;
 
-    return { open, close, toggle, destroy, editTags, trashByKey, isOpen: () => opened, render, refresh, panel: () => panel };
+    return { open, close, toggle, destroy, editTags, trashByKey, editMeta: startMetaEdit, saveMeta, cancelMetaEdit, isOpen: () => opened, render, refresh, panel: () => panel };
   }
 
   // v3.11.0：舊版本的存檔時間 → 「12/1 09:05」（本機時區）；壞值回空字串

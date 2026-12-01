@@ -23,6 +23,11 @@
   // 搜尋結果排序（Jimmy 2026-11-24「加入 相關/最新/最舊」）。最新 / 最舊＝存入日期（JReader sort 參數）
   const SORTS = [{ id: 'relevance', label: '相關' }, { id: 'newest', label: '最新' }, { id: 'oldest', label: '最舊' }];
   const LAST_SORT_KEY = 'jread:lastSearchSort';
+  // v3.14.0：最新 / 最舊依哪個日期（Jimmy 2026-12-02「搜尋排序的時間可選存入或文章日期」，選了「另加一組存入／發布切換」）。
+  // 伺服器 sort＝newest / oldest（存入）或 published_newest / published_oldest（發布；沒發布日期的排最後）。
+  // 選擇是長期偏好、記在 localStorage（離開搜尋不重設，同文章重點頁的排序）
+  const BASES = [{ id: 'saved', label: '存入' }, { id: 'published', label: '發布' }];
+  const DATE_BASIS_KEY = 'jread:searchDateBasis';
   // 資料夾篩選（Jimmy 2026-11-24「搜尋請加入資料夾 filter」）：''＝全部。伺服器 /api/v1/search?location=
   const FOLDERS = [{ id: '', label: '全部' }, { id: 'new', label: 'Inbox' }, { id: 'later', label: 'Later' }, { id: 'archive', label: 'Archive' }];
   const LAST_FOLDER_KEY = 'jread:lastSearchFolder';
@@ -257,6 +262,8 @@
       b.setAttribute('data-folder', f.id);
       folderBar.appendChild(b);
     }
+    // 排序與日期依據包成一組靠右（窄畫面一起折行）
+    const sortGroup = el(document, 'div', 'jr-sort-group');
     const sortBar = el(document, 'div', 'jr-sort');
     sortBar.setAttribute('role', 'radiogroup');
     sortBar.setAttribute('aria-label', '排序');
@@ -267,8 +274,21 @@
       b.setAttribute('data-sort', s.id);
       sortBar.appendChild(b);
     }
+    const basisBar = el(document, 'div', 'jr-sort jr-basis');
+    basisBar.setAttribute('role', 'radiogroup');
+    basisBar.setAttribute('aria-label', '依哪個日期排');
+    for (const x of BASES) {
+      const b = el(document, 'button', 'jr-basis-btn', x.label);
+      b.type = 'button';
+      b.setAttribute('role', 'radio');
+      b.setAttribute('data-basis', x.id);
+      b.title = x.id === 'saved' ? '依存入日期排' : '依文章的發布日期排（沒有發布日期的排在最後）';
+      basisBar.appendChild(b);
+    }
+    sortGroup.appendChild(sortBar);
+    sortGroup.appendChild(basisBar);
     searchHead.appendChild(folderBar);
-    searchHead.appendChild(sortBar);
+    searchHead.appendChild(sortGroup);
     searchMeta.appendChild(searchCount);
     searchMeta.appendChild(searchHint);
     searchHead.appendChild(searchMeta);
@@ -297,7 +317,7 @@
     svg.appendChild(circle);
     svg.appendChild(line);
     fab.appendChild(svg);
-    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, history, searchHead, searchCount, sortBar, folderBar, pending };
+    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, history, searchHead, searchCount, sortBar, basisBar, folderBar, pending };
   }
 
   // env：{ doc, win, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg,
@@ -347,6 +367,9 @@
     const rw = { token: creds.token, base: creds.base };
     const session = env.sessionStorage !== undefined ? env.sessionStorage : (() => {
       try { return win.sessionStorage; } catch (_) { return null; }
+    })();
+    const localStore = env.localStorage !== undefined ? env.localStorage : (() => {
+      try { return win.localStorage; } catch (_) { return null; }
     })();
 
     // ---- 展開 / 收起（平常只有右下角圓鈕）----
@@ -485,6 +508,8 @@
     const hasQuery = () => !!(current && hasSearchable(current.q));
     // 沒有要找的字時「相關」沒有意義：按鈕藏起來，照最新排（使用者另外選過最新 / 最舊就照選的）
     const effectiveSort = () => (sortMode === 'relevance' && !hasQuery() ? 'newest' : sortMode);
+    // 送給伺服器的 sort：相關照舊；最新 / 最舊依日期依據換成發布日期那兩種
+    const apiSort = () => { const s = effectiveSort(); return s !== 'relevance' && dateBasis === 'published' ? 'published_' + s : s; };
 
     function rememberSearch(q) {
       try {
@@ -498,6 +523,8 @@
 
     // 排序：預設相關；換排序＝同一個查詢從第一頁重搜。離開搜尋回到預設
     let sortMode = 'relevance';
+    let dateBasis = 'saved'; // 日期依據（見下方 renderBasis）；renderSort 會用到，要先宣告
+    try { const v = localStore ? localStore.getItem(DATE_BASIS_KEY) : null; if (BASES.some((x) => x.id === v)) dateBasis = v; } catch (_) { /* */ }
     function renderSort() {
       const s = effectiveSort();
       const q = hasQuery();
@@ -508,8 +535,29 @@
         b.classList.toggle('is-active', on);
         b.setAttribute('aria-checked', on ? 'true' : 'false');
       }
+      renderBasis();
     }
     renderSort();
+    // 日期依據：存入（預設）/ 發布。「相關」時沒有意義、整組藏起來；換依據＝同一個查詢從第一頁重搜
+    function renderBasis() {
+      ui.basisBar.hidden = effectiveSort() === 'relevance';
+      for (const b of ui.basisBar.querySelectorAll('.jr-basis-btn')) {
+        const on = b.getAttribute('data-basis') === dateBasis;
+        b.classList.toggle('is-active', on);
+        b.setAttribute('aria-checked', on ? 'true' : 'false');
+      }
+    }
+    renderBasis();
+    ui.basisBar.addEventListener('click', (e) => {
+      const b = e.target && e.target.closest && e.target.closest('.jr-basis-btn');
+      if (!b) return;
+      const next = b.getAttribute('data-basis');
+      if (next === dateBasis) return;
+      dateBasis = next;
+      try { if (localStore) localStore.setItem(DATE_BASIS_KEY, next); } catch (_) { /* */ }
+      renderBasis();
+      if (current) runSearch(current.q, false);
+    });
     ui.sortBar.addEventListener('click', (e) => {
       const b = e.target && e.target.closest && e.target.closest('.jr-sort-btn');
       if (!b || !current) return;
@@ -544,7 +592,8 @@
     // 結果卡片＋右鍵選單。搬資料夾：換成新卡片（資料夾標籤更新）；刪除或搬出目前篩選的資料夾：拿掉卡片，
     // 篇數與下一頁的 offset 跟著減一（伺服器那邊這篇已不在這組結果裡）
     function resultCard(d, terms) {
-      const card = createResultCard(d, doc, env.createCard, terms, effectiveSort() === 'relevance' ? null : 'saved');
+      // 卡片日期跟排序對得上：依存入排＝顯示存入日期；依發布排＝預設顯示（發布日期，沒有才標「存入」）
+      const card = createResultCard(d, doc, env.createCard, terms, effectiveSort() !== 'relevance' && dateBasis === 'saved' ? 'saved' : null);
       if (!card || typeof env.attachResultMenu !== 'function') return card;
       env.attachResultMenu(card, d, {
         changed: (nd) => {
@@ -622,7 +671,7 @@
         if (!env.listEl.children.length) env.showMsg('搜尋中…', false);
       }
       const offset = more ? current.offset : 0;
-      const r = await PC.searchJReader(Object.assign({ q, sort: effectiveSort(), location: folder || undefined, tag: activeTag || undefined, limit: SEARCH_PAGE, offset }, rw));
+      const r = await PC.searchJReader(Object.assign({ q, sort: apiSort(), location: folder || undefined, tag: activeTag || undefined, limit: SEARCH_PAGE, offset }, rw));
       if (gen !== searchGen || !searching) return; // 已換查詢或離開搜尋
       if (!r || !r.ok) {
         // 只用標籤瀏覽卻回 INVALID_QUERY＝JReader 伺服器還沒支援空 q（要先部署 JReader 再換 web core）
@@ -1338,7 +1387,7 @@
   const api = {
     attach, highlightTerms, createResultCard, createPendingCard, settlePendingCard, pollUntilSettled,
     locationLabel, hasSearchable, buildToolbar,
-    SEARCH_TAB, LAST_SEARCH_KEY, LAST_SORT_KEY, LAST_FOLDER_KEY, LAST_TAG_KEY, SEARCH_FROM_KEY, SORTS, FOLDERS, FAB_IDLE_MS, KB_MIN_PX, SEARCH_PAGE, POLL_MS, POLL_LIMIT_MS, SEARCH_DEBOUNCE_MS
+    SEARCH_TAB, LAST_SEARCH_KEY, LAST_SORT_KEY, DATE_BASIS_KEY, BASES, LAST_FOLDER_KEY, LAST_TAG_KEY, SEARCH_FROM_KEY, SORTS, FOLDERS, FAB_IDLE_MS, KB_MIN_PX, SEARCH_PAGE, POLL_MS, POLL_LIMIT_MS, SEARCH_DEBOUNCE_MS
   };
 
   if (typeof module !== 'undefined' && module.exports) {

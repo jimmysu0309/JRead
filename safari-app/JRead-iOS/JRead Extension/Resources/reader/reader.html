@@ -174,6 +174,8 @@
     border-radius: 8px; cursor: pointer; transition: background .15s, color .15s;
   }
   .jr-tab.is-active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  /* v3.14.0：Progress 分頁鈕可長按切換（隱藏封存的文章）：長按不選字、不跳 iOS 系統選單 */
+  .jr-tab { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
   /* v3.1.0：JReader 書庫工具列（reader-library.js；只在儲存服務是 JReader 時出現）。
      搜尋框與按鈕同高（= 分頁列外框高 40px），底色 / 邊框 / 圓角沿用分頁列的變數 */
@@ -289,11 +291,14 @@
   .jr-search-meta { flex: 1 0 100%; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; }
   .jr-search-hint { margin-left: auto; font-size: 12px; opacity: .8; }
   .jr-sort { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--line); }
-  .jr-sort-btn, .jr-folder-btn {
+  /* v3.14.0：排序＋日期依據（存入 / 發布）一組靠右，選「相關」時日期依據藏起來 */
+  .jr-sort-group { display: flex; flex-wrap: wrap; gap: 6px; }
+  .jr-basis[hidden] { display: none; }
+  .jr-sort-btn, .jr-folder-btn, .jr-basis-btn {
     height: 26px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent;
     color: var(--muted); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
   }
-  .jr-sort-btn.is-active, .jr-folder-btn.is-active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  .jr-sort-btn.is-active, .jr-folder-btn.is-active, .jr-basis-btn.is-active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
   .jr-pending-list:empty { display: none; }
   .jr-pending-list { margin: 0 0 12px; }
   .jr-pending .jr-card-meta a { color: var(--link); }

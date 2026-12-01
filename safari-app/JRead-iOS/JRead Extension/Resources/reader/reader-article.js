@@ -563,7 +563,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -979,7 +979,10 @@
       onEdit: editCtl ? () => editCtl.start() : null,
       onRefetch: refetch,
       // v3.13.1：面板「產生摘要」成功 → 標題下的摘要區與文章快取跟著換
-      onSummary: (text) => applySummary(docData, container, ctx, text)
+      onSummary: (text) => applySummary(docData, container, ctx, text),
+      // v3.14.0：面板「編輯文章資訊」成功 → 只改了摘要（而且還有字）就地換；改到標題、作者、日期、網站、封面這些
+      // 畫在標題區的，走「重新抓取文章」同一條路重新整理（文章快取拿掉、重新畫）
+      onMeta: (fields, d) => (metaOnlySummary(fields, d) ? applySummary(docData, container, ctx, d.summary) : refetch())
     });
     const hl = attachHighlights(docData, container, ctx);
     logHighlightSync(hl, docData, container);
@@ -1136,6 +1139,11 @@
       .then((ok) => { reload(); return !!ok; });
   }
 
+  // v3.14.0：編輯文章資訊只改了摘要、而且改完還有字＝標題下的摘要區就地換就好（清掉摘要要拿掉整個區塊，走重新整理）
+  function metaOnlySummary(fields, d) {
+    return Array.isArray(fields) && fields.length === 1 && fields[0] === 'summary' && !!(d && String(d.summary || '').trim());
+  }
+
   // v3.13.1：文章資訊「產生摘要／重新產生摘要」成功後（reader-info.js 呼叫）：
   // - 標題下已有摘要區：就地換掉清單項目（只換 li，不重建整個區塊——閱讀模式中新插入的互動元素會被 cleaner 的
   //   動態雜訊判定掃到）。原本沒有摘要區（沒摘要、或摘要跟主文開頭重複被略過）就不插，下次打開這篇才出現
@@ -1197,7 +1205,7 @@
     const { NS, doc, PC, service, creds } = ctx;
     const a = actions || {};
     try {
-      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary });
+      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary, onMeta: a.onMeta });
     } catch (_) { return null; }
   }
 
