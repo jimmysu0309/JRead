@@ -1769,6 +1769,45 @@
     } catch (_) { /* context invalidated 等：設定沒寫成，onChanged 也不會來，靜默 */ }
   }
 
+  // v3.11.3：JRead 網頁版 / iOS App 的文章頁接 ⌥P 切換翻頁（Jimmy 2026-12-01「加入快速鍵 opt+P 切換翻頁模式」）。
+  // 擴充的頁面與一般網站由瀏覽器層 commands（manifest 預設鍵）→ SW → DISPATCH_COMMAND 接；沒有 background
+  // 的 host（網頁版、App）收不到瀏覽器層指令，兩條入口：
+  //   (1) 頁面自己接 keydown（沒裝擴充的瀏覽器、App 外接鍵盤）
+  //   (2) 裝了擴充的 Chrome 開網頁版：⌥P 先被瀏覽器層吃掉、頁面收不到 keydown，擴充的設定橋（host-bridge.js）
+  //       把 DISPATCH_COMMAND 轉成 postMessage，web-host-shim 收到後呼叫 NS.dispatchHostedCommand
+  // 兩條入口共用這一個判斷。按鍵固定是 manifest 預設鍵（shortcut-utils MANIFEST_DEFAULTS 鏡像）：Article View
+  // 不載 custom-shortcuts（2026-11-15 裁定），擴充文章頁的瀏覽器層預設鍵同樣不受自訂影響，各 host 一致
+  const HOSTED_COMMANDS = ['toggle-paged-mode'];
+  function dispatchHostedCommand(command) {
+    if (HOSTED_COMMANDS.indexOf(command) < 0) return false;
+    // 只在文章頁、文章進場後：清單頁沒有閱讀模式；進場前按會走「以翻頁模式進入閱讀模式」，Article View 沒這回事
+    if (!NS.state.readerHostPage || !NS.state.active) return false;
+    if (NS.imageViewer && typeof NS.imageViewer.isOpen === 'function' && NS.imageViewer.isOpen()) return false;
+    dispatchLocalCommand(command);
+    return true;
+  }
+  NS.dispatchHostedCommand = dispatchHostedCommand;
+  function hostedCommandOfKey(e) {
+    const SC = window.__JReadShortcuts;
+    if (!e || !SC || !SC.MANIFEST_DEFAULTS || typeof SC.matches !== 'function' || e.repeat) return null;
+    // 打字中不接（筆記、標籤、編輯文章時 ⌥P 是在輸入字元）
+    if (typeof NS.isTextInputTarget === 'function' && NS.isTextInputTarget(e.target)) return null;
+    for (const cmd of HOSTED_COMMANDS) if (SC.matches(e, SC.MANIFEST_DEFAULTS[cmd])) return cmd;
+    return null;
+  }
+  NS.hostedCommandOfKey = hostedCommandOfKey;
+  if (typeof NS.isHostedRuntime === 'function' && NS.isHostedRuntime()) {
+    // capture、載入時就註冊：早於進場時才掛的 keyguard，不會被它吞掉
+    window.addEventListener('keydown', (e) => {
+      const cmd = hostedCommandOfKey(e);
+      if (!cmd || !NS.state.readerHostPage || !NS.state.active) return;
+      // preventDefault 擋掉 macOS ⌥P 的字元輸入（π）
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      dispatchHostedCommand(cmd);
+    }, true);
+  }
+
   // v1.7.79：懸浮按鈕長按選單「送到 <儲存服務>」的 content 端直送流程（Safari /
   // iOS / iPadOS 用）。v0.8.165 首次實作、v0.8.166 因「iOS 上 toast 不顯示、無回饋」
   // 整段撤掉；此次依 Jimmy 2026-08-20 需求復活。

@@ -38,7 +38,7 @@
   const TAP_CLICK_WAIT_MS = 1000;
   const TAP_SKIP = 'a, button, input, textarea, select, label, summary, video, audio, iframe, [contenteditable], ' +
     '#__jread-floating-host, #__jread-panel-host, #__jread-settings-host, #__jread-hl-host, #__jread-toast-host, ' +
-    '#__jread-info-host, #__jread-page-indicator, #__jread-scrub-track';
+    '#__jread-info-host, #__jread-find-host, #__jread-page-indicator, #__jread-scrub-track';
   const MOUSE_IDLE_MS = 2000;     // = idle-cursor.js IDLE_DELAY_MS
   const MOUSE_MOVE_MIN_PX = 2;    // = idle-cursor.js MOVE_THRESHOLD_PX（捲動觸發的原地 mousemove 不算）
   const KEEP_SHOWN = '#__jread-floating-host:hover';

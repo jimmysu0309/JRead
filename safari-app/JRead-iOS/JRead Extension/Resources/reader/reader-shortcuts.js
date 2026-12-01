@@ -39,6 +39,10 @@
     { page: 'article', keys: ['Shift', 'Space'], label: '往上一個畫面（翻頁模式：上一頁）' },
     { page: 'article', keys: ['←', '→'], label: '翻頁模式：上一頁、下一頁' },
     { page: 'article', keys: ['Home', 'End'], label: '翻頁模式：第一頁、最後一頁' },
+    // v3.11.3：Article View 一律是預設鍵（不載 custom-shortcuts；網頁版 / App 由 main.js dispatchHostedCommand 接）
+    { page: 'article', keys: (c) => [commandKey(Object.assign({}, c, { customShortcuts: null }), 'toggle-paged-mode')], label: '切換翻頁模式' },
+    // v3.11.3：搜尋內文（reader-find.js）。搜尋列裡 Enter 下一個、Shift+Enter 上一個、Esc 關閉
+    { page: 'article', keys: ['F', '/'], label: '搜尋內文（Enter 下一個、Shift+Enter 上一個）' },
     { page: 'article', keys: ['H'], label: '把選取的文字畫成重點', when: (c) => c.highlights && !c.readOnly },
     { page: 'article', keys: ['A'], label: '封存這篇', when: (c) => c.archivable && !c.readOnly },
     { page: 'article', keys: ['V'], label: '在新分頁開啟原始網址' },

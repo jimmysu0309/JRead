@@ -58,7 +58,14 @@
       if (!msg) return undefined;
       let res = null;
       if (msg.type === MSG_GET_READER_STATE) res = { jreadWebHost: true, active: false };
-      else if (MSG_YIELD.has(msg.type)) res = { ok: false, jreadWebHost: true };
+      else if (MSG_YIELD.has(msg.type)) {
+        res = { ok: false, jreadWebHost: true };
+        // v3.11.3：瀏覽器層快速鍵（⌥P 等）被吃掉、頁面收不到 keydown——把指令名轉給網頁版自己判斷要不要做
+        //（main.js dispatchHostedCommand；目前只接翻頁）。只帶指令名、不帶任何設定，不受網址把關限制
+        if (msg.type === 'DISPATCH_COMMAND' && msg.payload && typeof msg.payload.command === 'string') {
+          post('command', { command: msg.payload.command });
+        }
+      }
       if (!res) return undefined;
       try { sendResponse(res); } catch (_) { /* */ }
       return undefined;

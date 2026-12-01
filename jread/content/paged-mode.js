@@ -2805,6 +2805,28 @@
     return found;
   }
 
+  // v3.11.3：一批 Range 各自落在第幾頁（起點那一頁，0-based；量不到的回 null）。搜尋內文（reader-find.js）
+  // 跳到結果那一頁用。量法同 pageCoverageOf / captureExitAnchor（fragment rect、scrollLeft=0）
+  function pageOfRanges(ranges) {
+    if (!installed || !art || !Array.isArray(ranges)) return null;
+    const s = stride();
+    const total = pageCount();
+    if (!(s > 0)) return null;
+    const prev = art.scrollLeft;
+    let out = null;
+    try {
+      art.scrollLeft = 0;
+      const colStart = firstColumnStartX();
+      out = ranges.map((r) => {
+        if (!r || typeof r.getClientRects !== 'function') return null;
+        const cov = fragmentPageCoverage(r.getClientRects(), colStart, s, total, isRtl);
+        return cov ? cov.min : null;
+      });
+    } catch (e) { out = null; }
+    art.scrollLeft = prev;
+    return out;
+  }
+
   // v0.8.40：閱讀位置記憶（position-memory.js）共用 API。getPosition 在
   // exitReaderMode 的 endSession flush 時讀（main.js 保證在 uninstall 之前
   // ——uninstall 會把 idx 歸零）；goToPage 在 restore 時跳回儲存頁（無動畫，
@@ -2868,6 +2890,7 @@
     goToPage,
     captureExitAnchor,
     pageCoverageOf,
+    pageOfRanges,
     pickEnterPage,
     isInstalled: () => installed,
     wheelInOwnScroller,

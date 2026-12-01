@@ -40,8 +40,9 @@
        - detector：繞過，container 由本頁的 reader-article 模組自建
        - cleaner / edit-mode / site-overrides：內容已是儲存服務的乾淨主文，沒有雜訊可清、
          可編輯；site-overrides 是 cleaner 的站點規則表
-       - custom-shortcuts（＋它專用的 shortcut-utils）、touch-gestures：自訂快速鍵與三指輕點
-         的動作是「切換閱讀模式」，Article View 的退出＝回 feed，語意不同，另議
+       - custom-shortcuts、touch-gestures：自訂快速鍵與三指輕點的動作是「切換閱讀模式」，
+         Article View 的退出＝回 feed，語意不同，另議（v3.11.3 起 shortcut-utils 有載：main.js
+         讓網頁版 / App 接 ⌥P 翻頁，讀它的 MANIFEST_DEFAULTS）
        - cinema-mode / youtube-borderless / x-thread / fb-post：站點專用的進場路徑
        - home-launcher / orion-detect / keepalive / domain-match / link-follow：一般網頁
          的常駐機制（主畫面跳板、Orion 偵測、SW 保活、自動進場網域、連結跟隨）
@@ -52,6 +53,7 @@
   <script src="../lib/logger.js"></script>
   <script src="../content/namespace.js"></script>
   <script src="../content/settings-defaults.js"></script>
+  <script src="../content/shortcut-utils.js"></script>
   <script src="../content/toast.js"></script>
   <script src="../content/floating-icon.js"></script>
   <script src="../content/styler.js"></script>
@@ -71,6 +73,8 @@
   <script src="reader-highlights.js"></script>
   <!-- v3.1.0：文章資訊面板（I 鍵；只有 JReader 服務會掛上），須在 reader-article 前 -->
   <script src="reader-info.js"></script>
+  <!-- v3.11.3：搜尋內文（F 或 / 鍵、右下角圓鈕），須在 reader-article 前 -->
+  <script src="reader-find.js"></script>
   <!-- v3.1.0：快速鍵說明（? 鍵） -->
   <script src="reader-shortcuts.js"></script>
   <script src="reader-cache.js"></script>

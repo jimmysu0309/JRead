@@ -980,6 +980,8 @@
     });
     const hl = attachHighlights(docData, container, ctx);
     logHighlightSync(hl, docData, container);
+    // v3.11.3：搜尋內文（F 或 / 鍵、右下角圓鈕）。公開分享頁也有。Esc 收搜尋列要比 main.js 的 Esc 退出早註冊
+    attachFind(container, ctx);
     // v2.1.0：E 鍵封存（同樣要比 keyguard 早註冊）
     if (!ctx.readOnly) attachArchiveKey(docData, ctx);
     // v3.1.0：V 鍵開啟原始網址（公開分享頁也有：只是開連結）
@@ -1100,6 +1102,13 @@
     try {
       return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch });
     } catch (_) { return null; }
+  }
+
+  // v3.11.3：搜尋內文（reader-find.js）。掛不上不影響閱讀
+  function attachFind(container, ctx) {
+    const RF = global.__JReadReaderFind;
+    if (!RF || typeof RF.attach !== 'function') return null;
+    try { return RF.attach({ doc: ctx.doc, win: global, NS: ctx.NS, container }); } catch (_) { return null; }
   }
 
   // v3.10.0：編輯文章（reader-edit.js）。掛不上不影響閱讀

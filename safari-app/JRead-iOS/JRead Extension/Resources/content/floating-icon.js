@@ -104,12 +104,14 @@
   // v3.5.1：網頁版文章頁右上角的「文章資訊」圓鈕（Jimmy 2026-11-26「用同樣設計方式放到右上角」），
   // 外觀＝齒輪（同一組 .fab.gear 樣式），跟齒輪一起被沉浸閱讀藏 / 顯示（在同一個 host 裡）。
   // v3.5.2：App 文章頁也有，放右下角（Jimmy 2026-11-26「閱讀文章頁面，請在右下角加入文章資訊按鈕」），
-  // 跟左下角齒輪左右對稱
+  // 跟左下角齒輪左右對稱。v3.11.3 搬到右上角、右下角改放搜尋內文（Jimmy 2026-12-01「為了維持 web 版和 app 版的
+  // UI 一致，請將 app 版的文章資訊 icon 調整到右上，搜尋 icon 放到右下」）
   // v3.5.2：文章頁圓鈕離視窗邊的距離（Jimmy 2026-11-26「齒輪與文章資訊按鈕（以及其他按鈕），距離頂部
   // 及底部和側面的距離都必須相等」）。網頁版與擴充的 Reader（非 App）所有圓鈕上下左右一律同一個值：
   //   - 滑鼠裝置 12px：桌面翻頁卡片下緣留白 48px（styler V_GUTTER 上限），齒輪 12＋36＝48 不蓋末行
   //   - 觸控裝置＝GEAR_ARTICLE_BOTTOM（4px）：手機翻頁末行離底只有 41px，齒輪離底最多 5px
-  // App 維持 v3.5.1：左右 20px、離底 GEAR_ARTICLE_BOTTOM（Jimmy 那條規則只講網頁版；App 沒有上方的圓鈕）
+  // App 維持 v3.5.1：左右 20px、上下 GEAR_ARTICLE_BOTTOM（Jimmy 那條規則只講網頁版；v3.11.3 起 App 上方也有圓鈕：
+  // 回到列表、文章資訊，WebView 上緣已在狀態列下方，離頂同樣 GEAR_ARTICLE_BOTTOM）
   const ARTICLE_FAB_EDGE_FINE = 12;
   const APP_FAB_SIDE = 20;
 
@@ -246,8 +248,8 @@
     .fab.gear.solid { opacity: 1; background: var(--bg, #ececec); border-color: var(--fab-ring, var(--muted, #6b6b6b)); }
     /* v3.5.1 網頁版文章頁右上角的「文章資訊」圓鈕：同一組齒輪樣式，fixed 到視窗右上（host 沒有
        transform / filter，fixed 子元素以視窗為準）。文章資訊面板掛上（NS.onReaderInfo）才出現 */
-    .fab.info-fab, .fab.back-fab { position: fixed; display: none; }   /* 位置在 applyGearPos 設 */
-    .fab.info-fab.ready, .fab.back-fab.ready { display: flex; }
+    .fab.info-fab, .fab.back-fab, .fab.find-fab { position: fixed; display: none; }   /* 位置在 applyGearPos 設 */
+    .fab.info-fab.ready, .fab.back-fab.ready, .fab.find-fab.ready { display: flex; }
     @media (prefers-reduced-motion: reduce) { .fab.gear { transition: none; } }
     /* 長按選單（v0.8.161 比照 Shinkansen content-floating-icon.js 重繪：藍色圓角
        badge icon、13px 字、緊湊間距、label 過長 ellipsis） */
@@ -358,7 +360,11 @@
   const FINE_POINTER = (() => {
     try { return !!(window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches); } catch (_e) { return false; }
   })();
-  const BACK_FAB = ARTICLE_GEAR && !APP_PAGE && FINE_POINTER;
+  // v3.11.3：App 也放（Jimmy 2026-12-01「app 左上也加回到列表 icon」）；手機網頁版照舊沒有（用選單）
+  const BACK_FAB = ARTICLE_GEAR && (APP_PAGE || FINE_POINTER);
+  // v3.11.3：右下角「搜尋內文」圓鈕（Jimmy 2026-12-01「搜尋 icon 放到右下」）。三種環境的文章頁都有、公開分享頁也有；
+  // reader-find.js 掛上 NS.onReaderFind 才出現。App 的文章資訊同時從右下搬到右上（網頁版原本就在右上）
+  const FIND_FAB = ARTICLE_GEAR;
   // v3.5.3：設定「滑鼠移動浮現按鈕」（mouseRevealButtons）。只在有滑鼠的非 App 文章頁生效——觸控裝置點按時
   // 瀏覽器會補送相容的 mousemove，不擋的話設定從電腦同步過來後手機一點就浮現又自己收。顯示 / 收起的判定在
   // reader-immersive.js（setMouseReveal），這裡只讀設定、轉交；immersive 比本檔晚載入，裝好時會來問 mouseRevealPref
@@ -390,11 +396,15 @@
   const backBtn = BACK_FAB
     ? makeCornerFab('back-fab', '回到文章列表', '回到文章列表（Esc）', () => backToFeed())
     : null;
+  const findBtn = FIND_FAB
+    ? makeCornerFab('find-fab', '搜尋內文', '搜尋內文（F）', () => { if (typeof NS.onReaderFind === 'function') NS.onReaderFind(); })
+    : null;
   // 文章資訊面板、退出 hook 都是 reader-article 載入文章後才掛（NS.onReaderInfo / onReaderExit）；圓鈕平常
   // 被沉浸閱讀藏著，每次畫面切換（jread:chrome）與開選單時對一次
   function refreshInfoFab() {
     if (infoBtn) infoBtn.classList.toggle('ready', typeof NS.onReaderInfo === 'function');
     if (backBtn) backBtn.classList.toggle('ready', typeof NS.onReaderExit === 'function' && !(NS.state && NS.state.readerNoExit));
+    if (findBtn) findBtn.classList.toggle('ready', typeof NS.onReaderFind === 'function');
     applyFabTheme();
   }
   // v3.5.3：文章頁圓鈕跟著閱讀主題配色（Jimmy 2026-11-26「按鈕顯示在夜間模式太刺眼，請為各主題設計對應對比度的
@@ -582,6 +592,8 @@
     gear: [['path', { d: 'M19.06 10.57 L21.42 10.77 L21.42 13.23 L19.06 13.43 L18.00 15.98 L19.53 17.79 L17.79 19.53 L15.98 18.00 L13.43 19.06 L13.23 21.42 L10.77 21.42 L10.57 19.06 L8.02 18.00 L6.21 19.53 L4.47 17.79 L6.00 15.98 L4.94 13.43 L2.58 13.23 L2.58 10.77 L4.94 10.57 L6.00 8.02 L4.47 6.21 L6.21 4.47 L8.02 6.00 L10.57 4.94 L10.77 2.58 L13.23 2.58 L13.43 4.94 L15.98 6.00 L17.79 4.47 L19.53 6.21 L18.00 8.02Z' }], ['circle', { cx: 12, cy: 12, r: 3 }]],
     layers: [['path', { d: 'M12 4l9 5-9 5-9-5z' }], ['path', { d: 'M3 14l9 5 9-5' }]],
     check: [['path', { d: 'M5 12.5l4.5 4.5L19 7' }]],
+    // v3.11.3：搜尋內文圓鈕（同列表頁搜尋圓鈕 reader-library.js 的放大鏡）
+    search: [['circle', { cx: 10.5, cy: 10.5, r: 6.5 }], ['path', { d: 'M15.5 15.5L20 20' }]],
     screen: [['rect', { x: 3, y: 5, width: 18, height: 12, rx: 2 }], ['path', { d: 'M8 21h8M12 17v4' }]],
     expand: [['path', { d: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5' }]],
     // v3.4.0：重新抓取（順時針箭頭繞圈，與其他圖示同 24 格線條）
@@ -609,6 +621,7 @@
   if (SITE_FAB) { btn.textContent = ''; btn.appendChild(buildIcon('jread')); }
   if (infoBtn) infoBtn.appendChild(buildIcon('info'));
   if (backBtn) backBtn.appendChild(buildIcon('list'));
+  if (findBtn) findBtn.appendChild(buildIcon('search'));
 
   // v3.4.0：Article View（reader-article.js 設 NS.onReaderRefetch）多一項「重新抓取文章」，
   // 排在「文章資訊」後面（公開分享頁不掛 hook）。v3.10.0：JReader 有文章資訊面板，這一項搬進面板、
@@ -1116,12 +1129,20 @@
       const ed = articleFabEdges();
       host.style.left = ed.side + 'px';
       host.style.bottom = `calc(${ed.bottom}px + ${SAFE_BOTTOM_CSS})`;
-      // 文章資訊：App 右下角（跟齒輪同一條底線），網頁版右上角；回到列表：左上角
+      // 文章資訊：右上角（v3.11.3 起 App 也是，原本右下）；搜尋內文：右下角（跟齒輪同一條底線）；回到列表：左上角
       if (infoBtn) {
         const st = infoBtn.style;
         st.right = ed.side + 'px';
         st.left = 'auto';
-        if (APP_PAGE) { st.top = 'auto'; st.bottom = `calc(${ed.bottom}px + ${SAFE_BOTTOM_CSS})`; } else { st.bottom = 'auto'; st.top = `calc(${ed.top}px + ${SAFE_TOP_CSS})`; }
+        st.bottom = 'auto';
+        st.top = `calc(${ed.top}px + ${SAFE_TOP_CSS})`;
+      }
+      if (findBtn) {
+        const st = findBtn.style;
+        st.right = ed.side + 'px';
+        st.left = 'auto';
+        st.top = 'auto';
+        st.bottom = `calc(${ed.bottom}px + ${SAFE_BOTTOM_CSS})`;
       }
       if (backBtn) {
         const st = backBtn.style;
@@ -1491,7 +1512,7 @@
   // regression spec（isolated world）用：暴露內部 handler 與狀態
   NS.floating = {
     isGear: GEAR, isSiteFab: SITE_FAB, setScrollHidden, dashboardUrl, openDashboard, applyJreaderUrl,
-    infoBtn, backBtn, refreshInfoFab, applyFabTheme, isPublicPage: PUBLIC_PAGE, articleFabEdges, feedFabPos, FEED_CORNER_MIN_WIDTH, SITE_SIZE_MAP, mouseRevealPref, applyMouseReveal,
+    infoBtn, backBtn, findBtn, refreshInfoFab, applyFabTheme, isPublicPage: PUBLIC_PAGE, articleFabEdges, feedFabPos, FEED_CORNER_MIN_WIDTH, SITE_SIZE_MAP, mouseRevealPref, applyMouseReveal,
     host, btn, menuEl, generalMenuItems,
     openMenu, closeMenu, buildMenu,
     isYouTubeWatchPage, youtubeMenuItems, toggleYtCinema, toggleYtBorderless,

@@ -315,6 +315,11 @@
   let moved = false;       // 甲：使用者真的把閱讀位置移離基準 → 允許 onPosition 寫回外部進度（成立後鎖住）
   let touchDragging = false; // v2.5.10：手指已經開始拖（touchmove）→ 同樣不再做二次對位；不參與甲（見 onTouchDrag）
   let baseline = null;     // 甲的比較基準（readSpot 形狀）：進場 / 還原套用完當下的位置
+  // v3.11.3：搜尋內文的跳轉不算閱讀進度（Jimmy 2026-12-01 選「跳轉不算進度」）。searchHold＝搜尋列開著；
+  // parkSpot＝搜尋列關了、畫面還停在搜尋帶到的位置（readSpot 形狀）。兩者任一成立時本機記錄與外部進度
+  // 都不寫——留在進搜尋前存的位置；關閉後使用者從那裡動了（翻頁 / 捲動超過容差）才解除，並算讀過（moved）
+  let searchHold = false;
+  let parkSpot = null;
   let remoteSeen = null;   // v2.5.0：這個 session 的外部進度已知值 { rw, rwAt }（restore 決定、寫出後更新）
   let onPosition = null;   // v2.5.0：beginSession 傳入的回呼——每次寫本機記錄前通知目前位置
 
@@ -422,6 +427,8 @@
 
   function persistNow(force) {
     if (!sessionKey || !(days > 0)) return;
+    noteMovement();                     // 停放中先看使用者是不是已經從那裡動了
+    if (searchHold || parkSpot) return; // v3.11.3：搜尋帶到的位置不寫（見 searchHold 註解）
     if (!contextValid()) return;  // 擴充 context 失效（reload / 更新後舊分頁孤兒）→ 安靜略過
     const now = Date.now();
     // v1.7.44 E3：可見路徑節流（見 writeThrottleDelay 註解）。窗口內不寫盤、
@@ -540,6 +547,17 @@
   }
   function resetBaseline() { baseline = readSpot(); }
   function noteMovement() {
+    if (searchHold) return;   // v3.11.3：搜尋列開著時的跳轉不算移動
+    if (parkSpot && userInput && sessionKey) {
+      const cur = readSpot();
+      const v = compareSpot(parkSpot, cur, MOVE_TOLERANCE_PX);
+      if (v === 'rebase') { parkSpot = cur; return; }
+      if (v !== 'moved') return;
+      // 從搜尋帶到的位置繼續讀了：解除停放、從這裡開始算
+      parkSpot = null;
+      moved = true;
+      return;
+    }
     if (moved || !userInput || !sessionKey) return;
     const cur = readSpot();
     const verdict = compareSpot(baseline, cur, MOVE_TOLERANCE_PX);
@@ -841,6 +859,8 @@
     userInput = false;
     moved = false;
     touchDragging = false;
+    searchHold = false;
+    parkSpot = null;
     resetBaseline(); // 沒有可還原的位置時，基準＝進場位置；有的話 applyWithReassert 會再重設
     remoteSeen = null;
     onPosition = opts && typeof opts.onPosition === 'function' ? opts.onPosition : null;
@@ -864,6 +884,8 @@
     remoteSeen = null;
     onPosition = null;
     baseline = null;
+    searchHold = false;
+    parkSpot = null;
     sessionKey = null;
     articleEl = null;
     memMap = null; // 下次進場 restore 重新 seed（避免跨 session 用到舊快照）
@@ -874,6 +896,21 @@
   function endSession() {
     if (!sessionKey) return;
     teardown({ flush: true });
+  }
+
+  // v3.11.3：搜尋內文（reader/reader-find.js）開 / 關時呼叫。開：先把目前位置照常落盤（進搜尋前讀到哪），
+  // 之後搜尋造成的跳轉都不寫；關：畫面停在結果那裡，但記成「停放」——使用者沒再動就離開＝進度留在原處
+  function holdForSearch(on) {
+    if (on) {
+      if (searchHold) return;
+      if (sessionKey && !parkSpot) flushNow();
+      searchHold = true;
+      if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+      return;
+    }
+    if (!searchHold) return;
+    searchHold = false;
+    parkSpot = sessionKey ? (readSpot() || { mode: 'none' }) : null;
   }
 
   // 設定即時變更（storage.onChanged）。改成 0 = 停用：停止追蹤（既有記錄
@@ -910,6 +947,8 @@
     beginSession,
     endSession,
     setDays,
+    holdForSearch,
+    isSearchHeld: () => searchHold || !!parkSpot,
     isTracking: () => !!sessionKey,
     STORAGE_KEY, DIAG_KEY, DEFAULT_DAYS, MAX_DAYS, MAX_ENTRIES, MIN_RATIO, REST_FRACTION, FALLBACK_LEAD_MIN, REMOTE_CHANGE_EPS,
     MIN_WRITE_INTERVAL_MS, MOVE_TOLERANCE_PX

@@ -193,6 +193,17 @@
   let isTop = true;
   try { isTop = w.top === w; } catch (_) { isTop = false; }
   let gotSnapshot = false;
+  // v3.11.3：擴充轉來的快速鍵指令（裝了擴充的瀏覽器，⌥P 被瀏覽器層吃掉、頁面收不到 keydown；host-bridge.js 轉來）。
+  // 只有指令名、不帶資料，公開分享頁也收；能不能做由 main.js dispatchHostedCommand 判斷
+  if (isTop) {
+    w.addEventListener('message', (e) => {
+      if (e.source !== w || e.origin !== w.location.origin) return;
+      const d = e.data;
+      if (!d || d[BRIDGE] !== 1 || d.from !== 'ext' || d.type !== 'command' || typeof d.command !== 'string') return;
+      const NS = w.__JRead;
+      if (NS && typeof NS.dispatchHostedCommand === 'function') NS.dispatchHostedCommand(d.command);
+    });
+  }
   if (isTop && !readOnly) {
     w.addEventListener('message', (e) => {
       if (e.source !== w || e.origin !== w.location.origin) return;
