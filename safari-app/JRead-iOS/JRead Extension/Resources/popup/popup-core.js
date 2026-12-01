@@ -1079,6 +1079,40 @@
     return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
   }
 
+  // v3.11.0：文章的舊版本（JReader SPEC §5.1）。GET <base>/api/v1/documents/<id>/versions →
+  // { ok, data: { original: { saved_at } | null, previous: { saved_at } | null } }；舊版 JReader 沒有這支（404）→ ok:false
+  async function listJReaderVersions({ token, base, id, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'GET',
+      precheck: () => (!id || typeof id !== 'string' || !id.trim() ? { ok: false, error: 'NO_ID' } : null),
+      url: () => `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(id.trim())}/versions`
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
+    return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
+  }
+  // POST <base>/api/v1/documents/<id>/versions/<original|previous>/restore → { ok, data }。伺服器先把目前的內容
+  // 存成上一版再換回（復原後還能再復原回來）；沒有那一版 404 → error 'NO_VERSION'
+  async function restoreJReaderVersion({ token, base, id, version, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: SAVE_FETCH_TIMEOUT_MS, method: 'POST',
+      precheck: () => {
+        if (!id || typeof id !== 'string' || !id.trim()) return { ok: false, error: 'NO_ID' };
+        if (version !== 'original' && version !== 'previous') return { ok: false, error: 'INVALID_VERSION' };
+        return null;
+      },
+      url: () => `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(id.trim())}/versions/${version}/restore`
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) {
+      const body = await readJsonBody(r.res);
+      return { ok: false, status: r.res.status, error: body && body.error === 'NO_VERSION' ? 'NO_VERSION' : 'HTTP' };
+    }
+    return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
+  }
+
   // 貼網址存文章：POST <base>/api/v1/save { url, source: 'web' }（不帶 html，伺服器自己抓）
   // 回 saveToJReader 的結果：status 202＝新建處理中、200＝已存在（data.existed）
   const JREADER_URL_SAVE_SOURCE = 'web';
@@ -1969,6 +2003,8 @@
     listJReaderTags,
     setJReaderTags,
     updateJReaderContent,
+    listJReaderVersions,
+    restoreJReaderVersion,
     saveUrlToJReader,
     getJReaderDocument,
     markJReaderOpened,
