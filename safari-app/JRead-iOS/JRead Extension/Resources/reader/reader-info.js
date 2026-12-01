@@ -132,7 +132,7 @@
     :host { all: initial; }
     .backdrop { position: fixed; inset: 0; z-index: 2147483600; background: transparent; }
     .panel {
-      position: fixed; z-index: 2147483601; box-sizing: border-box; overflow-y: auto;
+      position: fixed; z-index: 2147483601; box-sizing: border-box; overflow-y: auto; overflow-x: hidden;
       background: var(--bg); color: var(--fg);
       font: 14px/1.55 system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
       -webkit-font-smoothing: antialiased; overscroll-behavior: contain;
@@ -255,6 +255,10 @@
       color: var(--fg); font: inherit; font-size: 13px; outline: none;
     }
     textarea.meta-input { height: auto; min-height: 96px; padding: 8px 10px; line-height: 1.55; resize: vertical; }
+    /* iOS 原生日期欄有自己的最小寬度、不吃 width: 100%（實測比其他欄寬 22px），撐出面板就能左右滑（v3.14.1）。
+       去掉原生外觀＋min-width: 0 才會跟其他欄同寬；日期字預設置中，改靠左跟其他欄一致。點下去照樣跳日期選擇器 */
+    input[type="date"].meta-input { -webkit-appearance: none; appearance: none; min-width: 0; text-align: left; line-height: 30px; }
+    input[type="date"].meta-input::-webkit-date-and-time-value { text-align: left; margin: 0; }
     .meta-input:focus { border-color: var(--link); }
     .meta-input.invalid { border-color: #c62828; }
     .meta-input::placeholder { color: var(--muted); }
