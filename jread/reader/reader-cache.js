@@ -566,6 +566,21 @@
         })().catch(() => false);
       }
 
+      // v3.13.1：文章資訊「產生摘要」後改快取裡那篇的摘要（不重寫 HTML、不動 updated_at 與最後開啟時間）。
+      // 伺服器補摘要不動 updated_at（同筆記），isStale 判不出來，所以這裡直接改
+      function setSummary(account, id, summary) {
+        return (async () => {
+          const key = keyOf(account, String(id));
+          const tx = db.transaction([STORE_ARTICLES], 'readwrite');
+          const st = tx.objectStore(STORE_ARTICLES);
+          const e = await reqToPromise(st.get(key));
+          if (!e || !e.doc) return false;
+          st.put(Object.assign({}, e, { doc: Object.assign({}, e.doc, { summary: String(summary || '') }) }));
+          await txDone(tx);
+          return true;
+        })().catch(() => false);
+      }
+
       // v3.4.10：更新已存文章的所在資料夾（list：[{ id, location }]）。只改已存在的 meta、不新增，
       // 不動最後開啟時間。回實際改了幾篇
       function setLocations(account, list) {
@@ -682,7 +697,7 @@
         })().catch(() => false);
       }
 
-      return { get, put, touch, evict, remove, setLocations, usage, clear, keyOf, getImages, putImages, getThumbs, close: () => { try { db.close(); } catch (_) {} } };
+      return { get, put, touch, evict, remove, setLocations, setSummary, usage, clear, keyOf, getImages, putImages, getThumbs, close: () => { try { db.close(); } catch (_) {} } };
     });
   }
 

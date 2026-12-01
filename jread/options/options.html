@@ -1183,13 +1183,14 @@
       <!-- v3.13.0：AI 供應商（摘要與 JReader AI 搜尋共用）。四家各存一把 key 與模型名，切換只換顯示哪一組 -->
       <div class="field">
         <label>AI 供應商</label>
-        <span class="desc">摘要與 JReader 的 AI 搜尋都用這裡的設定。API key 僅儲存在你本機的瀏覽器同步空間，只會送到你選的 AI 供應商（AI 搜尋經你的 JReader 轉送）</span>
+        <span class="desc">摘要與 JReader 的 AI 搜尋都用這裡的設定。API key 存在你的瀏覽器同步空間，只會送到你選的 AI 供應商；稍後閱讀服務選 JReader 時，這裡的 AI 設定與 key 會同步到你的 JReader（加密保存），網頁版與 JReader 總覽頁也用同一份。這裡留空的 key 不會清掉 JReader 上的</span>
         <div class="service-toggle" id="aiProvider" role="radiogroup" aria-label="AI 供應商">
           <label><input type="radio" name="aiProvider" value="gemini"><span>Gemini</span></label>
           <label><input type="radio" name="aiProvider" value="claude"><span>Claude</span></label>
           <label><input type="radio" name="aiProvider" value="openai"><span>OpenAI</span></label>
           <label><input type="radio" name="aiProvider" value="compatible"><span>OpenAI 相容</span></label>
         </div>
+        <span id="aiSyncStatus" class="token-test-result"></span>
       </div>
       <div class="field" data-ai-block="gemini" hidden>
         <label for="geminiApiKey">Gemini API Key</label>

@@ -1493,7 +1493,9 @@
           else if (ev.kind === 'move' && ev.location) removedIds.set(d.id, LEFT_FOR_PREFIX + ev.location);
           if (shown && shown.cfg === cfg) {
             // v3.8.3：設為已閱讀（kind 'progress'）＝卡片的進度條換成 100%
-            const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress } : null;
+            // v3.13.1：產生摘要（kind 'summary'）＝卡片的摘要換新
+            const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress }
+              : ev.kind === 'summary' ? { summary: d.summary } : null;
             showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) && patch ? Object.assign({}, x, patch) : x)), cfg);
           }
           loadList(cfg, { refresh: true, silent: true });

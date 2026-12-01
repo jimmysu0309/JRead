@@ -217,6 +217,8 @@
       text-decoration: underline; text-underline-offset: 2px;
     }
     .summary { white-space: pre-wrap; }
+    .summary-actions { margin-top: 8px; }
+    .act:disabled { opacity: 0.55; cursor: default; }
     .notes {
       box-sizing: border-box; width: 100%; min-height: 64px; padding: 8px 10px; resize: none; overflow: hidden;
       border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg);
@@ -251,7 +253,8 @@
     return e;
   }
 
-  // opts：{ doc, win, NS, PC, service, creds, docData, container, RC?, storage?, toast?, feed?, onChanged?, onEdit?, onRefetch? }
+  // opts：{ doc, win, NS, PC, service, creds, docData, container, RC?, storage?, toast?, feed?, onChanged?, onEdit?, onRefetch?, onSummary? }
+  // onSummary(text)（v3.13.1）：「產生摘要」成功後通知文章頁（標題下的摘要區與文章快取跟著換）
   // onEdit / onRefetch（v3.10.0）：面板的「編輯文章」「重新抓取文章」按鈕（文章頁傳；沒傳就不列）
   // feed：清單頁開的（v3.7.14）——不掛快速鍵、進度讀文件、刪除後留在清單；onChanged({ kind, location?, doc })：
   // 搬資料夾 / 刪除 / 還原 / 永久刪除成功後通知（清單更新卡片）
@@ -285,6 +288,7 @@
     let notesDraft = notesSaved;
     let notesTimer = null;
     let notesStatus = '';
+    let summaryBusy = false; // v3.13.1：「產生摘要」送出中（按鈕變「產生中…」、不能連按）
     let versions = null;   // v3.11.0：{ original, previous }（loadVersions）；null＝不知道 / 舊版 JReader
     // 伺服器上確認過的標籤 / 資料夾（tags、data.location 是畫面上的「想要的值」，可能還在送）
     let tagsServer = tags;
@@ -358,6 +362,47 @@
       if (o.docData) o.docData.notes = value;
       setNotesStatus(notesDraft === value ? '已儲存' : '');
     }
+    // v3.13.1：「產生摘要／重新產生摘要」（Jimmy 2026-12-01）。JReader 伺服器產生並存進文件（POST /api/v1/documents/<id>/summary，
+    // 網頁版沒有本機 key 也能用）；設定頁選的 AI 有 key 就經 header 帶上（同 AI 搜尋）。成功：面板換新摘要、文章頁的
+    // 標題下摘要與快取跟著換（o.onSummary）、清單更新卡片（onChanged kind 'summary'）
+    function readAiConfig() {
+      const sync = global.browser && global.browser.storage && global.browser.storage.sync;
+      if (!sync || typeof PC.resolveAiConfig !== 'function' || !PC.AI_SETTINGS_DEFAULTS) return Promise.resolve(null);
+      return Promise.resolve(sync.get(PC.AI_SETTINGS_DEFAULTS)).then((v) => PC.resolveAiConfig(v || {}), () => null);
+    }
+    const AI_ERRORS = ['AUTH', 'QUOTA', 'RATE_LIMIT', 'MODEL', 'EMPTY', 'REFUSED', 'NO_KEY', 'CONFIG', 'TIMEOUT'];
+    function summaryErrorText(r) {
+      const e = r && r.error;
+      if (e === 'NO_TEXT') return '產生摘要失敗：這篇沒有內文';
+      if (e === 'NO_KEY') return '產生摘要失敗：還沒有 AI API key，到 JReader 總覽頁或 JRead 設定頁設定';
+      if (AI_ERRORS.indexOf(e) !== -1 && typeof PC.aiErrorBrief === 'function') {
+        const label = r.provider && typeof PC.aiLabel === 'function' ? PC.aiLabel(r.provider) : 'AI';
+        return '產生摘要失敗：' + PC.aiErrorBrief(e, label);
+      }
+      return PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '產生摘要', service: 'jreader' }) : '產生摘要失敗';
+    }
+    async function generateSummary() {
+      if (summaryBusy) return;
+      summaryBusy = true;
+      render();
+      let r;
+      try {
+        const ai = await readAiConfig();
+        r = await PC.summarizeJReaderDocument(Object.assign({ id, ai }, rw));
+      } catch (_) { r = null; }
+      summaryBusy = false;
+      if (r && r.ok) {
+        data.summary = r.summary;
+        if (o.docData) o.docData.summary = r.summary;
+        if (typeof o.onSummary === 'function') { try { o.onSummary(r.summary); } catch (_) { /* 頁面沒換到不影響面板 */ } }
+        if (typeof o.onChanged === 'function') o.onChanged({ kind: 'summary', doc: Object.assign({}, data) });
+        toast('已產生摘要', 'success');
+      } else {
+        toast(summaryErrorText(r || { error: 'NETWORK' }), 'error');
+      }
+      render();
+    }
+
     function setNotesStatus(text) {
       notesStatus = text;
       const s = shadow && shadow.querySelector && shadow.querySelector('.note-status');
@@ -776,7 +821,23 @@
 
       // 摘要全文顯示、不折疊（Jimmy 2026-11-24）：平均約 120 字，折疊又沒有展開提示，等於把第三段藏掉；
       // 少數很長的（最長約 2K 字）面板本身可以捲
-      if (data.summary) put(row('摘要', el(doc, 'div', 'summary', String(data.summary))));
+      // v3.13.1：JReader 可以產生 / 重新產生摘要（垃圾桶裡的不行）；沒摘要也列這一行放按鈕
+      const canSummarize = !data.deleted_at && typeof PC.summarizeJReaderDocument === 'function';
+      if (data.summary || canSummarize) {
+        const box = doc.createDocumentFragment();
+        if (data.summary) box.appendChild(el(doc, 'div', 'summary', String(data.summary)));
+        if (canSummarize) {
+          const wrap = el(doc, 'div', data.summary ? 'summary-actions' : '');
+          const b = el(doc, 'button', 'act', summaryBusy ? '產生中…' : (data.summary ? '重新產生摘要' : '產生摘要'));
+          b.type = 'button';
+          b.setAttribute('data-summary-gen', '');
+          b.disabled = summaryBusy;
+          b.addEventListener('click', () => { generateSummary(); });
+          wrap.appendChild(b);
+          box.appendChild(wrap);
+        }
+        put(row('摘要', box));
+      }
 
       // v3.1.0：公開分享連結（JReader，SPEC §8）。沒分享：「產生分享連結」（產生後自動複製）；
       // 已分享：顯示網址＋「複製」「停止分享」（要確認：傳出去的連結會失效）。垃圾桶裡的不能分享
