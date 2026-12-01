@@ -51,6 +51,11 @@
           const composed = composeStack(values);
           if (composed) values.fontFamily = composed;
         }
+        // v3.10.1：編輯文章期間暫時用捲動模式（NS.setPagedSuspended）——只蓋讀到的值、不改存著的設定，
+        // 編輯完拿掉就回到使用者原本的翻頁模式
+        if (values && NS.state && NS.state.pagedSuspended && values.pagedMode === true) {
+          values = Object.assign({}, values, { pagedMode: false });
+        }
         resolve(values);
       };
       // v1.9.14：設定檔改每台裝置各自套用——sync 讀回的是「自訂」那組 flat 欄位，
@@ -2061,10 +2066,34 @@
       pm.goToPage(n);
     } catch (_) { /* 對映失敗不阻斷 reapply（停在 install 自己回的頁） */ }
   }
+  // v3.10.1：等「下一次重套跑完」的人（NS.setPagedSuspended 要等版面換好）。重套被後來的呼叫取消重排時
+  // 留著、等真的跑完那次一起通知
+  let reapplyWaiters = [];
+  function flushReapplyWaiters() {
+    const w = reapplyWaiters;
+    reapplyWaiters = [];
+    for (const f of w) { try { f(); } catch (_) { /* noop */ } }
+  }
+  // v3.10.1（Jimmy 2026-12-01「翻頁模式下無法編輯文章，請自動切到捲動模式，編輯完畢後再切回來」）：
+  // on＝暫時用捲動模式套版面（getSettings 讀到的 pagedMode 蓋成 false），off＝拿掉。設定本身不動——
+  // 存檔後重新整理自然回到翻頁。回 Promise：版面換好（重套跑完）才 resolve(true)；沒變化 / 不在閱讀模式 false
+  NS.setPagedSuspended = function (on) {
+    const v = !!on;
+    if (!!NS.state.pagedSuspended === v) return Promise.resolve(false);
+    NS.state.pagedSuspended = v;
+    if (!NS.state.active || NS.state.cinemaActive || !NS.state.articleEl || !NS.styler) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      reapplyWaiters.push(() => resolve(true));
+      scheduleReapply();
+    });
+  };
+
   function scheduleReapply(opts) {
     if (!(opts && opts.resume === true)) reapplyForced = true;
     if (reapplyTimer) clearTimeout(reapplyTimer);
+    // v3.10.1：本體包 try / finally——不論從哪個 guard return，跑完都通知 reapplyWaiters
     reapplyTimer = setTimeout(async () => {
+      try {
       reapplyTimer = null;
       const forced = reapplyForced;
       reapplyForced = false;
@@ -2130,6 +2159,7 @@
       // v2.5.12：翻頁模組剛裝好、頁數已量——跳到切換前捲動位置對應的頁
       if (pagedTurningOn) applyPagedSwitchPage(pagedSwitchOnRatio);
       syncSpaceScrollFromSettings(settings);
+      } finally { flushReapplyWaiters(); }
     }, 200);
   }
 

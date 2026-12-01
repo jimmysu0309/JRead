@@ -1053,7 +1053,8 @@
   // v3.10.0：修改文章（文章頁編輯模式）：PUT <base>/api/v1/documents/<id>/content { html?, title? } → { ok, data }
   // data＝{ id, title, word_count, updated_at }。html＝改好的整份主文（伺服器照 save 的路過濾、存檔、重新定位重點、
   // 更新搜尋索引）；兩欄至少帶一個。逾時用送出的 90 秒（整篇 HTML 跟存文章同一個量級）
-  async function updateJReaderContent({ token, base, id, html, title, fetchImpl, timeoutMs } = {}) {
+  // v3.10.1：highlights＝[{ id, text }]（要跟 html 一起）——改到的重點換成新文字，伺服器重新定位前寫入
+  async function updateJReaderContent({ token, base, id, html, title, highlights, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
     const r = await readwiseRequest({
       token, fetchImpl, timeoutMs, defaultTimeoutMs: SAVE_FETCH_TIMEOUT_MS, method: 'PUT',
@@ -1067,6 +1068,9 @@
         const b = {};
         if (typeof html === 'string') b.html = html;
         if (typeof title === 'string') b.title = title;
+        if (typeof html === 'string' && Array.isArray(highlights) && highlights.length) {
+          b.highlights = highlights.map((h) => ({ id: String(h.id), text: String(h.text) }));
+        }
         return b;
       }
     });

@@ -1113,6 +1113,8 @@
         doc, win: global, NS, PC, creds, docData, container, source,
         excise: SANITIZE_EXCISE_TAGS,
         isPaged: () => layoutMode(NS).mode === 'paged',
+        // v3.10.1：翻頁模式下編輯＝暫時切捲動（main.js NS.setPagedSuspended，不改設定）
+        suspendPaged: typeof NS.setPagedSuspended === 'function' ? (on) => NS.setPagedSuspended(on) : null,
         refetch
       });
     } catch (_) { return null; }
