@@ -285,6 +285,7 @@
     let notesDraft = notesSaved;
     let notesTimer = null;
     let notesStatus = '';
+    let versions = null;   // v3.11.0：{ original, previous }（loadVersions）；null＝不知道 / 舊版 JReader
     // 伺服器上確認過的標籤 / 資料夾（tags、data.location 是畫面上的「想要的值」，可能還在送）
     let tagsServer = tags;
     let locServer = data.location;
@@ -832,6 +833,14 @@
         };
         if (canEdit) tool('編輯文章', 'edit', o.onEdit);
         if (canRefetch) tool('重新抓取文章', 'refetch', o.onRefetch);
+        // v3.11.0：編輯過的文章可以復原（JReader 舊版本，Jimmy 2026-12-01 選「上一版和原文都留」）。剛改第一次時原文＝
+        // 上一版（同一份），只列「復原上一版」
+        if (canRefetch && !data.deleted_at && versions) {
+          const prev = versions.previous;
+          const orig = versions.original;
+          if (prev) tool('復原上一版', 'restore-previous', () => restoreVersion('previous'));
+          if (orig && !(prev && prev.saved_at === orig.saved_at)) tool('回到原文', 'restore-original', () => restoreVersion('original'));
+        }
         put(row('文章內容', tools));
       }
 
@@ -1091,6 +1100,37 @@
     }
     win.addEventListener('keydown', onPanelKey, true);
 
+    // v3.11.0：這篇有沒有舊版本（文章頁開面板時問伺服器；舊版 JReader 沒有這支＝不列復原鈕）
+    function loadVersions() {
+      if (o.feed || typeof o.onRefetch !== 'function' || typeof PC.listJReaderVersions !== 'function') return Promise.resolve(null);
+      return Promise.resolve(PC.listJReaderVersions(Object.assign({ id }, rw))).then((r) => {
+        versions = r && r.ok && r.data ? r.data : null;
+        if (opened) render();
+        return versions;
+      }, () => null);
+    }
+    // 復原：先確認（說清楚會換回哪一版、目前的內容會變成上一版），成功後走「重新抓取文章」同一條路重新整理
+    async function restoreVersion(kind) {
+      if (doc.documentElement.hasAttribute('data-jread-editing')) { toast('請先儲存或取消編輯', 'info'); return null; }
+      const D = o.dialog || global.__JReadReaderDialog;
+      const v = versions && versions[kind];
+      const when = v && v.saved_at ? versionTime(v.saved_at) : '';
+      const text = kind === 'previous'
+        ? { title: '復原上一版？', message: '換回' + (when ? ' ' + when + ' ' : '') + '存檔前的內容。目前的內容會變成上一版，可以再復原回來', confirmLabel: '復原' }
+        : { title: '回到原文？', message: '換回第一次修改前的內容。目前的內容會變成上一版，可以再復原回來', confirmLabel: '回到原文' };
+      if (D && typeof D.confirm === 'function' && !(await D.confirm(text))) return null;
+      let r;
+      try { r = await PC.restoreJReaderVersion(Object.assign({ id, version: kind }, rw)); } catch (_) { r = null; }
+      if (!r || !r.ok) {
+        toast(r && r.error === 'NO_VERSION' ? '找不到這一版，請重新整理後再試'
+          : (PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '復原', service: 'jreader' }) : '復原失敗'), 'error');
+        return r;
+      }
+      toast(kind === 'previous' ? '已復原上一版' : '已回到原文', 'success');
+      o.onRefetch();
+      return r;
+    }
+
     function open() {
       if (opened) return;
       ensureHost();
@@ -1107,6 +1147,7 @@
       // 下一個 frame 再加 open，讓 transform 動畫跑得出來
       (win.requestAnimationFrame || ((cb) => win.setTimeout(cb, 16)))(() => { if (opened) panel.classList.add('open'); });
       refresh();
+      loadVersions();
     }
 
     function close() {
@@ -1237,6 +1278,15 @@
     return { open, close, toggle, destroy, editTags, trashByKey, isOpen: () => opened, render, refresh, panel: () => panel };
   }
 
+  // v3.11.0：舊版本的存檔時間 → 「12/1 09:05」（本機時區）；壞值回空字串
+  function versionTime(iso) {
+    const t = Date.parse(iso || '');
+    if (!Number.isFinite(t)) return '';
+    const d = new Date(t);
+    const pad = (n) => String(n).padStart(2, '0');
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
   // 垃圾桶裡的文章：剩幾天自動永久刪除（purge_at 由 JReader 伺服器給，天數規則只在伺服器）
   function trashNote(purgeAt, now) {
     const t = Date.parse(purgeAt || '');
@@ -1250,7 +1300,7 @@
     return R && typeof R.hostOf === 'function' ? R.hostOf(url) : '';
   }
 
-  const api = { attach, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, currentProgress, WIDE_MIN_PX, HOST_ID };
+  const api = { attach, versionTime, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, currentProgress, WIDE_MIN_PX, HOST_ID };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
