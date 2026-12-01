@@ -1307,6 +1307,34 @@
     return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
   }
 
+  // v3.14.0：改文章資訊（文章資訊面板「編輯」；Jimmy 2026-12-02）：PATCH <base>/api/v1/documents/<id>/meta → { ok, data }
+  // fields 只帶 JREADER_META_FIELDS 裡要改的欄位（字串；空字串＝清掉，標題不能清——伺服器驗）。data＝v3 list 同形的這一篇。
+  // 400 回 field（哪一欄不合格，面板標出來）；舊版 JReader 沒有這支（404 分不出來，跟文章不在一樣當 NOT_FOUND）
+  const JREADER_META_FIELDS = ['title', 'author', 'site_name', 'published_date', 'image_url', 'summary'];
+  async function updateJReaderMeta({ token, base, id, fields, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const body = {};
+    for (const k of JREADER_META_FIELDS) if (fields && typeof fields[k] === 'string') body[k] = fields[k];
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'PATCH',
+      precheck: () => {
+        if (!id || typeof id !== 'string' || !id.trim()) return { ok: false, error: 'NO_ID' };
+        if (!Object.keys(body).length) return { ok: false, error: 'INVALID_PAYLOAD' };
+        return null;
+      },
+      url: () => `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(id.trim())}/meta`,
+      body: () => body
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) {
+      const data = await readJsonBody(r.res);
+      if (r.res.status === 404) return { ok: false, status: 404, error: 'NOT_FOUND' };
+      if (r.res.status === 400) return { ok: false, status: 400, error: 'INVALID_PAYLOAD', field: data && typeof data.field === 'string' ? data.field : '' };
+      return { ok: false, status: r.res.status, error: 'HTTP' };
+    }
+    return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
+  }
+
   // v3.11.0：文章的舊版本（JReader SPEC §5.1）。GET <base>/api/v1/documents/<id>/versions →
   // { ok, data: { original: { saved_at } | null, previous: { saved_at } | null } }；舊版 JReader 沒有這支（404）→ ok:false
   async function listJReaderVersions({ token, base, id, fetchImpl, timeoutMs } = {}) {
@@ -2312,6 +2340,8 @@
     listJReaderTags,
     setJReaderTags,
     updateJReaderContent,
+    updateJReaderMeta,
+    JREADER_META_FIELDS,
     listJReaderVersions,
     restoreJReaderVersion,
     saveUrlToJReader,
