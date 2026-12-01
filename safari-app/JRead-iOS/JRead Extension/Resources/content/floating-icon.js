@@ -611,7 +611,8 @@
   if (backBtn) backBtn.appendChild(buildIcon('list'));
 
   // v3.4.0：Article View（reader-article.js 設 NS.onReaderRefetch）多一項「重新抓取文章」，
-  // 排在「文章資訊」後面；所有儲存服務都有、App / 網頁版也有（公開分享頁不掛 hook）
+  // 排在「文章資訊」後面（公開分享頁不掛 hook）。v3.10.0：JReader 有文章資訊面板，這一項搬進面板、
+  // reader-article 不設 hook（Jimmy 2026-12-01）；只剩 Readwise / Instapaper 的文章頁在這裡列
   function infoMenuItems() {
     const items = [];
     if (typeof NS.onReaderInfo === 'function' && !INFO_FAB) {   // v3.5.1：網頁版在右上角圓鈕

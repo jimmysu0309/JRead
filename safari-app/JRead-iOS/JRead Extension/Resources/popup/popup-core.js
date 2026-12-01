@@ -1050,6 +1050,31 @@
     return { ok: true, status: r.res.status, tags: data && Array.isArray(data.tags) ? data.tags : tags };
   }
 
+  // v3.10.0：修改文章（文章頁編輯模式）：PUT <base>/api/v1/documents/<id>/content { html?, title? } → { ok, data }
+  // data＝{ id, title, word_count, updated_at }。html＝改好的整份主文（伺服器照 save 的路過濾、存檔、重新定位重點、
+  // 更新搜尋索引）；兩欄至少帶一個。逾時用送出的 90 秒（整篇 HTML 跟存文章同一個量級）
+  async function updateJReaderContent({ token, base, id, html, title, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: SAVE_FETCH_TIMEOUT_MS, method: 'PUT',
+      precheck: () => {
+        if (!id || typeof id !== 'string' || !id.trim()) return { ok: false, error: 'NO_ID' };
+        if (typeof html !== 'string' && typeof title !== 'string') return { ok: false, error: 'INVALID_PAYLOAD' };
+        return null;
+      },
+      url: () => `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(id.trim())}/content`,
+      body: () => {
+        const b = {};
+        if (typeof html === 'string') b.html = html;
+        if (typeof title === 'string') b.title = title;
+        return b;
+      }
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: r.res.status === 413 ? 'TOO_LARGE' : 'HTTP' };
+    return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
+  }
+
   // 貼網址存文章：POST <base>/api/v1/save { url, source: 'web' }（不帶 html，伺服器自己抓）
   // 回 saveToJReader 的結果：status 202＝新建處理中、200＝已存在（data.existed）
   const JREADER_URL_SAVE_SOURCE = 'web';
@@ -1939,6 +1964,7 @@
     AI_SEARCH_TIMEOUT_MS,
     listJReaderTags,
     setJReaderTags,
+    updateJReaderContent,
     saveUrlToJReader,
     getJReaderDocument,
     markJReaderOpened,

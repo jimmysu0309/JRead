@@ -98,7 +98,10 @@
     return tmp;
   }
   function sanitizeDom(html, document) {
-    const tmp = inertContainer(html, document);
+    return sanitizeInPlace(inertContainer(html, document));
+  }
+  // v3.10.0：原地清理（拆出來給 buildArticleContainer 的 keepSource：清理前先複製原稿、記下元素對應）
+  function sanitizeInPlace(tmp) {
     for (const el of Array.from(tmp.querySelectorAll('*'))) {
       if (!tmp.contains(el)) continue; // 祖先已被整棵移除
       const tag = el.localName;
@@ -253,6 +256,10 @@
     return { block, flip, ready };
   }
 
+  // v3.10.0：buildArticleContainer(keepSource) 留下的原稿（{ root, map }），以合成 <article> 為 key
+  const ARTICLE_SOURCES = new WeakMap();
+  function articleSource(article) { return (article && ARTICLE_SOURCES.get(article)) || null; }
+
   // 用 Reader API 的 doc 物件建合成 <article>：標題 h1 + byline（作者 · 來源 ·
   // 日期）+ 主文 body。container 結構刻意簡單（styler 對它套 typography）。
   // opts.detectLanguage(text) → BCP-47 字串或 ''（init 傳 popup-core
@@ -271,7 +278,21 @@
     // html_content 再 parse 一次進現行文件的 off-DOM div，只讀 textContent、之後
     // 不處理，裡面的 <img onerror> 原封留著等事件。清理提前到這裡、下方主文直接
     // 沿用同一份（順便省一次 parse）。
-    const cleaned = sanitizeDom(doc && doc.html_content, document);
+    // v3.10.0（編輯文章，reader-edit.js）：opts.keepSource 時清理前先複製一份原稿，記下「清理後留下的元素（＝
+    // 等一下畫在頁面上的元素）→ 原稿裡的同一個元素」。存回時改的是原稿，不是被 cleaner / styler 動過的畫面
+    let cleaned;
+    if (o.keepSource) {
+      const raw = inertContainer(doc && doc.html_content, document);
+      const src = raw.cloneNode(true);
+      const a = raw.querySelectorAll('*');
+      const b = src.querySelectorAll('*');
+      const map = new WeakMap();
+      for (let i = 0; i < a.length; i++) map.set(a[i], b[i]);
+      cleaned = sanitizeInPlace(raw);
+      ARTICLE_SOURCES.set(article, { root: src, map });
+    } else {
+      cleaned = sanitizeDom(doc && doc.html_content, document);
+    }
     let lang = (doc && typeof doc.language === 'string') ? doc.language.trim() : '';
     if (!lang && typeof o.detectLanguage === 'function') {
       try {
@@ -542,7 +563,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -923,9 +944,12 @@
     const statusEl = doc.getElementById('jr-status');
     if (statusEl) statusEl.remove();
 
+    // v3.10.0：JReader（能改文章）才留原稿給編輯模式
+    const editable = !ctx.readOnly && !!(PC && typeof PC.supportsLibraryTools === 'function' && PC.supportsLibraryTools(ctx.service));
     const container = buildArticleContainer(docData, doc, {
       detectLanguage: PC && PC.detectHanLanguage,
-      sourceLink: !!ctx.readOnly // 公開分享頁在作者列下方放原文連結（v3.4.7 起，原本在文末）
+      sourceLink: !!ctx.readOnly, // 公開分享頁在作者列下方放原文連結（v3.4.7 起，原本在文末）
+      keepSource: editable
     });
     // v3.4.7：本機存的圖（App 離線預載）先換上，再掛進頁面、預載
     if (opts && opts.images) applyCachedImages(container, opts.images);
@@ -946,7 +970,14 @@
     // v3.1.0：文章資訊面板最先掛——它的 window capture 按鍵接手（面板內的輸入框：筆記、標籤）必須比
     // H 鍵畫重點、E 鍵封存早註冊。面板在 shadow DOM，那兩支看到的 target 是 host 不是輸入框，晚掛的話
     // 在筆記裡打 e 會被當成封存鍵吃掉、還真的去封存（Jimmy 2026-11-24 實測打字後跳回清單）
-    if (!ctx.readOnly) attachInfoPanel(docData, container, ctx);
+    // v3.10.0：編輯文章（M 鍵；同樣要比 keyguard 早註冊——編輯中的 Esc / ⌘S 要先收到）。文章資訊面板的
+    // 「編輯文章」「重新抓取文章」按鈕接這裡
+    const refetch = () => refetchArticle(docData, ctx);
+    const editCtl = editable ? attachEdit(docData, container, ctx, refetch) : null;
+    const info = ctx.readOnly ? null : attachInfoPanel(docData, container, ctx, {
+      onEdit: editCtl ? () => editCtl.start() : null,
+      onRefetch: refetch
+    });
     const hl = attachHighlights(docData, container, ctx);
     logHighlightSync(hl, docData, container);
     // v2.1.0：E 鍵封存（同樣要比 keyguard 早註冊）
@@ -977,7 +1008,9 @@
     NS.onReaderExit = backToFeed;
     // v3.4.0：懸浮按鈕選單「重新抓取文章」（floating-icon 看到這個 hook 才列）。公開分享頁沒有
     // 服務可重抓，不掛
-    NS.onReaderRefetch = ctx.readOnly ? null : () => refetchArticle(docData, ctx);
+    // v3.10.0：有文章資訊面板（JReader）時「重新抓取文章」搬進面板、選單不再列（Jimmy 2026-12-01）；Readwise /
+    // Instapaper 沒有面板，照舊在選單
+    NS.onReaderRefetch = (ctx.readOnly || info) ? null : refetch;
 
     // 2026-10-07 review C-22 / F-3：進場失敗（回 false 或 reject）要有出口——
     // 狀態列已拆、容器已掛，若靜默失敗使用者只看到裸文章、ESC 也退不回（main.js
@@ -1059,12 +1092,29 @@
   }
 
   // v3.1.0：文章資訊面板（reader-info.js）。掛不上不影響閱讀
-  function attachInfoPanel(docData, container, ctx) {
+  function attachInfoPanel(docData, container, ctx, actions) {
     const INFO = global.__JReadReaderInfo;
     if (!INFO || typeof INFO.attach !== 'function') return null;
     const { NS, doc, PC, service, creds } = ctx;
+    const a = actions || {};
     try {
-      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab });
+      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch });
+    } catch (_) { return null; }
+  }
+
+  // v3.10.0：編輯文章（reader-edit.js）。掛不上不影響閱讀
+  function attachEdit(docData, container, ctx, refetch) {
+    const ED = global.__JReadReaderEdit;
+    const source = articleSource(container);
+    if (!ED || typeof ED.attach !== 'function' || !source) return null;
+    const { NS, doc, PC, creds } = ctx;
+    try {
+      return ED.attach({
+        doc, win: global, NS, PC, creds, docData, container, source,
+        excise: SANITIZE_EXCISE_TAGS,
+        isPaged: () => layoutMode(NS).mode === 'paged',
+        refetch
+      });
     } catch (_) { return null; }
   }
 

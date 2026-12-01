@@ -251,7 +251,8 @@
     return e;
   }
 
-  // opts：{ doc, win, NS, PC, service, creds, docData, container, RC?, storage?, toast?, feed?, onChanged? }
+  // opts：{ doc, win, NS, PC, service, creds, docData, container, RC?, storage?, toast?, feed?, onChanged?, onEdit?, onRefetch? }
+  // onEdit / onRefetch（v3.10.0）：面板的「編輯文章」「重新抓取文章」按鈕（文章頁傳；沒傳就不列）
   // feed：清單頁開的（v3.7.14）——不掛快速鍵、進度讀文件、刪除後留在清單；onChanged({ kind, location?, doc })：
   // 搬資料夾 / 刪除 / 還原 / 永久刪除成功後通知（清單更新卡片）
   // 回 { open, close, toggle, isOpen, render }（spec 用）；不支援的服務回 null
@@ -813,6 +814,25 @@
         }
         box.appendChild(btns);
         put(row('公開分享', box));
+      }
+
+      // v3.10.0：「編輯文章」（修正翻譯等文字，reader-edit.js）與「重新抓取文章」（原本在懸浮按鈕的功能選單，Jimmy
+      // 2026-12-01 搬來這裡）。文章頁開的面板才有（清單頁沒有「這一篇」的畫面可以改）；垃圾桶裡的不給編輯
+      const canEdit = typeof o.onEdit === 'function' && !data.deleted_at;
+      const canRefetch = typeof o.onRefetch === 'function';
+      if (!o.feed && (canEdit || canRefetch)) {
+        const tools = el(doc, 'div', 'share-row');
+        const tool = (label, kind, fn) => {
+          const b = el(doc, 'button', 'act', label);
+          b.type = 'button';
+          b.setAttribute('data-tool', kind);
+          // 先關面板（打到一半的筆記立刻存、存完才重新整理）
+          b.addEventListener('click', () => { Promise.resolve(close()).catch(() => {}).then(() => fn()); });
+          tools.appendChild(b);
+        };
+        if (canEdit) tool('編輯文章', 'edit', o.onEdit);
+        if (canRefetch) tool('重新抓取文章', 'refetch', o.onRefetch);
+        put(row('文章內容', tools));
       }
 
       // v3.1.0：刪除（移到垃圾桶）；在垃圾桶裡的改成「還原 / 永久刪除」。手機沒有右鍵，這裡是主要入口
