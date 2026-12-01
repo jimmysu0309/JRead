@@ -2244,6 +2244,15 @@
       return; // 同步回應
     }
 
+    // v3.11.4：manifest 快速鍵挑目標分頁——SW 問「這頁現在有沒有鍵盤焦點」
+    //（Safari 全螢幕左右分割時「目前視窗」不可靠，見 popup-core pickCommandTab）
+    if (msg.type === NS.MSG.QUERY_FOCUS) {
+      let focused = false;
+      try { focused = document.hasFocus(); } catch (_) { /* 回 false＝交給 SW 退回原判斷 */ }
+      sendResponse({ focused });
+      return; // 同步回應
+    }
+
     // v0.7.228：SW dispatchCommand 委派（manifest 預設鍵路徑）。command 白名單
     // ——訊息來源雖限 extension 內部，仍防 payload 偽造 / 打錯字眼靜默 no-op。
     if (msg.type === NS.MSG.DISPATCH_COMMAND) {

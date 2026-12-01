@@ -53,12 +53,19 @@
   // 閱讀模式，擴充這邊什麼都不做，但一定要回應——沒有任何監聽器回應時 SW 當作「內容腳本沒注入」
   // 而重新注入（C-2）。值與 namespace.js NS.MSG 同（message-protocol-consistency.spec 綁）
   const MSG_YIELD = new Set(['DISPATCH_COMMAND', 'TOGGLE_READER_MODE']);
+  // v3.11.4：manifest 快速鍵挑目標分頁時 SW 問「這頁有沒有鍵盤焦點」（popup-core pickCommandTab）。
+  // 網頁版也要答，⌥P 才會送到焦點那一邊的網頁版。值與 namespace.js NS.MSG 同
+  const MSG_QUERY_FOCUS = 'QUERY_FOCUS';
   if (api.runtime && api.runtime.onMessage && typeof api.runtime.onMessage.addListener === 'function') {
     api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       if (!msg) return undefined;
       let res = null;
       if (msg.type === MSG_GET_READER_STATE) res = { jreadWebHost: true, active: false };
-      else if (MSG_YIELD.has(msg.type)) {
+      else if (msg.type === MSG_QUERY_FOCUS) {
+        let focused = false;
+        try { focused = document.hasFocus(); } catch (_) { /* */ }
+        res = { focused };
+      } else if (MSG_YIELD.has(msg.type)) {
         res = { ok: false, jreadWebHost: true };
         // v3.11.3：瀏覽器層快速鍵（⌥P 等）被吃掉、頁面收不到 keydown——把指令名轉給網頁版自己判斷要不要做
         //（main.js dispatchHostedCommand；目前只接翻頁）。只帶指令名、不帶任何設定，不受網址把關限制

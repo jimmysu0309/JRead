@@ -82,6 +82,46 @@
     }
   }
 
+  /**
+   * v3.11.4：manifest 快速鍵（browser 層 commands.onCommand）要作用在哪個分頁。
+   *
+   * 背景程式沒有「按鍵發生在哪」的資訊，原本只用 tabs.query({ active, currentWindow })
+   * 取「目前視窗」的前景分頁。Safari 全螢幕左右分割時兩邊是兩個視窗，Safari 回報的
+   * 「目前視窗」不一定是鍵盤焦點那一邊（Jimmy 2026-12-01：焦點在左、作用在右）。
+   *
+   * 修法：所有視窗的前景分頁不只一個時，問各分頁的內容腳本 document.hasFocus()，
+   * 恰好一個回答「有」就用它；其餘情況（只有一個視窗、都沒焦點＝焦點在網址列、
+   * 內容腳本沒注入、逾時）退回原本的「目前視窗」判斷，行為與修法前相同。
+   * 只問 top frame（manifest 內容腳本沒開 all_frames）；iframe 內有焦點時 top 的
+   * hasFocus() 也是 true。
+   *
+   * @param {object} deps
+   *   - query(queryInfo) → Promise<tab[]>（browser.tabs.query）
+   *   - sendMessage(tabId, msg) → Promise（browser.tabs.sendMessage）
+   *   - timeoutMs（選填，預設 300）：單一分頁回應時限，凍結分頁不拖住快速鍵
+   * @returns {Promise<object|null>} 目標 tab，找不到回 null
+   */
+  async function pickCommandTab(deps) {
+    const [current] = await deps.query({ active: true, currentWindow: true });
+    let all;
+    try { all = await deps.query({ active: true }); } catch (_) { return current || null; }
+    const candidates = (all || []).filter((t) => t && typeof t.id === 'number');
+    if (candidates.length <= 1) return current || null;
+    const ms = typeof deps.timeoutMs === 'number' ? deps.timeoutMs : 300;
+    const ask = (tab) => {
+      let timer = null;
+      const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), ms); });
+      return Promise.race([
+        Promise.resolve().then(() => deps.sendMessage(tab.id, { type: 'QUERY_FOCUS' })).catch(() => null),
+        timeout
+      ]).then((res) => { clearTimeout(timer); return !!(res && res.focused === true); });
+    };
+    const answers = await Promise.all(candidates.map(ask));
+    const focused = candidates.filter((_, i) => answers[i]);
+    if (focused.length === 1) return focused[0];
+    return current || null;
+  }
+
   /** 對指定 tab 嘗試 toggle 閱讀模式（popup 主按鈕 / SW cinema 退出路徑用）。 */
   async function toggleWithInjectionFallback(tabId, deps) {
     return sendWithInjectionFallback(tabId, { type: 'TOGGLE_READER_MODE' }, deps);
@@ -1953,6 +1993,7 @@
 
   const api = {
     sendWithInjectionFallback,
+    pickCommandTab,
     toggleWithInjectionFallback,
     toggleFailureMessage,
     CONTENT_SCRIPT_FILES,
