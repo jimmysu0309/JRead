@@ -68,7 +68,9 @@
           compose(values);
           return;
         }
-        P.readLocalState().then((local) => compose(P.effective(values, local)));
+        // v3.13.2：再疊這台的本機設定（字級等，P.readDevice；舊版 settings-defaults 沒有就略過）
+        const readDev = typeof P.readDevice === 'function' ? P.readDevice() : Promise.resolve(undefined);
+        Promise.all([P.readLocalState(), readDev]).then(([local, device]) => compose(P.effective(values, local, device)));
       };
       // v1.6.24：fallback 加 timeout 兜底——iOS SW 死亡後 sendMessage 可能石沉大海
       //（callback 永不回），getSettings 懸空會讓 enterReaderMode 的 enterInFlight
@@ -2351,6 +2353,9 @@
     browser.storage.onChanged.addListener((changes, area) => {
       // v1.9.14：本機設定檔狀態（storage.local profileState）變了＝這台裝置換了
       // 設定檔或調了草稿 → 重套（guard 與 pageshow 兜底同一支）
+      // v3.13.2：本機設定（字級；擴充在 local、App / 網頁版在 sync）變了同樣重套
+      const PD = window.__JReadProfiles;
+      if (PD && typeof PD.deviceChangeOf === 'function' && PD.deviceChangeOf(changes, area)) reapplyFromStorageOnResume(true);
       if (area === 'local') {
         const P = window.__JReadProfiles;
         if (P && P.STATE_KEY in changes) reapplyFromStorageOnResume(true);

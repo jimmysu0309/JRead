@@ -35,6 +35,11 @@
   const SHARE_MSG_TYPE = 'jread.shareInbox';
   const SHARE_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
   const META_KEY = '__jreadAppSyncMeta';
+  // v3.13.2：本機設定（字級、J 大小 / 位置；settings-defaults.js DEVICE_SETTINGS_KEY，同值由 spec 綁）。
+  // 每台裝置各自記、不跨裝置——擴充存 storage.local；App 存它的 storage.sync（＝這個鏡像，一支手機一份）。
+  // 鏡像裡就是同一個鍵：pull 套進擴充的 storage.local、push 從擴充的 local 推上去，同一支手機的
+  // Safari 與 App 用同一份
+  const DEVICE_KEY = 'deviceSettings';
   const PULL_THROTTLE_MS = 30000;
   const REMOVED = '\u0000removed';
 
@@ -154,16 +159,28 @@
       // 套值失敗 → 清掉這輪的 applying 標記、整輪不推進 meta，下次 pull 原樣重試。
       // 舊註解擔心的「套值觸發的 onChanged 漏了 applying 比對」在新順序下最壞是同值以
       // ts=now 多推一次（鏡像值不變、下次 pull 再套一次同值），不會吃掉對端資料。
+      // 本機設定那個鍵套進 storage.local，其餘照舊進 storage.sync
+      const syncSet = Object.assign({}, plan.set);
+      const deviceSet = Object.prototype.hasOwnProperty.call(syncSet, DEVICE_KEY);
+      const deviceVal = syncSet[DEVICE_KEY];
+      delete syncSet[DEVICE_KEY];
+      const syncRemove = plan.remove.filter((k) => k !== DEVICE_KEY);
+      const deviceRemove = syncRemove.length !== plan.remove.length;
       try {
-        if (setKeys.length) await browser.storage.sync.set(plan.set);
-        if (plan.remove.length) await browser.storage.sync.remove(plan.remove);
+        if (Object.keys(syncSet).length) await browser.storage.sync.set(syncSet);
+        if (syncRemove.length) await browser.storage.sync.remove(syncRemove);
+        if (deviceSet) await browser.storage.local.set({ [DEVICE_KEY]: deviceVal });
+        if (deviceRemove) await browser.storage.local.remove(DEVICE_KEY);
       } catch (e) {
         for (const k of setKeys) delete applying[k];
         for (const k of plan.remove) delete applying[k];
         throw e;
       }
       await browser.storage.local.set({ [META_KEY]: plan.meta });
-      const all = await browser.storage.sync.get(null);
+      const all = Object.assign({}, await browser.storage.sync.get(null));
+      delete all[DEVICE_KEY];
+      const dev = await browser.storage.local.get(DEVICE_KEY);
+      if (dev && dev[DEVICE_KEY] !== undefined) all[DEVICE_KEY] = dev[DEVICE_KEY];
       const out = planReconcile(all, entries, plan.meta, now());
       if (Object.keys(out).length) {
         await bumpMeta(out);
@@ -186,8 +203,20 @@
     }
 
     browser.storage.onChanged.addListener((changes, area) => {
-      if (area !== 'sync') return;
-      const entries = planPush(changes, applying, now());
+      let src = changes;
+      if (area === 'local') {
+        // 擴充的 local 只推本機設定那個鍵（META_KEY、閱讀位置等不上鏡像）
+        if (!changes || !(DEVICE_KEY in changes)) return;
+        src = { [DEVICE_KEY]: changes[DEVICE_KEY] };
+      } else if (area === 'sync') {
+        if (changes && DEVICE_KEY in changes) {
+          src = Object.assign({}, changes);
+          delete src[DEVICE_KEY];   // sync 裡不該有這個鍵；以 local 那份為準
+        }
+      } else {
+        return;
+      }
+      const entries = planPush(src, applying, now());
       if (!Object.keys(entries).length) return;
       // meta 先前進再送：送失敗時本機值 ≠ 鏡像且 meta >= 鏡像 ts，下次 pull 的 planReconcile 會補推
       bumpMeta(entries).then(() => send(entries)).catch(() => {});
@@ -205,7 +234,7 @@
     return { pull, pullThrottled, sendShare };
   }
 
-  const api = { APP_ID, MSG_TYPE, SHARE_MSG_TYPE, META_KEY, planPull, planReconcile, planPush, install };
+  const api = { APP_ID, MSG_TYPE, SHARE_MSG_TYPE, META_KEY, DEVICE_KEY, planPull, planReconcile, planPush, install };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

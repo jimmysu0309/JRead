@@ -173,7 +173,8 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // v0.8.154：懸浮按鈕（頁面邊緣常駐按鈕）的透明度（0.1–1.0）。
     // floatingIcon 啟用旗標本身是三態（未設過一律預設開，v0.8.158），由
     // __JReadResolveFloatingIconEnabled 在讀取邊界解析，不放此固定值；
-    // 位置 floatingIconPos 為 runtime 拖移狀態，由 floating-icon.js 直讀 storage。
+    // 位置 floatingIconPos 為 runtime 拖移狀態，由 floating-icon.js 直讀 storage（v3.13.2 起 J 的位置
+    // floatingIconY 存本機設定 deviceSettings，見 DEVICE_SETTINGS_KEY）。
     floatingIconOpacity: 0.7,
     // v0.8.156：懸浮按鈕尺寸。'small' = 視覺 16px / footprint 32px；'medium' = 視覺
     // 24px / footprint 40px（v0.8.166 新增、並改為**預設**，Jimmy 2026-06-23——原 small
@@ -397,6 +398,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   // 拖移位置），一律排除憑證（CREDENTIAL_SETTINGS_KEYS：各服務 token、JReader 網址、
   // Instapaper 帳號、Gemini key）——Jimmy 裁定檔案不含憑證，外流也不會洩漏，換電腦重填。
   // 匯出與匯入走同一份白名單（單一資料源），匯入時再逐欄驗型別，壞值略過不寫
+  // v3.13.2：本機設定（字級、J 大小 / 位置）不在 sync；匯出時呼叫端把這台的字級、J 大小疊上去（見 options.js）
   const SETTINGS_EXPORT_EXTRA_KEYS = ['floatingIcon', 'floatingIconPos'];
   const SETTINGS_FILE_KIND = 'jread-settings';
   function isTransferableSettingKey(k) {
@@ -563,12 +565,62 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     return { name: profile.name, profile, draft: pruned, modified: Object.keys(pruned).length > 0 };
   }
 
+  // ─── 本機設定（v3.13.2，Jimmy 2026-12-01「J 的位置、大小，以及閱讀字型不同步」、選「只有字級」）──
+  // 這幾項每台裝置各自記，不跨裝置同步：字級、J 按鈕大小、J 沿左緣的位置。存在一個物件
+  // DEVICE_SETTINGS_KEY 裡，**放在哪一區看 runtime**（deviceArea）：
+  //   - 擴充（Chrome / Firefox / Safari 的 SW、content、popup、設定頁）→ storage.local
+  //   - JRead 自己當 host（iOS App、網頁版）→ 它們的 storage.sync：App 的 sync＝App Group 鏡像，
+  //     一支手機一份；網頁版的 sync＝這台瀏覽器的 localStorage。兩者本來就只在這台裝置上
+  // 跟擴充之間由兩座橋互轉同一個鍵：iOS 的 lib/app-sync.js（鏡像 ↔ 擴充 local），網頁版的
+  // content/host-bridge.js（網頁版 sync ↔ 擴充 local）——同一支手機的 Safari 與 App、同一台電腦的
+  // 擴充與網頁版看到同一份本機設定。
+  // 有效值：sync 共用值 ⊕ 本機設定 ⊕（這台套用中的設定檔快照 ⊕ 草稿）。本機沒存過的項目
+  // 退回 sync 共用值——升級當下每台都從目前同步中的值起步，畫面不跳。
+  // 寫入：routeLayoutPatch 分流（沒套用設定檔時字級進本機設定；套用中照舊進草稿，草稿本來就是本機的）
+  const DEVICE_SETTINGS_KEY = 'deviceSettings';
+  const DEVICE_LOCAL_KEYS = ['fontSize', 'floatingIconSize', 'floatingIconY'];
+  const DEVICE_FLOATING_SIZES = ['small', 'medium', 'large'];
+  function sanitizeDeviceSettings(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    if (typeof raw.fontSize === 'number' && Number.isFinite(raw.fontSize) && raw.fontSize >= 0) out.fontSize = raw.fontSize;
+    if (DEVICE_FLOATING_SIZES.indexOf(raw.floatingIconSize) !== -1) out.floatingIconSize = raw.floatingIconSize;
+    if (typeof raw.floatingIconY === 'number' && raw.floatingIconY >= 0 && raw.floatingIconY <= 1) out.floatingIconY = raw.floatingIconY;
+    return out;
+  }
+  // 設定值疊上本機設定（新物件；沒有本機值時原物件照回）
+  function overlayDeviceSettings(values, deviceRaw) {
+    const d = sanitizeDeviceSettings(deviceRaw);
+    return Object.keys(d).length ? Object.assign({}, values, d) : values;
+  }
+  // patch 拆成本機設定那幾項與其餘
+  function splitDevicePatch(patch) {
+    const device = {};
+    const rest = {};
+    for (const k of Object.keys(patch || {})) {
+      if (DEVICE_LOCAL_KEYS.indexOf(k) !== -1) device[k] = patch[k];
+      else rest[k] = patch[k];
+    }
+    return { device, rest };
+  }
+  // 本機設定物件 + patch → 新物件（值為 null / undefined 的項目移除，回到共用值）
+  function mergeDeviceSettings(deviceRaw, patch) {
+    const next = sanitizeDeviceSettings(deviceRaw);
+    for (const k of Object.keys(patch || {})) {
+      if (DEVICE_LOCAL_KEYS.indexOf(k) === -1) continue;
+      if (patch[k] === null || patch[k] === undefined) delete next[k];
+      else next[k] = patch[k];
+    }
+    return sanitizeDeviceSettings(next);
+  }
+
   // sync 讀回的設定 + 本機狀態 → 有效設定（新物件）。activeProfile 改寫成解析後
   // 的名稱（null = 自訂）。對同一份輸入重複呼叫不是冪等的（輸出的 activeProfile
   // 會被第二次當成舊欄位、草稿就掉了）——每條讀取路徑只套一次。
-  function effectiveSettings(syncValues, localRaw) {
+  // v3.13.2：deviceRaw＝本機設定（DEVICE_SETTINGS_KEY 的原始值），疊在 sync 之上、設定檔之下
+  function effectiveSettings(syncValues, localRaw, deviceRaw) {
     const st = resolveProfileState(syncValues, localRaw);
-    const out = Object.assign({}, syncValues);
+    const out = overlayDeviceSettings(Object.assign({}, syncValues), deviceRaw);
     if (st.profile) Object.assign(out, st.profile.fields, st.draft);
     out.activeProfile = st.name;
     return out;
@@ -576,19 +628,35 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
 
   // 一份 patch 該寫去哪：套用中設定檔 → 版面欄位進 local 草稿（與快照同值的
   // 欄位從草稿移除）、其餘欄位照寫 sync；自訂 → 整份寫 sync flat。
+  // v3.13.2：回傳多一個 device＝要寫進本機設定的那幾項（DEVICE_LOCAL_KEYS；null＝沒有）。
+  // 自訂 → 字級等本機項目進 device、其餘進 sync；套用中 → 版面欄位（含字級）照舊進草稿，
+  // 不屬設定檔的本機項目（J 大小 / 位置）進 device
   function routeLayoutPatch(patch, syncValues, localRaw) {
     const st = resolveProfileState(syncValues, localRaw);
-    if (!st.profile) return { sync: Object.assign({}, patch), local: null };
+    const pack = (syncPart, devicePart, local) => ({
+      sync: Object.keys(syncPart).length ? syncPart : null,
+      local,
+      device: Object.keys(devicePart).length ? devicePart : null
+    });
+    if (!st.profile) {
+      const sp = splitDevicePatch(patch);
+      return pack(sp.rest, sp.device, null);
+    }
     const syncPart = {};
+    const devicePart = {};
     const draft = Object.assign({}, st.draft);
     for (const k of Object.keys(patch || {})) {
-      if (PROFILE_KEYS.indexOf(k) === -1) { syncPart[k] = patch[k]; continue; }
+      if (PROFILE_KEYS.indexOf(k) === -1) {
+        if (DEVICE_LOCAL_KEYS.indexOf(k) !== -1) devicePart[k] = patch[k];
+        else syncPart[k] = patch[k];
+        continue;
+      }
       if (patch[k] === st.profile.fields[k]) delete draft[k];
       else draft[k] = patch[k];
     }
     const local = {};
     local[PROFILE_STATE_KEY] = { name: st.name, draft };
-    return { sync: Object.keys(syncPart).length ? syncPart : null, local };
+    return pack(syncPart, devicePart, local);
   }
 
   // ── storage I/O（content / popup / SW / reader 頁共用；永不 reject 讀取）──
@@ -603,11 +671,62 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     }
   }
 
+  // v3.13.2：本機設定放哪一區（見 DEVICE_SETTINGS_KEY 註解）。JRead 自己當 host（App / 網頁版）→ 'sync'，
+  // 其餘（擴充）→ 'local'。判準＝runtimeKindOf（擴充 scheme 永遠優先，網頁版由 host 宣告）
+  function deviceArea() {
+    try {
+      const rt = global.browser && global.browser.runtime;
+      const kind = runtimeKindOf(rt && typeof rt.getURL === 'function' ? rt.getURL('') : '', global.__jreadHost);
+      return kind === 'app' || kind === 'web' ? 'sync' : 'local';
+    } catch (_) {
+      return 'local';
+    }
+  }
+  function deviceStorage() {
+    const st = global.browser && global.browser.storage;
+    return st ? st[deviceArea()] : null;
+  }
+  // 讀本機設定原始值（永不 reject；沒有＝undefined）
+  function readDeviceSettings() {
+    try {
+      const area = deviceStorage();
+      if (!area) return Promise.resolve(undefined);
+      return Promise.resolve(area.get(DEVICE_SETTINGS_KEY))
+        .then((v) => (v ? v[DEVICE_SETTINGS_KEY] : undefined), () => undefined);
+    } catch (_) {
+      return Promise.resolve(undefined);
+    }
+  }
+  // 改本機設定（讀 → 合併 → 寫；值 null＝移除該項、回到共用值）
+  function writeDeviceSettings(patch) {
+    const area = deviceStorage();
+    if (!area) return Promise.resolve();
+    return readDeviceSettings().then((cur) => {
+      const next = mergeDeviceSettings(cur, patch);
+      return Object.keys(next).length ? area.set({ [DEVICE_SETTINGS_KEY]: next }) : area.remove(DEVICE_SETTINGS_KEY);
+    });
+  }
+  // 清掉這台的本機設定（回復預設 / 匯入設定）
+  function clearDeviceSettings() {
+    try {
+      const area = deviceStorage();
+      return area ? Promise.resolve(area.remove(DEVICE_SETTINGS_KEY)).catch(() => {}) : Promise.resolve();
+    } catch (_) {
+      return Promise.resolve();
+    }
+  }
+  // storage.onChanged 的 (changes, area) 是不是本機設定變了：是 → { value }（新原始值），否則 null
+  function deviceChangeOf(changes, area) {
+    if (area !== deviceArea() || !changes || !(DEVICE_SETTINGS_KEY in changes)) return null;
+    return { value: changes[DEVICE_SETTINGS_KEY].newValue };
+  }
+
   // 讀有效設定：defaults 是呼叫端要的欄位與預設值（比照 storage.sync.get(obj)）。
   function readEffectiveSettings(defaults) {
     const want = Object.assign({ profiles: [], activeProfile: null }, defaults);
     return global.browser.storage.sync.get(want)
-      .then((s) => readLocalProfileState().then((l) => effectiveSettings(s, l)));
+      .then((s) => Promise.all([readLocalProfileState(), readDeviceSettings()])
+        .then(([l, d]) => effectiveSettings(s, l, d)));
   }
 
   // 寫版面欄位（翻頁模式快速鍵 / 長按選單 / debug bridge 這類 popup 以外的寫入端）。
@@ -619,6 +738,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         const ops = [];
         if (r.sync) ops.push(st.sync.set(r.sync));
         if (r.local) ops.push(st.local.set(r.local));
+        if (r.device) ops.push(writeDeviceSettings(r.device));
         return Promise.all(ops);
       }));
   }
@@ -701,7 +821,19 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     routePatch: routeLayoutPatch,
     readLocalState: readLocalProfileState,
     readEffective: readEffectiveSettings,
-    writeLayout
+    writeLayout,
+    // v3.13.2 本機設定
+    DEVICE_KEY: DEVICE_SETTINGS_KEY,
+    DEVICE_KEYS: DEVICE_LOCAL_KEYS,
+    sanitizeDevice: sanitizeDeviceSettings,
+    overlayDevice: overlayDeviceSettings,
+    splitDevice: splitDevicePatch,
+    mergeDevice: mergeDeviceSettings,
+    deviceArea,
+    readDevice: readDeviceSettings,
+    writeDevice: writeDeviceSettings,
+    clearDevice: clearDeviceSettings,
+    deviceChangeOf
   };
 
   // SW（globalThis）/ event page（window=globalThis）/ content script 都掛
@@ -717,7 +849,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     'positionMemoryDays', 'syncScrollOnExit',
     'floatingIcon', 'floatingIconOpacity', 'floatingIconSize', 'floatingIconPos',
     'blockPageShortcuts', 'customShortcuts',
-    'profiles', 'activeProfile'
+    'profiles', 'activeProfile',
+    // v3.13.2：本機設定（字級、J 大小 / 位置）。擴充存 storage.local、網頁版存它自己的 sync，橋負責互轉，
+    // 不經擴充的 storage.sync（見 host-bridge.js DEVICE_KEY）
+    'deviceSettings'
   ]);
 
   global.__JReadSettingsDefaults = DEFAULT_SETTINGS;

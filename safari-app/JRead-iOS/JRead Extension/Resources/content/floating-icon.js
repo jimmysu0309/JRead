@@ -87,6 +87,7 @@
   // 位置固定在左下角相同位置，按鈕中間的圖示改為類似原本 icon 圖案的 J」）：36px 圓、細框、線條圖示（Georgia 粗體 J）、
   // 固定左下角（離邊＝articleFabEdges）、不能拖、不吃尺寸 / 透明度 / 位置設定（設定 UI 一併拿掉）。
   // 互動保留 J 的：點一下切換閱讀模式、長按開選單（Jimmy 選「點一下切換閱讀模式」）。
+  // v3.13.2：J 改成可沿左緣上下拖（Jimmy 2026-12-01），拖到最下方＝原本的固定位置；存 floatingIconY（見 applySitePos）。
   // 一般網站的配色各不相同：不讀頁面的 --line / --muted（那是網站自己的變數），用固定的半透明白底＋細框
   const SITE_FAB = !GEAR;
   // v3.7.1：一般網站 J 的大小（Jimmy 2026-11-26「加入能設定 extension icon 大小的選項」，沿用 floatingIconSize）。
@@ -240,6 +241,8 @@
     .fab.gear.site:hover, .fab.gear.site:focus-visible, .fab.gear.site[aria-expanded="true"] {
       opacity: 1; color: var(--site-text, #1a1a1a); background: var(--site-bg, #ffffff); border-color: var(--site-muted, rgba(26,26,26,0.62)); }
     .fab.gear.site svg text { fill: currentColor; stroke: none; }
+    /* v3.13.2：拖動中不淡化（J 可沿左緣上下拖） */
+    .fab.gear.site.dragging { opacity: 1; }
     /* v3.7.1：大小設定（applySize 寫 --fab-hit / --fab-icon） */
     .fab.gear.site { width: var(--fab-hit); height: var(--fab-hit); border-radius: calc(var(--fab-hit) / 2); }
     .fab.gear.site svg { width: var(--fab-icon); height: var(--fab-icon); }
@@ -1009,8 +1012,11 @@
     // v3.5.0：齒輪是 JRead 閱讀頁的選單入口，不受一般網站懸浮按鈕的開關影響
     if (GEAR) enabled = true;
     if (lastEnabled === false && enabled === true) {
-      applyPos(null);     // sanitizePos(null) → 預設左下角
-      persistPos();
+      if (SITE_FAB) { applySitePos(null); persistSitePos(); }   // v3.13.2：J 回最下方
+      else {
+        applyPos(null);     // sanitizePos(null) → 預設左下角
+        persistPos();
+      }
     }
     lastEnabled = enabled;
     const show = enabled && !feedBottomBusy();
@@ -1156,8 +1162,55 @@
     menuEl.classList.remove('side-right');
   }
 
+  // v3.13.2：一般網站的 J 可沿左緣上下拖（Jimmy 2026-12-01「請讓 JRead extension icon 能在左側上下拖動，
+  // 拖到最下方就是目前位置」）。水平位置照舊固定（離左＝articleFabEdges().side），只有垂直可動：
+  // floatingIconY 0–1（每台裝置各自記：settings-defaults 的本機設定 deviceSettings，不跨裝置同步），1＝最下方＝v3.7.0 起的固定左下角位置（離底＝ed.bottom＋底部安全區域，
+  // 預設值），0＝最上方（離頂＝ed.top；iPadOS 至少 CORNER_DEADZONE_PX，上方角落是系統手勢區）。
+  // 用 bottom 定位：y＝1 時跟舊公式一字不差，拖到最下方就是原位置。
+  // 新欄位、不沿用 floatingIconPos——那是 v3.7.0 前舊懸浮按鈕的拖移位置（含右緣），沿用會讓 J 跳回舊位置
+  function sanitizeSiteY(v) {
+    return typeof v === 'number' && v >= 0 && v <= 1 ? v : 1;
+  }
+  let siteY = 1;
+  function siteTravel(ed) {
+    const vh = window.innerHeight || 0;
+    const topGap = isIPadOS ? Math.max(ed.top, CORNER_DEADZONE_PX) : ed.top;
+    return Math.max(0, vh - hitSize - ed.bottom - topGap);
+  }
+  // y → 離底多出來的 px（在 ed.bottom＋安全區域之上）
+  function siteLift(y, ed) {
+    return Math.round((1 - y) * siteTravel(ed));
+  }
+  // 指標 clientY（按鈕中心）→ y
+  function siteYFromClientY(clientY) {
+    const ed = articleFabEdges();
+    const travel = siteTravel(ed);
+    if (travel <= 0) return 1;
+    const vh = window.innerHeight || 0;
+    const lift = vh - (clientY + hitSize / 2) - ed.bottom;
+    return Math.max(0, Math.min(1, 1 - lift / travel));
+  }
+  function placeSiteFab(y) {
+    const ed = articleFabEdges();
+    host.style.left = ed.side + 'px';
+    host.style.right = 'auto';
+    host.style.top = 'auto';
+    host.style.bottom = `calc(${ed.bottom + siteLift(y, ed)}px + ${SAFE_BOTTOM_CSS})`;
+  }
+  function applySitePos(v) {
+    siteY = sanitizeSiteY(v);
+    pos = { edge: 'left', offsetY: siteY };   // openMenu 依 offsetY 決定選單往上 / 往下長
+    placeSiteFab(siteY);
+    menuEl.classList.add('side-left');
+    menuEl.classList.remove('side-right');
+  }
+  function persistSitePos() {
+    try { if (PROFILES && PROFILES.writeDevice) PROFILES.writeDevice({ floatingIconY: siteY }).catch(() => {}); } catch (_e) {}
+  }
+
   function applyPos(p) {
-    if (GEAR || SITE_FAB) { applyGearPos(); return; }   // v3.7.0：一般網站的 J 也固定左下角
+    if (SITE_FAB) { applySitePos(siteY); return; }   // v3.13.2：J 的位置看 floatingIconY（applySitePos），這裡只依新尺寸 / 視窗重貼
+    if (GEAR) { applyGearPos(); return; }
     pos = FEED_PAGE ? sanitizePos(null) : sanitizePos(p);   // v3.4.5：列表頁固定左下角
     const vh = window.innerHeight || 0;
     // v3.4.5：App 列表頁避開底部安全區域（Home 指示條；App 的 WebView 畫到螢幕底，
@@ -1179,7 +1232,7 @@
   }
 
   function persistPos() {
-    if (FEED_PAGE || GEAR || SITE_FAB) return;   // v3.4.5：列表頁的固定位置不寫回同步設定；v3.7.0 J 也不能拖、不寫
+    if (FEED_PAGE || GEAR || SITE_FAB) return;   // v3.4.5：列表頁的固定位置不寫回同步設定；J 的位置另存 floatingIconY（persistSitePos）
     try { browser.storage.sync.set({ floatingIconPos: pos }); } catch (_e) {}
   }
 
@@ -1378,7 +1431,7 @@
     press = {
       id: e.pointerId, startX: e.clientX, startY: e.clientY, timer: null, moved: false, longFired: false, menuWasOpen,
       // 觸控（手指）用較寬的拖移門檻；滑鼠 / 觸控筆維持 8px
-      dragThreshold: (FEED_PAGE || GEAR || SITE_FAB) ? Infinity   // v3.4.5：列表頁不能拖；v3.5.0 齒輪不能拖；v3.7.0 J 不能拖
+      dragThreshold: (FEED_PAGE || GEAR) ? Infinity   // v3.4.5：列表頁不能拖；v3.5.0 齒輪不能拖（v3.13.2 起 J 可上下拖）
         : (e.pointerType === 'touch' ? DRAG_THRESHOLD_TOUCH_PX : DRAG_THRESHOLD_PX)
     };
     press.timer = setTimeout(() => {
@@ -1405,6 +1458,11 @@
       closeMenu();
       btn.classList.add('dragging');
     }
+    if (press.moved && SITE_FAB) {
+      // v3.13.2：J 只跟手上下移動，左右固定
+      placeSiteFab(siteYFromClientY(e.clientY));
+      return;
+    }
     if (press.moved) {
       // 自由跟手（拖移期間），放開再吸附
       const half = hitSize / 2;
@@ -1424,6 +1482,12 @@
     const { moved, longFired, menuWasOpen } = press;
     press = null;
     btn.classList.remove('dragging');
+    if (moved && SITE_FAB) {
+      applySitePos(siteYFromClientY(e.clientY));
+      persistSitePos();
+      scheduleSiteTheme();   // 底色取 J 落點底下那一層，換位置要重讀
+      return;
+    }
     if (moved) {
       // 吸附最近邊緣：pointer 在視窗左半 → 左緣，右半 → 右緣
       const edge = e.clientX < window.innerWidth / 2 ? 'left' : 'right';
@@ -1441,8 +1505,10 @@
   btn.addEventListener('pointercancel', (e) => {
     if (!press || e.pointerId !== press.id) return;
     clearPressTimer();
+    const moved = press.moved;
     press = null;
     btn.classList.remove('dragging');
+    if (moved && SITE_FAB) applySitePos(siteY);   // 拖到一半被系統收走 → 回原位
   });
 
   // 視窗縮放：按既有比例重新貼邊（拖移中不干擾）
@@ -1452,6 +1518,20 @@
   }, { passive: true });
 
   // ─── 初始化：讀 storage + onChanged 即時生效 ─────────────────────────────
+  function applySitePosIf(v) { if (SITE_FAB) applySitePos(v); }
+  // v3.13.2：J 大小與位置每台裝置各自記（本機設定 deviceSettings）。大小沒存過本機值時退回 sync 的
+  // floatingIconSize（升級前的共用值）；位置只存在本機設定。拖移中不搬動
+  function refreshDeviceUi() {
+    const readDev = PROFILES && PROFILES.readDevice ? PROFILES.readDevice() : Promise.resolve(undefined);
+    Promise.all([
+      Promise.resolve(browser.storage.sync.get(['floatingIconSize'])).catch(() => ({})),
+      readDev
+    ]).then(([s, raw]) => {
+      const d = PROFILES && PROFILES.sanitizeDevice ? PROFILES.sanitizeDevice(raw) : {};
+      applySize(d.floatingIconSize || (s && s.floatingIconSize));
+      if (!(press && press.moved)) applySitePosIf(d.floatingIconY);
+    }).catch(() => {});
+  }
   // v1.7.43 T9：fallback 語意必須與正典 resolveFloatingIconEnabled 一致——
   // 「未設過（非 boolean）一律預設開」（v0.8.158）。舊 fallback `v === true`
   // 語意相反：settings-defaults 缺席時未設過的使用者會看不到懸浮按鈕。
@@ -1461,14 +1541,14 @@
   // v0.8.164：browser.storage.sync.get 原生 Promise（reject → 全套 undefined fallback，
   // 與舊 lastError 分支同語意）。
   const applyDefaults = () => {
-    applySize(undefined); applyOpacity(undefined); applyPos(undefined); applyEnabled(RESOLVE(undefined));
+    applySize(undefined); applyOpacity(undefined); applyPos(undefined); applySitePosIf(undefined); applyEnabled(RESOLVE(undefined));
     applyStorageService(undefined); applyJreaderUrl(undefined);
     applyProfiles(undefined); applyActiveProfile(undefined);
   };
   // v1.9.14：本機套用狀態另讀 storage.local（readLocalState 永不 reject）
   if (PROFILES) PROFILES.readLocalState().then(applyProfileState);
   try {
-    browser.storage.sync.get(['floatingIcon', 'floatingIconOpacity', 'floatingIconPos', 'floatingIconSize', 'storageService', 'jreaderUrl', 'profiles', 'activeProfile', 'mouseRevealButtons']).then((s) => {
+    browser.storage.sync.get(['floatingIcon', 'floatingIconOpacity', 'floatingIconPos', 'floatingIconY', 'floatingIconSize', 'storageService', 'jreaderUrl', 'profiles', 'activeProfile', 'mouseRevealButtons']).then((s) => {
       if (!s) { applyDefaults(); return; }
       applyMouseReveal(s.mouseRevealButtons);
       applySize(s.floatingIconSize);
@@ -1479,6 +1559,7 @@
       applyJreaderUrl(s.jreaderUrl);
       applyProfiles(s.profiles);
       applyActiveProfile(s.activeProfile);
+      refreshDeviceUi();
     }).catch(applyDefaults);
   } catch (_e) {
     applyDefaults();
@@ -1486,6 +1567,8 @@
 
   browser.storage.onChanged.addListener((changes, area) => {
     scheduleSiteTheme(300);   // v3.7.2：換主題等設定 → styler 重套後重讀 J 的配色
+    // v3.13.2：本機設定（J 大小 / 位置；擴充在 local、App 在 sync）變了
+    if (PROFILES && PROFILES.deviceChangeOf && PROFILES.deviceChangeOf(changes, area)) refreshDeviceUi();
     if (area === 'local') {
       if (PROFILES && changes[PROFILES.STATE_KEY]) applyProfileState(changes[PROFILES.STATE_KEY].newValue);
       return;
@@ -1494,7 +1577,7 @@
     if (changes.floatingIcon) applyEnabled(RESOLVE(changes.floatingIcon.newValue));
     if (changes.floatingIconOpacity) applyOpacity(changes.floatingIconOpacity.newValue);
     if (changes.floatingIconPos) applyPos(changes.floatingIconPos.newValue);
-    if (changes.floatingIconSize) applySize(changes.floatingIconSize.newValue);
+    if (changes.floatingIconSize) refreshDeviceUi();   // v3.13.2：sync 值只是退路，這台的本機設定優先
     if (changes.mouseRevealButtons) applyMouseReveal(changes.mouseRevealButtons.newValue);
     if (changes.storageService) applyStorageService(changes.storageService.newValue);
     if (changes.jreaderUrl) applyJreaderUrl(changes.jreaderUrl.newValue);
@@ -1522,6 +1605,7 @@
     openSettingsSheet, closeSettingsSheet, isSettingsOpen: () => !!settingsHost, MENU_ICONS,
     isPanelOpen: () => !!panelHost,
     applyEnabled, applyOpacity, applyPos, applySize, sanitizePos,
+    applySitePos, sanitizeSiteY, siteYFromClientY, getSiteY: () => siteY,
     cornerClampTop, CORNER_DEADZONE_PX, isIPadOSEnv,
     isMenuOpen: () => menuOpen,
     isFeedPage: FEED_PAGE,

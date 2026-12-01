@@ -343,6 +343,8 @@ function load() {
   // v0.8.164：browser.storage.sync.get 原生 Promise（reject 即不刷新，保留 DOM 預設）。
   browser.storage.sync.get(Object.assign({ floatingIcon: null }, DEFAULTS)).then((values) => {
     fields.forEach((id) => applyFieldToDom(id, values[id]));
+    // v3.13.2：J 大小這類本機設定（每台裝置各自記，PROFILES.DEVICE_KEYS）再疊上這台的值
+    refreshDeviceFields();
     // autoEnableDomains：array → textarea 多行字串（每行一個正規化過的網域）
     const helper = window.__JReadDomainMatch;
     const list = Array.isArray(values.autoEnableDomains) ? values.autoEnableDomains : [];
@@ -361,6 +363,19 @@ function load() {
     // 服務區塊顯隱、Instapaper 連結狀態都沒跑，畫面卻看不出錯（Jimmy 截圖時才發現 JReader 區塊在 Readwise 下沒藏）
     try { console.warn('[JRead options] 載入設定失敗', e); } catch (_) { /* */ }
   });
+}
+
+// v3.13.2：本機設定那幾欄（目前只有 J 大小在設定頁）依「sync ⊕ 本機設定」重畫
+function refreshDeviceFields() {
+  const PD = window.__JReadProfiles;
+  if (!PD) return;
+  const ids = fields.filter((id) => PD.DEVICE_KEYS.indexOf(id) !== -1);
+  const want = {};
+  for (const id of ids) want[id] = DEFAULTS[id];
+  Promise.all([browser.storage.sync.get(want), PD.readDevice()]).then(([synced, device]) => {
+    const values = PD.overlayDevice(synced, device);
+    for (const id of ids) applyFieldToDom(id, values[id]);
+  }).catch(() => {});
 }
 
 // ---- 儲存狀態提示條（v0.8.162，參考姊妹專案 Shinkansen save-bar）----------
@@ -400,7 +415,12 @@ function flashSaveError() {
 fields.forEach((id) => {
   document.getElementById(id).addEventListener('change', () => {
     showSaving();
-    const saved = browser.storage.sync.set({ [id]: readFieldFromDom(id) }).then(flashSaved).catch(flashSaveError);
+    // v3.13.2：本機設定（J 大小）寫這台的 deviceSettings、不進 sync
+    const PD = window.__JReadProfiles;
+    const write = PD && PD.DEVICE_KEYS.indexOf(id) !== -1
+      ? PD.writeDevice({ [id]: readFieldFromDom(id) })
+      : browser.storage.sync.set({ [id]: readFieldFromDom(id) });
+    const saved = write.then(flashSaved).catch(flashSaveError);
     // v3.13.1：AI 設定改了 → 同步到 JReader（存檔完才送，送的是 storage 裡的那份）
     if (AI_SYNC_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(scheduleAiSync);
   });
@@ -731,10 +751,16 @@ document.getElementById('autoEnableDomains').addEventListener('change', (e) => {
 // diff-write 修法的另一半（DOM 永遠反映 storage 最新值，殘留 stale 值的面消失）
 if (browser.storage && browser.storage.onChanged) {
   browser.storage.onChanged.addListener((changes, area) => {
+    // v3.13.2：本機設定變了（別的 context 改 J 大小）→ 只重讀本機設定那幾欄（本機沒有的項目退回 sync 值）
+    const PD = window.__JReadProfiles;
+    if (PD && PD.deviceChangeOf(changes, area)) refreshDeviceFields();
     if (area !== 'sync') return;
+    const deviceKeys = PD ? PD.DEVICE_KEYS : [];
     for (const id of fields) {
-      if (id in changes) applyFieldToDom(id, changes[id].newValue);
+      // 本機設定項目的 sync 值只是共用的退路，這台有本機值時不能拿它蓋畫面
+      if (id in changes && deviceKeys.indexOf(id) === -1) applyFieldToDom(id, changes[id].newValue);
     }
+    if (deviceKeys.some((k) => k in changes)) refreshDeviceFields();
     if ('customShortcuts' in changes && !recordingCmd) {
       shortcutTable = SC.sanitizeTable(changes.customShortcuts.newValue);
       renderShortcuts();
@@ -760,7 +786,7 @@ if (browser.storage && browser.storage.onChanged) {
 //（各服務 token 與各家 AI API key——使用者貼過的憑證，重 reset 不該被洗掉；清單見 CREDENTIAL_SETTINGS_KEYS）。
 // 設定檔、自動啟動網域、自訂快速鍵都會清（v1.9.24 起三者同政策，說明文字點名）。
 // floatingIcon 三態回復為「未設過」（null → resolveFloatingIconEnabled 走預設開）、
-// floatingIconPos 拖移位置一併清掉。danger 雙態：第一次點進入確認狀態，
+// floatingIconPos 拖移位置一併清掉；這台的本機設定（字級、J 大小 / 位置，v3.13.2）也清。danger 雙態：第一次點進入確認狀態，
 // 4s 未再點自動還原，避免誤觸。
 const resetBtn = document.getElementById('resetDefaults');
 const resetStatusEl = document.getElementById('reset-status');
@@ -805,6 +831,8 @@ if (resetBtn) {
     if (PROFILES && browser.storage.local) {
       browser.storage.local.set({ [PROFILES.STATE_KEY]: null }).catch(() => {});
     }
+    // v3.13.2：這台的本機設定（字級、J 大小 / 位置）一併清掉，回到預設
+    if (PROFILES) PROFILES.clearDevice();
     payload.floatingIcon = null;  // 回復三態（未設過 → 預設開）
     payload.floatingIconPos = null; // 清掉拖移位置
     // v0.8.164：browser.storage.sync.set 原生 Promise——reject（失敗）走錯誤訊息。
@@ -843,8 +871,18 @@ function localDateStamp(d) {
 // 分享必須在點擊當下呼叫（WebKit 要使用者手勢，中間 await storage 會失效）→ 設定先預讀成快照，
 // storage 一變就更新。只在觸控裝置走這條：桌面 Safari 也有 navigator.share，但下載比較直覺
 let transferSnapshot = null;
+// v3.13.2：匯出＝這台看到的值——字級、J 大小疊上本機設定（J 位置是螢幕相關、不匯出）
+function readExportSettings() {
+  const PD = window.__JReadProfiles;
+  return Promise.all([browser.storage.sync.get(null), PD ? PD.readDevice() : Promise.resolve(undefined)])
+    .then(([all, device]) => {
+      const d = PD ? PD.sanitizeDevice(device) : {};
+      delete d.floatingIconY;
+      return Object.assign({}, all || {}, d);
+    });
+}
 function refreshTransferSnapshot() {
-  try { browser.storage.sync.get(null).then((all) => { transferSnapshot = all || {}; }).catch(() => {}); } catch (_e) {}
+  try { readExportSettings().then((all) => { transferSnapshot = all; }).catch(() => {}); } catch (_e) {}
 }
 function settingsFileFor(all, now) {
   const data = TRANSFER.build(all, { version: browser.runtime.getManifest().version, exportedAt: now.toISOString() });
@@ -886,7 +924,7 @@ function saveJsonFile(file) {
 const exportBtn = document.getElementById('exportSettings');
 if (exportBtn && TRANSFER) {
   refreshTransferSnapshot();
-  try { browser.storage.onChanged.addListener((_c, area) => { if (area === 'sync') refreshTransferSnapshot(); }); } catch (_e) {}
+  try { browser.storage.onChanged.addListener((c, area) => { if (area === 'sync' || (window.__JReadProfiles && window.__JReadProfiles.deviceChangeOf(c, area))) refreshTransferSnapshot(); }); } catch (_e) {}
   exportBtn.addEventListener('click', () => {
     const now = new Date();
     // 觸控＋分享面板：用快照同步組檔、當下呼叫 share
@@ -899,7 +937,7 @@ if (exportBtn && TRANSFER) {
         return;
       }
     }
-    browser.storage.sync.get(null).then((all) => {
+    readExportSettings().then((all) => {
       const file = settingsFileFor(all, now);
       downloadFile(file);
       setTransferStatus('已匯出 ' + Object.keys(file.data.settings).length + ' 項設定', 3000);
@@ -929,6 +967,8 @@ if (importBtn && importFile && TRANSFER) {
         if (PROFILES && browser.storage.local) {
           browser.storage.local.set({ [PROFILES.STATE_KEY]: null }).catch(() => {});
         }
+        // v3.13.2：字級、J 大小在這台讀本機設定——清掉，匯入的值才看得到（J 位置跟著回最下方）
+        if (PROFILES) PROFILES.clearDevice();
         flashSaved();
         load();
         const n = Object.keys(r.settings).length;
