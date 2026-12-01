@@ -2083,8 +2083,27 @@
     return !!(ns && ns.imageViewer && ns.imageViewer.isOpen());
   }
 
+  // v3.11.1（Jimmy 2026-12-01：打開文章資訊側邊欄，在側邊欄滾滑鼠中鍵，動的是文章本體）：滾輪起點在「主文外、
+  // 真的捲得動」的元素裡（文章資訊側邊欄、快速鍵說明這類浮層，常在 shadow DOM 裡——composedPath 看得進去）＝
+  // 那個浮層要自己捲，不攔、不翻頁。主文裡的巢狀捲動元素不算（維持下面「滾輪＝翻頁」的取捨）。純判斷、可單獨測
+  function wheelInOwnScroller(e, articleEl) {
+    const path = e && typeof e.composedPath === 'function' ? e.composedPath() : [];
+    const win = (typeof window !== 'undefined') ? window : null;
+    for (const el of path) {
+      if (!el || el.nodeType !== 1) continue;
+      if (el === articleEl || (articleEl && articleEl.contains(el))) continue;
+      if (el === document.documentElement || el === document.body) continue;
+      if (!(el.scrollHeight > el.clientHeight + 1)) continue;
+      let oy = '';
+      try { oy = (win && win.getComputedStyle ? win.getComputedStyle(el).overflowY : '') || ''; } catch (_) { oy = ''; }
+      if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return true;
+    }
+    return false;
+  }
+
   function onWheel(e) {
     if (imageViewerOpen()) return;
+    if (wheelInOwnScroller(e, art)) return;
     // 2026-10-07 review D-4：ctrl + wheel 在所有桌面瀏覽器都是「縮放」語意
     //（macOS 觸控板捏合縮放也派發成 ctrlKey=true 的 wheel），不是捲動——不攔、
     // 不累積，讓瀏覽器照常縮放頁面（CDP probe 實證：ctrl+wheel 原本會翻一頁）。
@@ -2851,6 +2870,7 @@
     pageCoverageOf,
     pickEnterPage,
     isInstalled: () => installed,
+    wheelInOwnScroller,
     SWIPE_MIN_DX, SWIPE_AXIS_RATIO, EDGE_GUARD_PX, WHEEL_THRESHOLD, WHEEL_LINE_PX,
     INDICATOR_ID
   };
