@@ -681,7 +681,12 @@ if (browser.commands && browser.commands.onCommand) {
     // 會變 unhandled rejection——整包 try/catch 吞掉（快速鍵失效已由 toast /
     // 使用者按鍵無反應呈現，不需要再堆 console 噪音）
     try {
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+      // v3.11.4：多視窗同時顯示（Safari 全螢幕左右分割）時挑鍵盤焦點那一邊的分頁，
+      // 不再只信「目前視窗」——判斷住 popup-core pickCommandTab
+      const tab = await self.__JReadPopup.pickCommandTab({
+        query: (q) => browser.tabs.query(q),
+        sendMessage: (id, m) => browser.tabs.sendMessage(id, m)
+      });
       if (!tab || typeof tab.id !== 'number') return;
       await dispatchCommand(command, tab.id);
     } catch (_) { /* 見上方註解 */ }

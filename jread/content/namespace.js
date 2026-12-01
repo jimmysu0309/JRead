@@ -2145,6 +2145,8 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       // v0.7.228：統一指令 dispatch 落地 content 端（iOS SW 終止後手勢/自訂鍵
       // 仍可本地觸發）；SW 只在 manifest 預設鍵（browser 層事件）時委派此訊息
       DISPATCH_COMMAND: 'DISPATCH_COMMAND',         // SW → content：dispatchLocalCommand(payload.command)
+      // v3.11.4：manifest 快速鍵挑目標分頁（popup-core pickCommandTab）——多視窗時問誰有鍵盤焦點
+      QUERY_FOCUS: 'QUERY_FOCUS',                   // SW → content：回 { focused: document.hasFocus() }
       // v0.8.33：Safari 限定 content 載入喚醒 ping（keepalive.js 發送）
       BG_WAKE_PING: 'BG_WAKE_PING',                 // content → SW：喚醒 background（Safari）
       // debug bridge（development install 限定，SW 端 runIfDevelopmentInstall gate）
