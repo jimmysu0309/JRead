@@ -13,7 +13,11 @@
 //     插分隔字元，跨段落不會接成一個詞。連結、粗體把一個詞切成好幾個文字節點也找得到。中文是子字串比對
 //   - 看不到的文字（收合的摘要、display:none）不算結果
 //   - 跳到結果：捲動模式捲到畫面中央（扣掉搜尋列）；翻頁模式跳到結果所在的那一頁（paged-mode pageOfRanges，
-//     與退出錨點同一套量法）
+//     與退出錨點同一套量法）。翻頁模式螢幕鍵盤開著時，結果落在搜尋列或鍵盤後面（頁面捲不上來）→ 收鍵盤
+//     （v3.11.5，Jimmy 2026-12-01 iPhone App 回報「下一個被搜尋列擋住」）
+//   - iOS App：搜尋列開著期間請原生拿掉鍵盤上方的系統浮動列（↑↓✓），不然看起來像第二條搜尋列、鍵盤收起時還會
+//     殘留蓋住搜尋列（v3.11.5）。開時拿掉、關時放回，不跟著聚焦 / 失焦切換（開著時文章頁沒有別的輸入框——編輯
+//     文章會先關搜尋；鍵盤收起後再點搜尋框也不用等訊息來回）
 //   - 文章內容變了（畫重點包 <mark>、圖片載入、重新排版）→ 下次比對 / 跳轉前重建索引
 //   - 搜尋造成的跳轉不算閱讀進度（Jimmy 2026-12-01 裁定）：開 / 關時呼叫 position-memory holdForSearch——
 //     進搜尋前的位置先存好、跳轉不寫本機記錄與外部進度；關閉後停在結果，使用者從那裡再翻頁 / 捲動才開始算
@@ -262,6 +266,7 @@
     }
     const SAFE_BOTTOM_CSS = 'max(env(safe-area-inset-bottom, 0px), var(--__jread-app-safe-bottom, 0px))';
     let kbLift = 0;
+    let kbOpen = false;   // 螢幕鍵盤開著（syncKeyboard 量）
     function place() {
       if (!bar) return;
       const ed = edges();
@@ -269,7 +274,10 @@
       bar.style.left = 'auto';
       bar.style.right = side + 'px';
       bar.style.width = 'min(' + BAR_MAX_W + 'px, calc(100vw - ' + (side * 2) + 'px))';
-      bar.style.bottom = kbLift > 0 ? (kbLift + 8) + 'px' : 'calc(' + (Number(ed.bottom) || 0) + 'px + ' + SAFE_BOTTOM_CSS + ')';
+      // 鍵盤開著：貼在鍵盤正上方，不墊底部安全區域。iOS 自己把畫面往上推的時候（鍵盤收起後再點搜尋框）差值是 0，
+      // 照沒鍵盤的位置放會多墊 Home 指示條那段（App 34pt），搜尋列和鍵盤之間空一截（同 reader-library v3.2.3）
+      const kbUp = kbLift > 0 || kbOpen;
+      bar.style.bottom = kbUp ? (kbLift + 8) + 'px' : 'calc(' + (Number(ed.bottom) || 0) + 'px + ' + SAFE_BOTTOM_CSS + ')';
     }
     function applyTheme() {
       if (!hostEl) return;
@@ -416,17 +424,53 @@
         const p = P.pageOfRanges([r])[0];
         const pos = typeof P.getPosition === 'function' ? P.getPosition() : null;
         if (p != null && (!pos || pos.idx !== p)) P.goToPage(p);
+        // 螢幕鍵盤開著時，搜尋列墊在鍵盤上方、蓋在頁面中段，頁面又捲不上來：結果落在搜尋列或鍵盤後面（或被推出
+        // 畫面上緣）就收鍵盤，搜尋列回到底部（頁碼那條帶）、整頁露出來。結果看得到就不動，繼續打字
+        if (kbOpen && hiddenBehindBar(r)) { try { input.blur(); } catch (_) { /* */ } }
         return;
       }
       let b = null;
       try { b = r.getBoundingClientRect(); } catch (_) { b = null; }
       if (!b) return;
-      const vh = win.innerHeight || 0;
-      const barTop = bar ? bar.getBoundingClientRect().top : vh;
-      const visibleBottom = Math.min(vh, barTop) - 8;
-      if (b.top >= 8 && b.bottom <= visibleBottom) return;   // 已經在畫面裡，不動
-      const target = (win.scrollY || 0) + b.top - Math.max(0, (visibleBottom - b.height) / 2);
+      const band = visibleBand();
+      const top = band.top + 8;
+      const bottom = band.bottom - 8;
+      if (b.top >= top && b.bottom <= bottom) return;   // 已經在畫面裡，不動
+      const target = (win.scrollY || 0) + b.top - top - Math.max(0, (bottom - top - b.height) / 2);
       try { win.scrollTo({ top: Math.max(0, target), behavior: 'auto' }); } catch (_) { win.scrollTo(0, Math.max(0, target)); }
+    }
+
+    // 看得到結果的那一段（與 getBoundingClientRect 同一套座標）：下緣＝搜尋列上緣；上緣在鍵盤開著時從搜尋列往上推
+    // 一個可視高度（搜尋列貼在鍵盤正上方 8px）。不用 visualViewport.offsetTop：鍵盤收起後再點搜尋框，iOS 把畫面
+    // 往上推、版面高度也縮掉，offsetTop 跟元素座標對不上（模擬器實測看得到的結果被判成在畫面上面）
+    function visibleBand() {
+      const vh = win.innerHeight || 0;
+      if (!bar) return { top: 0, bottom: vh };
+      const br = bar.getBoundingClientRect();
+      const vv = win.visualViewport;
+      const kbUp = kbLift > 0 || kbOpen;
+      const top = kbUp && vv ? br.bottom + 8 - vv.height : 0;
+      return { top, bottom: Math.min(vh || br.top, br.top) };
+    }
+    // 鍵盤開著時結果看不看得到：下緣碰到搜尋列（或更下面的鍵盤），或上緣被推出畫面
+    function hiddenBehindBar(r) {
+      if (!bar) return false;
+      let b = null;
+      try { b = r.getBoundingClientRect(); } catch (_) { b = null; }
+      if (!b) return false;
+      const band = visibleBand();
+      return b.top < band.top + 4 || b.bottom > band.bottom - 4;
+    }
+
+    // iOS App：請原生拿掉 / 放回鍵盤上方的系統浮動列（jreader-app-shim hideInputAccessory）。其他環境沒有這支，不做事
+    let accessoryHidden = false;
+    function setAccessoryHidden(on) {
+      const v = !!on;
+      if (v === accessoryHidden) return;
+      const app = win.__jreadApp;
+      if (!app || typeof app.hideInputAccessory !== 'function') return;
+      accessoryHidden = v;
+      try { app.hideInputAccessory(v); } catch (_) { /* */ }
     }
 
     // 搜尋造成的跳轉不算閱讀進度（Jimmy 2026-12-01 選「跳轉不算進度」）：開時位置記憶先存好進搜尋前的位置、
@@ -452,6 +496,7 @@
         // 重新打開：上次的字還在就重新標色（內容可能變了）
         if (normQuery(input.value)) search(input.value);
       }
+      setAccessoryHidden(true);   // 聚焦之前先送，浮動列才不會先冒出來再消失
       try { input.focus({ preventScroll: true }); input.select(); } catch (_) { /* */ }
       return true;
     }
@@ -464,7 +509,9 @@
       doc.documentElement.removeAttribute(OPEN_ATTR);
       holdPosition(false);
       kbLift = 0;
+      kbOpen = false;
       try { if (doc.activeElement === hostEl && input) input.blur(); } catch (_) { /* */ }
+      setAccessoryHidden(false);
       try { win.dispatchEvent(new win.CustomEvent('jread:find', { detail: { open: false } })); } catch (_) { /* */ }
     }
     function toggle() { if (opened) close(); else open(); }
@@ -492,19 +539,23 @@
     function inputFocused() {
       try { return !!hostEl && doc.activeElement === hostEl && hostEl.shadowRoot && hostEl.shadowRoot.activeElement === input; } catch (_) { return false; }
     }
-    let kbOpen = false;
+    // 沒聚焦時的版面高度（判斷「鍵盤開著」的基準）。iOS App 鍵盤收起後再點搜尋框，WebView 會把版面高度
+    // （innerHeight）也縮成鍵盤上方那段（模擬器實測 812 → 477，與 visualViewport 同高），只拿 innerHeight 比
+    // 就判斷成沒鍵盤 → 搜尋列照沒鍵盤的位置多墊安全區域、和鍵盤之間空一截（v3.11.5）
+    let baseH = win.innerHeight || 0;
     function syncKeyboard() {
       let lift = 0;
       let open = false;
-      if (opened && vv && !(vv.scale > 1.01) && inputFocused()) {
+      const focused = opened && inputFocused();
+      if (!focused) baseH = win.innerHeight || baseH;
+      if (focused && vv && !(vv.scale > 1.01)) {
         const ih = win.innerHeight || 0;
-        open = ih - vv.height >= KB_MIN_PX;
+        open = Math.max(ih, baseH) - vv.height >= KB_MIN_PX;
         // 墊高不看門檻：接實體鍵盤（iPad 巧控鍵盤、模擬器）時 iOS 只留一條約 68px 的浮動列（↑↓✓），不到「螢幕鍵盤」
         // 門檻，但一樣蓋住底部的搜尋列（模擬器截圖實證）。只要搜尋框聚焦、底部有東西擋著就墊上去
         lift = Math.max(0, Math.round(ih - (vv.height + vv.offsetTop)));
       }
-      kbOpen = open;
-      if (lift !== kbLift) { kbLift = lift; place(); }
+      if (lift !== kbLift || open !== kbOpen) { kbLift = lift; kbOpen = open; place(); }
     }
     // 鍵盤開著時滑動內文（翻頁、捲動）就收鍵盤（同 reader-library.js v3.2.4：iOS 26 鍵盤開著時捲動，底部 fixed 的
     // 列會被系統來回移動、網頁端追不上）。搜尋字與結果留著；在搜尋列裡滑不算
@@ -518,7 +569,7 @@
     }
     win.addEventListener('focusin', syncKeyboard, true);
     win.addEventListener('focusout', () => win.setTimeout(syncKeyboard, 0), true);
-    win.addEventListener('resize', () => { if (opened) place(); });
+    win.addEventListener('resize', () => { syncKeyboard(); if (opened) place(); });
 
     const api = { open, close, toggle, isOpen: () => opened, search, step, current: () => cur, count: () => matches.length,
       ranges: () => ranges.slice() };

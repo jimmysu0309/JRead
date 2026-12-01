@@ -692,6 +692,13 @@
   // v3.6.1：開始拖動頁碼時先預熱觸覺引擎（paged-mode.js beginScrub）
   function hapticPrepare() { call({ op: 'hapticPrepare' }).catch(() => {}); }
 
+  // ---- 鍵盤上方系統浮動列（v3.11.5）---------------------------------------------
+  // Jimmy 2026-12-01：文章頁搜尋列聚焦時，iOS 26 在鍵盤上方另疊一條 ↑↓✓ 浮動列，長得像第二條搜尋列
+  // （↑↓ 是跳到上 / 下一個輸入框，搜尋列只有一個框、按了沒作用），鍵盤收起時還會殘留蓋住搜尋列。
+  // 網頁端關不掉，請原生（ViewController JReadWebView.hidesInputAccessory）在搜尋框聚焦期間不給浮動列。
+  // reader-find.js 開搜尋列時 true、關閉時 false；其他輸入框（編輯文章、書庫搜尋）照舊有 ✓ 可收鍵盤
+  function hideInputAccessory(on) { call({ op: 'inputAccessory', hidden: !!on }).catch(() => {}); }
+
   // ---- 圖卡儲存 / 分享（v3.6.0 Textshot）------------------------------------------
   // WKWebView 的 <a download> 與分享檔案都不可靠 → 交給原生：mode 'save' 存進相簿、'share' 開系統分享面板。
   // 圖以 base64 傳（bridge 只收 JSON 相容值）。回 { ok, message? } 給 textshot 顯示提示
@@ -712,6 +719,6 @@
       .catch(() => ({ ok: false, message: '圖片處理失敗' }));
   }
 
-  window.__jreadApp = { haptic, hapticPrepare, shareImage, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
+  window.__jreadApp = { haptic, hapticPrepare, hideInputAccessory, shareImage, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
 })(__JReadHostShimCore);
 })();

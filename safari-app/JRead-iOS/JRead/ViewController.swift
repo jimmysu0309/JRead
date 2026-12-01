@@ -58,7 +58,7 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         installUserScripts(ucc)
 
         let old = webView
-        let wv = WKWebView(frame: view.bounds, configuration: config)
+        let wv = JReadWebView(frame: view.bounds, configuration: config)
         wv.navigationDelegate = self
         wv.uiDelegate = self
         // v2.5.29：捲動檢視不自動把安全區域加進內距。預設行為下，文章頁（翻頁模式）一開始排在
@@ -378,12 +378,45 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             // v3.6.1：手指按到頁碼（開始拖動）先預熱，第一次跨頁才不會慢半拍或被吞掉
             if message.frameInfo.isMainFrame { selectionHaptic.prepare() }
             replyHandler("{}", nil)
+        case "inputAccessory":
+            // v3.11.5：文章頁搜尋列開著期間不給鍵盤上方的系統浮動列（↑↓✓）（shim hideInputAccessory）
+            if message.frameInfo.isMainFrame { (webView as? JReadWebView)?.hidesInputAccessory = (body["hidden"] as? Bool) ?? false }
+            replyHandler("{}", nil)
         case "shareImage":
             // v3.6.0 Textshot：圖卡頁在 iframe 裡，不限主框架（來源已由 isTrusted 驗過）
             shareImage(body, reply: { replyHandler($0, nil) })
         default:
             replyHandler(nil, "unknown op")
         }
+    }
+}
+
+// MARK: - 鍵盤上方系統浮動列（v3.11.5）
+
+/// 可以暫時拿掉鍵盤上方系統浮動列（↑↓✓）的 WKWebView。
+/// Jimmy 2026-12-01：文章頁搜尋列聚焦時，iOS 26 在鍵盤上方另疊一條 ↑↓✓ 浮動列，看起來像重複的搜尋列，
+/// 鍵盤收起時還會殘留蓋住搜尋列。WKWebView 的輸入框問 inputAccessoryView 時會回頭問 WKWebView 本身，
+/// 子類別覆寫回 nil 就不顯示（公開 API，不碰 WebKit 私有類別；iOS 26.4 模擬器實證）。
+/// 只在頁面要求的期間（搜尋列開著；shim hideInputAccessory → op "inputAccessory"）拿掉，其他輸入框照舊有 ✓ 可收鍵盤
+final class JReadWebView: WKWebView {
+    var hidesInputAccessory = false {
+        didSet {
+            guard hidesInputAccessory != oldValue else { return }
+            // 鍵盤已經開著（訊息比聚焦晚到）→ 叫正在輸入的那個 view 重新問一次
+            Self.firstResponder(in: self)?.reloadInputViews()
+        }
+    }
+
+    override var inputAccessoryView: UIView? {
+        hidesInputAccessory ? nil : super.inputAccessoryView
+    }
+
+    private static func firstResponder(in view: UIView) -> UIView? {
+        if view.isFirstResponder { return view }
+        for sub in view.subviews {
+            if let r = firstResponder(in: sub) { return r }
+        }
+        return nil
     }
 }
 
