@@ -9,7 +9,8 @@
 //   1. buildArticleContainer（reader-article.js，opts.keepSource）在清理前把伺服器給的 html_content 複製一份
 //     「原稿」，並記下「畫面上的元素 → 原稿裡對應的元素」（WeakMap；清理是原地進行，留下來的元素就是畫面上那些）
 //   2. 編輯模式只讓「葉節點區塊」（段落、標題、清單項、圖說、表格格子…裡面沒有別的區塊）可以打字，每塊各自
-//     contenteditable（plaintext-only）：不能跨段刪除、Enter 不斷段、貼上只收純文字——段落結構不會變
+//     contenteditable（plaintext-only）：不能跨段刪除、Enter 只在段內換行（<br>，v3.11.2）、貼上只收純文字——
+//     段落不會增減
 //   3. 儲存時每個改過的區塊算「改前文字 → 改後文字」的差異，套到原稿對應元素的文字節點上（只動有改的字，
 //     同一段裡沒改到的連結、粗體原樣保留），原稿整份送 PUT /api/v1/documents/<id>/content
 //   4. 成功後走「重新抓取文章」同一條路（刪這篇的本機快取＋重新整理），畫面換成伺服器上的新版本
@@ -115,45 +116,92 @@
   }
 
   // 原稿元素裡「畫面看得到」的文字節點（清理時整棵拿掉的標籤——svg、button…——裡的字不算）
-  function textNodesOf(el, excise) {
+  // v3.11.2（Jimmy 2026-12-01「編輯時不能換行，請修正」→ 選「Enter 只在段內換行」）：區塊文字把 <br> 算成一個
+  // '\n'——畫面（打字插入的 <br>）與原稿（本來就有的 <br>）同一套算法，加減換行算得出差異、套得回原稿。
+  // 編輯時為了讓游標看得到最後一行空行而補的 <br data-jread-edit-filler> 不算（只在畫面上，不存）
+  const FILLER_ATTR = 'data-jread-edit-filler';
+  // 區塊裡「畫面看得到」的字與換行：[{ node, len, br }]。清理時整棵拿掉的標籤（svg、button…）裡的字不算
+  function piecesOf(el, excise) {
     const out = [];
     const ex = excise || new Set();
     const walk = (n) => {
       for (let c = n.firstChild; c; c = c.nextSibling) {
-        if (c.nodeType === 3) out.push(c);
-        else if (c.nodeType === 1 && !ex.has(String(c.localName || '').toLowerCase())) walk(c);
+        if (c.nodeType === 3) out.push({ node: c, len: c.data.length, br: false });
+        else if (c.nodeType === 1) {
+          const tag = String(c.localName || '').toLowerCase();
+          if (tag === 'br') { if (!c.hasAttribute(FILLER_ATTR)) out.push({ node: c, len: 1, br: true }); continue; }
+          if (!ex.has(tag)) walk(c);
+        }
       }
     };
     if (el && !(el.nodeType === 1 && ex.has(String(el.localName || '').toLowerCase()))) walk(el);
     return out;
   }
+  function textNodesOf(el, excise) {
+    return piecesOf(el, excise).filter((p) => !p.br).map((p) => p.node);
+  }
   function visibleText(el, excise) {
-    return textNodesOf(el, excise).map((t) => t.data).join('');
+    return piecesOf(el, excise).map((p) => (p.br ? '\n' : p.node.data)).join('');
+  }
+  // 畫面上區塊的文字（同 visibleText 的算法；畫面上沒有被清理拿掉的標籤）
+  function blockText(el) {
+    return visibleText(el);
   }
 
-  // 把差異（el 可見文字上的位置）套到 el 的文字節點：刪的範圍可能跨好幾個節點；插入的字放進起點所在的節點
-  //（起點剛好在兩個節點交界時放進後面那個；在全文最後就接在最後一個節點）。由後往前套、每套一段重算節點位置，
-  // 前面的位置不會跑掉
+  // 文字（可能含 '\n'）→ 文字節點與 <br> 交錯的 fragment
+  function textFragment(doc, text) {
+    const frag = doc.createDocumentFragment();
+    String(text).split('\n').forEach((part, i) => {
+      if (i) frag.appendChild(doc.createElement('br'));
+      if (part) frag.appendChild(doc.createTextNode(part));
+    });
+    return frag;
+  }
+
+  // 把差異（el 可見文字上的位置）套到 el：刪的範圍可能跨好幾個節點（範圍內的 <br> 整個拿掉）；插入的字放進起點
+  // 所在的節點（起點剛好在兩個節點交界時放進後面那個；在全文最後就接在最後一個節點後面），含換行時插成文字＋<br>。
+  // 由後往前套、每套一段重算位置，前面的位置不會跑掉。先插入、再刪插入點後面那段
   function applyHunks(el, hunks, excise) {
-    if (!textNodesOf(el, excise).length) return false;
+    if (!piecesOf(el, excise).length) return false;
+    const doc = el.ownerDocument;
     const sorted = hunks.slice().sort((x, y) => y.start - x.start);
     for (const h of sorted) {
       const spans = [];
       let off = 0;
-      for (const t of textNodesOf(el, excise)) { spans.push({ t, s: off, e: off + t.data.length }); off += t.data.length; }
+      for (const p of piecesOf(el, excise)) { spans.push({ p, s: off, e: off + p.len }); off += p.len; }
       if (!spans.length || h.start < 0 || h.end > off || h.start > h.end) return false;
-      const target = spans.find((sp) => h.start >= sp.s && h.start < sp.e)
-        || spans.filter((sp) => sp.e === h.start).pop() || spans[spans.length - 1];
-      const insertAt = h.start - target.s;
-      for (const sp of spans) {
-        const a = Math.max(h.start, sp.s);
-        const b = Math.min(h.end, sp.e);
-        if (a >= b) continue;
-        const d = sp.t.data;
-        sp.t.data = d.slice(0, a - sp.s) + d.slice(b - sp.s);
+      const text = String(h.text || '');
+      if (text) {
+        const target = spans.find((sp) => h.start >= sp.s && h.start < sp.e)
+          || spans.filter((sp) => sp.e === h.start).pop() || spans[spans.length - 1];
+        const at = h.start - target.s;
+        const node = target.p.node;
+        if (!target.p.br && text.indexOf('\n') === -1) {
+          node.data = node.data.slice(0, at) + text + node.data.slice(at);
+        } else if (!target.p.br) {
+          const rest = node.splitText(at);
+          rest.parentNode.insertBefore(textFragment(doc, text), rest);
+        } else if (h.start === target.s) {
+          node.parentNode.insertBefore(textFragment(doc, text), node);
+        } else {
+          node.parentNode.insertBefore(textFragment(doc, text), node.nextSibling);
+        }
       }
-      // 刪除都在 insertAt 之後（或同一點），target 前段不受影響
-      if (h.text) target.t.data = target.t.data.slice(0, insertAt) + h.text + target.t.data.slice(insertAt);
+      if (h.end > h.start) {
+        const ds = h.start + text.length;
+        const de = h.end + text.length;
+        let o = 0;
+        for (const p of piecesOf(el, excise)) {
+          const s0 = o;
+          const e0 = o + p.len;
+          o = e0;
+          const a = Math.max(ds, s0);
+          const b = Math.min(de, e0);
+          if (a >= b) continue;
+          if (p.br) { p.node.parentNode.removeChild(p.node); continue; }
+          p.node.data = p.node.data.slice(0, a - s0) + p.node.data.slice(b - s0);
+        }
+      }
     }
     // 改到沒字的行內殼（連結、粗體…，裡面也沒有圖）拿掉，不留空的 <a>
     const empties = Array.from(el.querySelectorAll('a, b, strong, i, em, span, u, s, small, sup, sub, mark, code, q, cite, abbr'));
@@ -319,7 +367,7 @@
     }
 
     function changed() {
-      const list = blocks.filter((b) => b.el.textContent !== b.before);
+      const list = blocks.filter((b) => blockText(b.el) !== b.before);
       const t = titleEl ? cleanTitle(titleEl.textContent) : titleBefore;
       return { list, title: titleEl && t !== titleBefore ? t : null };
     }
@@ -333,7 +381,7 @@
         if (on) b.el.style.setProperty('background-color', CHANGED_BG, 'important');
         else restoreStyle(b);
       };
-      for (const b of blocks) mark(b, b.el.textContent !== b.before);
+      for (const b of blocks) mark(b, blockText(b.el) !== b.before);
       if (titleEl) mark(titleBlock, cleanTitle(titleEl.textContent) !== titleBefore);
       const n = changedCount();
       if (countEl) countEl.textContent = n ? '　·　已修改 ' + n + ' 處' : '　·　點文字直接修改';
@@ -453,7 +501,7 @@
       titleEl = findTitle();
       if (!els.length && !titleEl) { toast('這篇沒有可以編輯的文字', 'info'); return false; }
       editing = true;
-      blocks = els.map((el) => ({ el, before: el.textContent, style: el.getAttribute('style') }));
+      blocks = els.map((el) => ({ el, before: blockText(el), style: el.getAttribute('style') }));
       titleBefore = titleEl ? cleanTitle(titleEl.textContent) : '';
       titleBlock = titleEl ? { el: titleEl, style: titleEl.getAttribute('style') } : null;
       hlBefore = readHighlights();
@@ -491,6 +539,7 @@
       else pagedByEdit = false;
       editing = false;
       for (const b of blocks) { unmakeEditable(b.el); restoreStyle(b); }
+      for (const f of Array.from(container.querySelectorAll('[' + FILLER_ATTR + ']'))) f.parentNode.removeChild(f);
       if (titleBlock) { unmakeEditable(titleBlock.el); restoreStyle(titleBlock); }
       if (doc.body) restoreStyle({ el: doc.body, style: bodyStyle });
       blocks = [];
@@ -528,7 +577,7 @@
       if (c.title === '') { toast('標題不能空白', 'error'); return null; }
       let built = null;
       if (c.list.length) {
-        built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: b.el.textContent })), excise);
+        built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: blockText(b.el) })), excise);
         if (built.failed.length) {
           if (!built.applied && c.title == null) {
             toast('這 ' + built.failed.length + ' 段的排版跟原文對不上，無法存回', 'error');
@@ -571,28 +620,74 @@
       return r;
     }
 
-    // 編輯中的輸入限制：Enter 不斷段、不套格式、貼上只收純文字（換行變空白）、不接受拖放
+    // 編輯中的輸入限制：不斷段（不會多出新段落）、不套格式、貼上只收純文字、不接受拖放。
+    // v3.11.2：Enter（含 Shift+Enter、手機鍵盤的換行）＝段內換行，自己插 <br>（不交給瀏覽器：各引擎在
+    // contenteditable 按 Enter 的結果不一樣，有的會切出新的 <div>）；標題不換行。貼上的多行文字也換成 <br>
     function inBlock(t) {
       const e = t && t.nodeType === 1 ? t : t && t.parentNode;
       return !!(editing && e && e.closest && e.closest('[' + BLOCK_ATTR + ']'));
     }
+    function hostOf(n) {
+      const e = n && n.nodeType === 1 ? n : n && n.parentNode;
+      return e && e.closest ? e.closest('[' + BLOCK_ATTR + ']') : null;
+    }
+    // node 後面（同一個區塊裡）還有沒有看得到的字或換行
+    function hasContentAfter(node, host) {
+      const w = doc.createTreeWalker(host, 5); // SHOW_ELEMENT | SHOW_TEXT
+      w.currentNode = node;
+      let n;
+      while ((n = w.nextNode())) {
+        if (n.nodeType === 3 && n.data.length) return true;
+        if (n.nodeType === 1 && ((n.localName === 'br' && !n.hasAttribute(FILLER_ATTR)) || /^(img|picture|video|audio)$/.test(n.localName))) return true;
+      }
+      return false;
+    }
+    // 在游標處插入文字（'\n'＝<br>），取代選取的內容；回 false＝不在可編輯的內文區塊裡（或是標題）
+    function insertAtSelection(text) {
+      const sel = doc.getSelection && doc.getSelection();
+      if (!sel || !sel.rangeCount) return false;
+      const r = sel.getRangeAt(0);
+      const host = hostOf(r.startContainer);
+      if (!host || host === titleEl || !host.contains(r.endContainer)) return false;
+      r.deleteContents();
+      const frag = textFragment(doc, text);
+      const last = frag.lastChild;
+      if (!last) { updateBar(); return true; }
+      r.insertNode(frag);
+      // 最後插的是 <br> 而且後面沒有字：補一個不存的 filler <br>，新的那一行才畫得出來、游標才放得進去
+      if (last.nodeName === 'BR' && !hasContentAfter(last, host)) {
+        const f = doc.createElement('br');
+        f.setAttribute(FILLER_ATTR, '');
+        last.parentNode.insertBefore(f, last.nextSibling);
+      }
+      const nr = doc.createRange();
+      nr.setStartAfter(last);
+      nr.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(nr);
+      updateBar();
+      return true;
+    }
     doc.addEventListener('beforeinput', (e) => {
       if (!inBlock(e.target)) return;
       const it = String(e.inputType || '');
-      if (it === 'insertParagraph' || it === 'insertLineBreak' || it.indexOf('format') === 0 || it === 'insertFromDrop') e.preventDefault();
+      if (it === 'insertParagraph' || it === 'insertLineBreak') { e.preventDefault(); insertAtSelection('\n'); return; }
+      if (it.indexOf('format') === 0 || it === 'insertFromDrop') e.preventDefault();
     }, true);
     doc.addEventListener('paste', (e) => {
       if (!inBlock(e.target)) return;
       e.preventDefault();
-      const text = String((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/[\r\n]+/g, ' ');
+      let text = String((e.clipboardData && e.clipboardData.getData('text/plain')) || '').replace(/\r\n?/g, '\n');
       if (!text) return;
+      if (hostOf(e.target) === titleEl) text = text.replace(/\n+/g, ' ');
+      if (text.indexOf('\n') !== -1 && insertAtSelection(text)) return;
       try { doc.execCommand('insertText', false, text); } catch (_) { /* */ }
     }, true);
     doc.addEventListener('drop', (e) => { if (inBlock(e.target)) e.preventDefault(); }, true);
     doc.addEventListener('input', (e) => { if (inBlock(e.target)) updateBar(); }, true);
 
     // 按鍵：window capture、要在 main.js keyguard 之前註冊（reader-article 在 enterFromContainer 前 attach）。
-    // 編輯中：Esc＝取消、⌘S / Ctrl+S＝儲存、Enter 不斷段；其他按鍵在可編輯區塊裡就是打字（各模組的快速鍵看到
+    // 編輯中：Esc＝取消、⌘S / Ctrl+S＝儲存、Enter＝段內換行（v3.11.2）；其他按鍵在可編輯區塊裡就是打字（各模組的快速鍵看到
     // contenteditable 會自己讓開）。沒在編輯：E＝進入編輯模式（Jimmy 2026-12-01；封存改 A）
     win.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
@@ -601,7 +696,7 @@
         if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
           e.preventDefault(); e.stopImmediatePropagation(); save(); return;
         }
-        if (e.key === 'Enter' && inBlock(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+        if (e.key === 'Enter' && inBlock(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); insertAtSelection('\n'); return; }
         return;
       }
       if (e.key !== 'e' && e.key !== 'E') return;
@@ -622,7 +717,7 @@
   }
 
   const api = {
-    attach, changedHighlights, diffText, mergeHunks, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
+    attach, changedHighlights, diffText, mergeHunks, piecesOf, blockText, textFragment, FILLER_ATTR, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
     editableBlocks, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
   };
   if (typeof module !== 'undefined' && module.exports) {
