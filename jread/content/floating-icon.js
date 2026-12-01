@@ -1164,7 +1164,7 @@
 
   // v3.13.2：一般網站的 J 可沿左緣上下拖（Jimmy 2026-12-01「請讓 JRead extension icon 能在左側上下拖動，
   // 拖到最下方就是目前位置」）。水平位置照舊固定（離左＝articleFabEdges().side），只有垂直可動：
-  // floatingIconY 0–1（storage.sync），1＝最下方＝v3.7.0 起的固定左下角位置（離底＝ed.bottom＋底部安全區域，
+  // floatingIconY 0–1（每台裝置各自記：settings-defaults 的本機設定 deviceSettings，不跨裝置同步），1＝最下方＝v3.7.0 起的固定左下角位置（離底＝ed.bottom＋底部安全區域，
   // 預設值），0＝最上方（離頂＝ed.top；iPadOS 至少 CORNER_DEADZONE_PX，上方角落是系統手勢區）。
   // 用 bottom 定位：y＝1 時跟舊公式一字不差，拖到最下方就是原位置。
   // 新欄位、不沿用 floatingIconPos——那是 v3.7.0 前舊懸浮按鈕的拖移位置（含右緣），沿用會讓 J 跳回舊位置
@@ -1205,7 +1205,7 @@
     menuEl.classList.remove('side-right');
   }
   function persistSitePos() {
-    try { browser.storage.sync.set({ floatingIconY: siteY }); } catch (_e) {}
+    try { if (PROFILES && PROFILES.writeDevice) PROFILES.writeDevice({ floatingIconY: siteY }).catch(() => {}); } catch (_e) {}
   }
 
   function applyPos(p) {
@@ -1519,6 +1519,19 @@
 
   // ─── 初始化：讀 storage + onChanged 即時生效 ─────────────────────────────
   function applySitePosIf(v) { if (SITE_FAB) applySitePos(v); }
+  // v3.13.2：J 大小與位置每台裝置各自記（本機設定 deviceSettings）。大小沒存過本機值時退回 sync 的
+  // floatingIconSize（升級前的共用值）；位置只存在本機設定。拖移中不搬動
+  function refreshDeviceUi() {
+    const readDev = PROFILES && PROFILES.readDevice ? PROFILES.readDevice() : Promise.resolve(undefined);
+    Promise.all([
+      Promise.resolve(browser.storage.sync.get(['floatingIconSize'])).catch(() => ({})),
+      readDev
+    ]).then(([s, raw]) => {
+      const d = PROFILES && PROFILES.sanitizeDevice ? PROFILES.sanitizeDevice(raw) : {};
+      applySize(d.floatingIconSize || (s && s.floatingIconSize));
+      if (!(press && press.moved)) applySitePosIf(d.floatingIconY);
+    }).catch(() => {});
+  }
   // v1.7.43 T9：fallback 語意必須與正典 resolveFloatingIconEnabled 一致——
   // 「未設過（非 boolean）一律預設開」（v0.8.158）。舊 fallback `v === true`
   // 語意相反：settings-defaults 缺席時未設過的使用者會看不到懸浮按鈕。
@@ -1541,12 +1554,12 @@
       applySize(s.floatingIconSize);
       applyOpacity(s.floatingIconOpacity);
       applyPos(s.floatingIconPos);
-      applySitePosIf(s.floatingIconY);
       applyEnabled(RESOLVE(s.floatingIcon));
       applyStorageService(s.storageService);
       applyJreaderUrl(s.jreaderUrl);
       applyProfiles(s.profiles);
       applyActiveProfile(s.activeProfile);
+      refreshDeviceUi();
     }).catch(applyDefaults);
   } catch (_e) {
     applyDefaults();
@@ -1554,6 +1567,8 @@
 
   browser.storage.onChanged.addListener((changes, area) => {
     scheduleSiteTheme(300);   // v3.7.2：換主題等設定 → styler 重套後重讀 J 的配色
+    // v3.13.2：本機設定（J 大小 / 位置；擴充在 local、App 在 sync）變了
+    if (PROFILES && PROFILES.deviceChangeOf && PROFILES.deviceChangeOf(changes, area)) refreshDeviceUi();
     if (area === 'local') {
       if (PROFILES && changes[PROFILES.STATE_KEY]) applyProfileState(changes[PROFILES.STATE_KEY].newValue);
       return;
@@ -1562,8 +1577,7 @@
     if (changes.floatingIcon) applyEnabled(RESOLVE(changes.floatingIcon.newValue));
     if (changes.floatingIconOpacity) applyOpacity(changes.floatingIconOpacity.newValue);
     if (changes.floatingIconPos) applyPos(changes.floatingIconPos.newValue);
-    if (changes.floatingIconY && !(press && press.moved)) applySitePosIf(changes.floatingIconY.newValue);
-    if (changes.floatingIconSize) applySize(changes.floatingIconSize.newValue);
+    if (changes.floatingIconSize) refreshDeviceUi();   // v3.13.2：sync 值只是退路，這台的本機設定優先
     if (changes.mouseRevealButtons) applyMouseReveal(changes.mouseRevealButtons.newValue);
     if (changes.storageService) applyStorageService(changes.storageService.newValue);
     if (changes.jreaderUrl) applyJreaderUrl(changes.jreaderUrl.newValue);

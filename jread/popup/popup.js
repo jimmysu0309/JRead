@@ -369,6 +369,9 @@ let settingsReady = false;
 let flatLayout = {};    // storage.sync 的 flat 版面欄位＝「自訂」那一組
 let localState = null;  // storage.local profileState：null = 自訂；{ name, draft } = 套用中
 let pendingLocal;       // 待寫入 storage.local 的 profileState（undefined = 沒有待寫）
+// v3.13.2：本機設定（字級；PROFILES.DEVICE_KEYS）——沒套用設定檔時字級寫這裡、不進 sync。
+// flatLayout 是「這台的自訂組」＝sync flat ⊕ 本機設定
+let pendingDevice = {};
 
 // v0.7.143：debounce storage.sync.set 防 browser.storage.sync quota 踩線。
 // 連點 stepper（fontSize 12-32 跨 20 step、contentWidth 480-1200 跨 18 step）
@@ -384,7 +387,8 @@ let pendingPatch = {};
 function commitSave() {
   const hasSync = Object.keys(pendingPatch).length > 0;
   const hasLocal = pendingLocal !== undefined;
-  if (!hasSync && !hasLocal) return;
+  const hasDevice = Object.keys(pendingDevice).length > 0;
+  if (!hasSync && !hasLocal && !hasDevice) return;
   // v1.9.22（review E-5）：storage.sync.get 還沒 resolve 時不知道這台裝置有沒有套用
   // 設定檔，pendingPatch 裡的版面欄位還沒分流——此時 commit 會繞過 routeLayoutPatch
   // 直寫 sync flat（套用中設定檔的裝置：content 端 effective 被快照蓋住「等於沒反應」，
@@ -393,8 +397,10 @@ function commitSave() {
   if (!settingsReady) { saveTimer = null; return; }
   const patch = pendingPatch;
   const local = pendingLocal;
+  const device = pendingDevice;
   pendingPatch = {};
   pendingLocal = undefined;
+  pendingDevice = {};
   saveTimer = null;
   try {
     // v0.8.35：MV3 promise 模式下 set() 失敗（QuotaExceeded / 寫入頻率超限）是
@@ -407,6 +413,10 @@ function commitSave() {
     // v1.9.14：本機套用狀態（哪一組 + 草稿）寫 storage.local，不進 sync
     if (hasLocal && browser.storage.local) {
       const p = browser.storage.local.set({ [PROFILES.STATE_KEY]: local });
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    if (hasDevice && PROFILES) {
+      const p = PROFILES.writeDevice(device);
       if (p && typeof p.catch === 'function') p.catch(() => {});
     }
   } catch (_) { /* callback 模式（無 promise 回傳）的同步 throw 兜底 */ }
@@ -439,7 +449,15 @@ function save(patch) {
     localState = r.local[PROFILES.STATE_KEY];
     pendingLocal = localState;
     if (r.sync) Object.assign(pendingPatch, r.sync);
+    if (r.device) Object.assign(pendingDevice, r.device);
+  } else if (st && PROFILES) {
+    // 自訂：字級等本機項目進本機設定，其餘照舊寫 sync flat
+    Object.assign(flatLayout, PROFILES.snapshot(patch));
+    const sp = PROFILES.splitDevice(patch);
+    Object.assign(pendingPatch, sp.rest);
+    Object.assign(pendingDevice, sp.device);
   } else {
+    // 設定還沒載回（不知道有沒有套用設定檔）：先整包累積，載入完成時 save(early) 重新分流
     if (PROFILES) Object.assign(flatLayout, PROFILES.snapshot(patch));
     Object.assign(pendingPatch, patch);
   }
@@ -488,15 +506,17 @@ document.addEventListener('visibilitychange', () => {
 
 Promise.all([
   browser.storage.sync.get(DEFAULT_SETTINGS),
-  window.__JReadProfiles ? window.__JReadProfiles.readLocalState() : Promise.resolve(undefined)
-]).then(([values, rawLocal]) => {
+  window.__JReadProfiles ? window.__JReadProfiles.readLocalState() : Promise.resolve(undefined),
+  window.__JReadProfiles ? window.__JReadProfiles.readDevice() : Promise.resolve(undefined)
+]).then(([values, rawLocal, rawDevice]) => {
   // v0.8.36：popup 開啟瞬間使用者已點擊的變更（Promise resolve 前累積在
   // pendingPatch、尚未 commit）不可被 storage 舊值蓋回 UI。v1.9.14：改成載入後
   // 重跑一次 save()——那批變更是在不知道套用狀態下累積的，要重新分流落點。
   const early = pendingPatch;
   pendingPatch = {};
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  const synced = { ...DEFAULT_SETTINGS, ...values };
+  // v3.13.2：疊上這台的本機設定（字級）——「自訂」組在這台看到的就是 sync ⊕ 本機
+  const synced = PROFILES ? PROFILES.overlayDevice({ ...DEFAULT_SETTINGS, ...values }, rawDevice) : { ...DEFAULT_SETTINGS, ...values };
   if (PROFILES) {
     // rawLocal === undefined（本機從未選過）時 resolveState 退回舊欄位
     // sync.activeProfile，升級當下 select 與版面都不變
@@ -515,7 +535,7 @@ Promise.all([
   // 相對操作以預設為基準是唯一可行 fallback，不可讓 stepper 永久卡死
   settingsReady = true;
   // v1.9.22（E-5）：ready 前被 commitSave 擋下的 pendingPatch 要重新排程，否則會卡到 pagehide
-  if (Object.keys(pendingPatch).length || pendingLocal !== undefined) scheduleCommit();
+  if (Object.keys(pendingPatch).length || pendingLocal !== undefined || Object.keys(pendingDevice).length) scheduleCommit();
 });
 
 for (const btn of themeBtns) {
@@ -882,6 +902,12 @@ if (PROFILES && profileSelect && profileSaveBtn && profileDeleteBtn && profileNa
       if (area === 'local' && PROFILES.STATE_KEY in changes && pendingLocal === undefined) {
         const raw = changes[PROFILES.STATE_KEY].newValue;
         localState = raw && typeof raw === 'object' ? raw : null;
+        touched = true;
+      }
+      // v3.13.2：本機設定被別的 context 改了（設定頁、網頁版 / App 經橋寫進來）→ 自訂組跟著更新
+      const dc = PROFILES.deviceChangeOf(changes, area);
+      if (dc && !Object.keys(pendingDevice).length) {
+        Object.assign(flatLayout, PROFILES.sanitizeDevice(dc.value));
         touched = true;
       }
       if (!touched || !settingsReady) return;

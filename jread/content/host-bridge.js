@@ -43,6 +43,11 @@
   if (!Array.isArray(KEYS) || !api || !api.storage || !api.storage.sync) return;
   const ALLOWED = new Set(KEYS);
   const ORIGIN = location.origin;
+  // v3.13.2：本機設定（字級、J 大小 / 位置；settings-defaults DEVICE_SETTINGS_KEY）。擴充這邊存 storage.local、
+  // 網頁版存它自己的 sync（localStorage，本來就只在這台），經這座橋互轉同一個鍵——同一台電腦的擴充與網頁版
+  // 用同一份本機設定，但不經 storage.sync 跨裝置。鍵名列在 HOST_BRIDGE_SYNC_KEYS（白名單單一資料源）
+  const DEVICE_KEY = (globalThis.__JReadProfiles && globalThis.__JReadProfiles.DEVICE_KEY) || 'deviceSettings';
+  const localArea = api.storage.local || null;
 
   // 擴充工具列 popup 問「這頁的閱讀狀態」時回答「這是 JRead 網頁版」：namespace.js 已讓位、沒有
   // main.js 回 GET_READER_STATE，popup 會以為是一般網頁而露出「啟動閱讀模式 / 進入 Reader」
@@ -108,6 +113,12 @@
     }
     if (k === 'activeProfile') return v === null || typeof v === 'string' ? v : undefined;
     if (k === 'floatingIcon') return typeof v === 'boolean' ? v : undefined;
+    if (k === DEVICE_KEY) {
+      const P = globalThis.__JReadProfiles;
+      if (!v || typeof v !== 'object' || Array.isArray(v) || !P || typeof P.sanitizeDevice !== 'function') return undefined;
+      const d = P.sanitizeDevice(v);
+      return Object.keys(d).length ? d : undefined;
+    }
     if (k === 'floatingIconPos') {
       return v && typeof v === 'object' && (v.edge === 'left' || v.edge === 'right') && typeof v.offsetY === 'number' && isFinite(v.offsetY)
         ? { edge: v.edge, offsetY: v.offsetY } : undefined;
@@ -131,8 +142,12 @@
     try { window.postMessage(Object.assign({ [BRIDGE]: 1, from: 'ext', type }, payload), ORIGIN); } catch (_) { /* */ }
   }
   function sendSnapshot() {
-    return Promise.resolve(api.storage.sync.get(KEYS)).then((items) => {
-      post('snapshot', { items: pick(items), keys: KEYS.slice() });
+    const readDevice = localArea ? Promise.resolve(localArea.get(DEVICE_KEY)).catch(() => ({})) : Promise.resolve({});
+    return Promise.all([Promise.resolve(api.storage.sync.get(KEYS)), readDevice]).then(([items, dev]) => {
+      const out = pick(items);
+      delete out[DEVICE_KEY];   // sync 裡不該有這個鍵；以擴充 local 那份為準
+      if (dev && dev[DEVICE_KEY] !== undefined) out[DEVICE_KEY] = dev[DEVICE_KEY];
+      post('snapshot', { items: out, keys: KEYS.slice() });
     }).catch(() => {});
   }
 
@@ -157,8 +172,15 @@
     pendingRemove.clear();
     for (const k of Object.keys(items)) ownWrites.set(k, JSON.stringify(items[k]));
     for (const k of keys) ownWrites.set(k, REMOVED);
+    // 本機設定寫擴充的 storage.local，其餘寫 sync
+    if (DEVICE_KEY in items) {
+      if (localArea) Promise.resolve(localArea.set({ [DEVICE_KEY]: items[DEVICE_KEY] })).catch(() => {});
+      delete items[DEVICE_KEY];
+    }
+    const syncRemove = keys.filter((k) => k !== DEVICE_KEY);
+    if (syncRemove.length !== keys.length && localArea) Promise.resolve(localArea.remove(DEVICE_KEY)).catch(() => {});
     if (Object.keys(items).length) Promise.resolve(api.storage.sync.set(items)).catch(() => {});
-    if (keys.length) Promise.resolve(api.storage.sync.remove(keys)).catch(() => {});
+    if (syncRemove.length) Promise.resolve(api.storage.sync.remove(syncRemove)).catch(() => {});
   }
   function scheduleFlush() {
     if (flushTimer) clearTimeout(flushTimer);
@@ -205,11 +227,13 @@
     });
     if (api.storage.onChanged && typeof api.storage.onChanged.addListener === 'function') {
       api.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'sync') return;
+        // 本機設定只看擴充 local 那份；sync 那邊的同名鍵（不該有）不轉
+        if (area !== 'sync' && !(area === 'local' && changes && DEVICE_KEY in changes)) return;
         const items = {};
         const removed = [];
         for (const k of Object.keys(changes || {})) {
           if (!ALLOWED.has(k)) continue;
+          if ((k === DEVICE_KEY) !== (area === 'local')) continue;
           if (isOwnEcho(k, changes[k])) continue; // 網頁版剛寫的值，網頁版已經是這個值
           if ('newValue' in changes[k]) items[k] = changes[k].newValue;
           else removed.push(k);
