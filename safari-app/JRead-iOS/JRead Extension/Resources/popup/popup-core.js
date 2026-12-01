@@ -1494,7 +1494,8 @@
 
   // v3.12.0：export 的 book → 重點頁要的文章資訊。Readwise 與 JReader 同名欄位：title（readable_title 優先）/
   // author / source_url / cover_image_url / summary / document_note；JReader 另有 site_name / published_date /
-  // saved_at / trashed_at（Readwise 沒有＝null）。空字串一律當 null，字串以外的值不收
+  // saved_at / trashed_at / reader_url（這篇在 JReader 網頁版的網址，v3.12.1）（Readwise 沒有＝null）。空字串一律當 null，
+  // 字串以外的值不收
   function exportBookMeta(b) {
     const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
     return {
@@ -1507,7 +1508,8 @@
       note: str(b.document_note),
       published_date: str(b.published_date),
       saved_at: str(b.saved_at),
-      trashed_at: str(b.trashed_at)
+      trashed_at: str(b.trashed_at),
+      reader_url: str(b.reader_url)
     };
   }
 

@@ -45,9 +45,20 @@
     return isNaN(t) ? null : t;
   }
 
-  // 快取 → 每篇一筆 { id, meta, highlights: [{ id, text, offset, at }], lastAt, savedAt, count }。
-  // 重點依在文中的位置排（offset 沒有的排後面、再依畫的時間）；空字的重點不列；垃圾桶裡的文章不列
-  function buildEntries(cache, HL) {
+  // v3.12.1：這篇在稍後閱讀服務裡的網址（Markdown 標題連結）。JReader＝伺服器 export 給的 reader_url（網址形狀只在
+  // JReader 端一處決定：src/store.ts readerUrl）；Readwise＝Reader 文件頁（export 沒給，文件 id 組出）；其他沒有
+  const READWISE_READ_URL = 'https://read.readwise.io/read/';
+  function articleLinkOf(docId, meta, service) {
+    if (meta && meta.reader_url) return String(meta.reader_url);
+    if (service === 'readwise' && docId) return READWISE_READ_URL + encodeURIComponent(docId);
+    return null;
+  }
+
+  // 快取 → 每篇一筆 { id, meta, link, highlights: [{ id, text, offset, at }], lastAt, savedAt, count }。
+  // 重點依在文中的位置排（offset 沒有的排後面、再依畫的時間）；空字的重點不列；垃圾桶裡的文章不列。
+  // opts.service：決定 link（articleLinkOf）
+  function buildEntries(cache, HL, opts) {
+    const service = opts && opts.service;
     const out = [];
     const docs = (cache && cache.docs) || {};
     const metas = (cache && cache.meta) || {};
@@ -69,7 +80,7 @@
       });
       let lastAt = null;
       for (const h of hs) { const t = timeOf(h.at); if (t != null && (lastAt == null || t > lastAt)) lastAt = t; }
-      out.push({ id: docId, meta, highlights: hs, lastAt, savedAt: timeOf(meta.saved_at), count: hs.length });
+      out.push({ id: docId, meta, link: articleLinkOf(docId, meta, service), highlights: hs, lastAt, savedAt: timeOf(meta.saved_at), count: hs.length });
     }
     return out;
   }
@@ -142,11 +153,19 @@
     }).join('\n');
   }
 
-  // 一篇的內文段落。level＝標題層級（單篇檔 1、全部匯出 2）
+  // Markdown 連結文字裡的方括號、反斜線要跳脫，否則連結斷掉
+  const mdLinkText = (t) => String(t).replace(/([\\\[\]])/g, '\\$1');
+  // 網址裡的空白與括號會截斷 Markdown 連結，編碼掉
+  //（encodeURIComponent 不編括號，自己轉 %XX）
+  const mdLinkUrl = (u) => String(u).replace(/[\s()<>]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0'));
+
+  // 一篇的內文段落。level＝標題層級（單篇檔 1、全部匯出 2）。v3.12.1：標題連到這篇在 JReader（Readwise）的網址
+  //（Jimmy 2026-12-01「請在重點檔案的文章標題嵌入 JReader 的文章 URL」），沒有網址就是純文字
   function entrySection(entry, level) {
     const m = entry.meta || {};
     const h = '#'.repeat(level);
-    const lines = [h + ' ' + (m.title || '（沒有標題）')];
+    const title = m.title || '（沒有標題）';
+    const lines = [h + ' ' + (entry.link ? '[' + mdLinkText(title) + '](' + mdLinkUrl(entry.link) + ')' : title)];
     const info = [];
     const by = bylineOf(m);
     if (by) info.push(by);
@@ -170,6 +189,7 @@
     const site = siteOf(m);
     if (site) fm.push('site: ' + yamlStr(site));
     if (m.source_url) fm.push('url: ' + yamlStr(m.source_url));
+    if (entry.link) fm.push('reader: ' + yamlStr(entry.link));
     const pub = formatDate(m.published_date);
     if (pub) fm.push('published: ' + pub);
     const saved = formatDate(m.saved_at);
@@ -188,11 +208,20 @@
     return head.join('\n') + '\n\n---\n\n' + parts.join('\n\n---\n\n') + '\n';
   }
 
-  // 檔名：拿掉檔案系統不收的字元、收斂空白、太長截斷
-  function safeFileName(title, fallback) {
+  // 檔名：拿掉檔案系統不收的字元、收斂空白、太長截斷（max 預設 80 字）
+  function safeFileName(title, fallback, max) {
+    const limit = max || 80;
     let n = String(title || '').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (n.length > 80) n = n.slice(0, 80).trim();
+    if (n.length > limit) n = n.slice(0, limit).trim();
     return (n || fallback || 'JRead') + '.md';
+  }
+
+  // v3.12.1：單篇檔名＝「標題 - 重點 匯出日期.md」（Jimmy 2026-12-01「檔名是文章名稱，會被誤會為全文，檔名請加入
+  // highlight 及日期」）。標題放前面：資料夾裡跟同一篇的其他檔案排在一起、Obsidian 筆記名也好認；「重點」標明不是全文，
+  // 跟「匯出全部」的「JRead 重點 日期.md」同一個字。標題截 60 字，整個檔名不會太長
+  function entryFileName(entry, now) {
+    const base = safeFileName(entry && entry.meta && entry.meta.title, '文章', 60).replace(/\.md$/, '');
+    return base + ' - 重點 ' + formatDate(now == null ? Date.now() : now) + '.md';
   }
 
   // ---- 匯出動作（複製 / 下載 / App 分享）-------------------------------------------
@@ -424,7 +453,7 @@
         const ok = await copyText(entryMarkdown(entry), win, doc);
         toast(ok ? '已複製這篇的重點' : '複製失敗', ok ? 'success' : 'error');
       },
-      save: (entry) => exportText(entryMarkdown(entry), safeFileName(entry.meta && entry.meta.title, 'JRead 重點'))
+      save: (entry) => exportText(entryMarkdown(entry), entryFileName(entry))
     };
     exportBtn.addEventListener('click', () => {
       const list = visible();
@@ -460,7 +489,7 @@
     }
 
     function setCache(cache) {
-      const next = buildEntries(cache, HL);
+      const next = buildEntries(cache, HL, { service });
       const sig = JSON.stringify(next.map((e) => [e.id, e.meta, e.highlights]));
       entries = next;
       if (sig === lastSig) return false;
@@ -518,7 +547,7 @@
   const api = {
     TAB_ID, SORT_KEY, BACK_KEY, PAGE_SIZE, SORTS,
     plainText, buildEntries, canSortBySaved, sortEntries, siteOf, filterEntries, formatDate, bylineOf,
-    entrySection, entryMarkdown, allMarkdown, safeFileName, copyText, downloadText, backHrefFor, articleHref,
+    entrySection, entryMarkdown, allMarkdown, safeFileName, entryFileName, articleLinkOf, copyText, downloadText, backHrefFor, articleHref,
     createEntryCard, mount
   };
 
