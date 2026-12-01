@@ -1438,10 +1438,13 @@
   // 增量：回「這段時間有變動的文章」底下的**全部**重點（含已刪除、is_deleted=true），
   // 呼叫端可整篇替換；不給＝全量（不帶已刪除）。只收 Reader 來源（book 有
   // external_id）的文章。回 { ok:true, docs: { <Reader 文件 id>: [{ id, content,
-  // offset, deleted }] } }。中途任何一頁失敗就整批回失敗（半套結果不能拿來整篇替換）。
+  // offset, deleted, createdAt }] }, meta: { <Reader 文件 id>: 文章資訊 } }。中途任何一頁
+  // 失敗就整批回失敗（半套結果不能拿來整篇替換）。
+  // v3.12.0（文章重點頁）：meta＝book 上的文章資訊（exportBookMeta），createdAt＝畫重點的時間
   async function exportReaderHighlights({ token, base, updatedAfter, fetchImpl, timeoutMs, maxPages } = {}) {
     const limitPages = typeof maxPages === 'number' && maxPages > 0 ? maxPages : 50;
     const docs = {};
+    const meta = {};
     let cursor = null;
     for (let page = 0; page < limitPages; page++) {
       const r = await readwiseRequest({
@@ -1469,20 +1472,43 @@
       for (const b of books) {
         if (!b || !b.external_id) continue;
         const list = docs[b.external_id] || (docs[b.external_id] = []);
+        meta[b.external_id] = exportBookMeta(b);
         for (const h of Array.isArray(b.highlights) ? b.highlights : []) {
           if (!h || !h.external_id) continue;
+          const at = typeof h.highlighted_at === 'string' && h.highlighted_at ? h.highlighted_at
+            : (typeof h.created_at === 'string' && h.created_at ? h.created_at : null);
           list.push({
             id: String(h.external_id),
             content: typeof h.text === 'string' ? h.text : '',
             offset: h.location_type === 'offset' && typeof h.location === 'number' ? h.location : null,
-            deleted: !!(h.is_deleted || b.is_deleted)
+            deleted: !!(h.is_deleted || b.is_deleted),
+            createdAt: at
           });
         }
       }
-      if (!data.nextPageCursor) return { ok: true, docs };
+      if (!data.nextPageCursor) return { ok: true, docs, meta };
       cursor = data.nextPageCursor;
     }
     return { ok: false, error: 'TOO_MANY_PAGES' };
+  }
+
+  // v3.12.0：export 的 book → 重點頁要的文章資訊。Readwise 與 JReader 同名欄位：title（readable_title 優先）/
+  // author / source_url / cover_image_url / summary / document_note；JReader 另有 site_name / published_date /
+  // saved_at / trashed_at（Readwise 沒有＝null）。空字串一律當 null，字串以外的值不收
+  function exportBookMeta(b) {
+    const str = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    return {
+      title: str(b.readable_title) || str(b.title),
+      author: str(b.author),
+      site_name: str(b.site_name),
+      source_url: str(b.source_url),
+      image_url: str(b.cover_image_url),
+      summary: str(b.summary),
+      note: str(b.document_note),
+      published_date: str(b.published_date),
+      saved_at: str(b.saved_at),
+      trashed_at: str(b.trashed_at)
+    };
   }
 
   // v0.8.74：驗證 Gemini API key 是否有效。打 models list 端點（GET，不送內文、
@@ -2065,6 +2091,7 @@
     createReaderHighlight,
     deleteReaderDocument,
     exportReaderHighlights,
+    exportBookMeta,
     // v1.6.0：儲存服務 dispatcher（服務無關抽象層）
     resolveServiceCredentials,
     serviceLabel,

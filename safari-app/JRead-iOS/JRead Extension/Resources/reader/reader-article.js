@@ -786,7 +786,8 @@
         return;
       }
       // review D-06：tab＝來源分頁 id，E 鍵封存用它查這個分頁可不可封存
-      const ctx = { NS, doc, PC, service, creds, backHref, tab: params.get('tab') };
+      // v3.12.0：hl＝文章重點頁點進來的那條重點 id（進場後跳過去，jumpToHighlight）
+      const ctx = { NS, doc, PC, service, creds, backHref, tab: params.get('tab'), jumpHl: params.get('hl') || '' };
       const fetchT0 = Date.now();
       // v3.4.7：這篇存在本機的圖（App 離線預載；沒有就空 Map），永不 reject
       const cachedImages = (c) => (c && c.store && typeof c.store.getImages === 'function'
@@ -1049,9 +1050,64 @@
             logApplied(true);
           }
           watchLayoutMode(NS, global.browser);
+          if (ctx.jumpHl) jumpToHighlight(container, ctx.jumpHl, hl, { NS, doc, win: global });
         }, onEnterFailed);
     }
   }
+
+  // v3.12.0：文章重點頁點某條重點進來（article.html?hl=<重點 id>）——版型套好、重點標上之後跳到那條重點，
+  // 閃一下讓眼睛找得到。重點還沒標上（第一次開、快取沒有）就等這篇的重點同步完再找；找不到不動、跳 toast。
+  // 搬位置交給 position-memory jumpTo：取消進場還原（不被拉回上次讀到的地方）、跳轉不算閱讀進度（比照搜尋）。
+  // 翻頁模式跳到重點開頭所在的那一頁（paged-mode pageOfRanges，搜尋內文同一支）；捲動模式捲到畫面上方 30% 處。
+  // 同一頁只跳一次（快取版與新資料各畫一次時不重跳）。回 Promise<boolean>＝有沒有跳到。deps 供 spec 注入
+  const HL_FLASH_ATTR = 'data-jread-hl-flash';
+  const HL_FLASH_MS = 2200;
+  let hlJumpDone = false;
+  function revealElement(el, NS, win) {
+    const P = NS && NS.pagedMode;
+    if (P && typeof P.isInstalled === 'function' && P.isInstalled() && typeof P.pageOfRanges === 'function' && typeof P.goToPage === 'function') {
+      const range = el.ownerDocument.createRange();
+      range.selectNodeContents(el);
+      const page = P.pageOfRanges([range])[0];
+      const pos = typeof P.getPosition === 'function' ? P.getPosition() : null;
+      if (page != null && (!pos || pos.idx !== page)) P.goToPage(page);
+      return;
+    }
+    const r = el.getBoundingClientRect();
+    const top = Math.max(0, (win.scrollY || 0) + r.top - (win.innerHeight || 0) * 0.3);
+    try { win.scrollTo({ top, behavior: 'auto' }); } catch (_) { win.scrollTo(0, top); }
+  }
+  function jumpToHighlight(container, hlId, hl, deps) {
+    const d = deps || {};
+    const NS = d.NS || global.__JRead;
+    const doc = d.doc || global.document;
+    const win = d.win || global;
+    const HLM = d.HL || global.__JReadReaderHighlights;
+    if (!hlId || hlJumpDone || !container || !HLM || !HLM.HL_ATTR) return Promise.resolve(false);
+    const marks = () => Array.from(container.querySelectorAll('[' + HLM.HL_ATTR + ']')).filter((m) => m.getAttribute(HLM.HL_ATTR) === hlId);
+    const go = () => {
+      const all = marks();
+      if (!all.length || hlJumpDone) return false;
+      hlJumpDone = true;
+      const PMem = NS && NS.positionMemory;
+      const apply = () => revealElement(all[0], NS, win);
+      if (PMem && typeof PMem.jumpTo === 'function') PMem.jumpTo(apply); else apply();
+      for (const m of all) m.setAttribute(HL_FLASH_ATTR, '');
+      win.setTimeout(() => { for (const m of all) m.removeAttribute(HL_FLASH_ATTR); }, HL_FLASH_MS);
+      rlog('跳到重點', { hl: hlId, marks: all.length });
+      return true;
+    };
+    if (go()) return Promise.resolve(true);
+    const ready = hl && hl.ready && typeof hl.ready.then === 'function' ? hl.ready : Promise.resolve(null);
+    return ready.then(() => {
+      if (go()) return true;
+      if (!hlJumpDone && NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show('在文章裡找不到這條重點', { kind: 'info' });
+      rlog('跳到重點：找不到', { hl: hlId }, 'warn');
+      return false;
+    }, () => false);
+  }
+  api.jumpToHighlight = jumpToHighlight;
+  api.resetHighlightJumpForTest = () => { hlJumpDone = false; };
 
   // v3.4.0：重新抓取這篇（Jimmy 2026-11-25「單篇文章加入從稍後閱讀重抓」）。文章頁先讀本機
   // 文章快取，服務端內容更新過（重新解析、修過內文）但 updated_at 沒變時快取一直沿用舊版。

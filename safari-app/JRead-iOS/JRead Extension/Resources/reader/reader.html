@@ -368,6 +368,11 @@
   }
   .jr-trash-link:hover { color: var(--text); }
   .jr-trash-link[hidden], .jr-searching .jr-trash-link, .jr-trash-head[hidden] { display: none; }
+  /* v3.12.0：清單最底部的淡色連結一列（文章重點、垃圾桶），兩個都在時並排 */
+  .jr-foot { display: flex; justify-content: center; align-items: baseline; gap: 20px; margin: 28px 0 0; }
+  .jr-foot .jr-trash-link { margin: 0; }
+  .jr-foot:not(:has(> :not([hidden]))) { display: none; }
+  a.jr-trash-link { text-decoration: underline; }
   .jr-trash-head { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
   .jr-trash-title { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; align-items: baseline;
     font-size: 15px; font-weight: 700; white-space: nowrap; }
@@ -397,6 +402,49 @@
   .jr-tagmenu-item.is-on { color: var(--link); font-weight: 600; }
   .jr-tagmenu-item.is-active { background: var(--line); } /* v3.4.4：打字時預設選到的那個，Enter 選它 */
   .jr-tagmenu-empty { padding: 8px 12px; font-size: 13px; color: var(--muted); }
+  /* v3.12.0：文章重點頁（reader-hl-page.js）。上方列沿用垃圾桶的 .jr-trash-head；搜尋框沿用 .jr-search、排序沿用 .jr-sort */
+  .jr-hl-export { color: var(--text); }
+  .jr-hl-export:disabled { opacity: .45; cursor: default; }
+  .jr-hl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 10px; }
+  .jr-hl-search { flex: 1 1 220px; }
+  .jr-hl-sort[hidden] { display: none; }
+  .jr-hl-stat { font-size: 13px; color: var(--muted); margin: 0 0 10px 2px; }
+  .jr-hl-stat:empty { display: none; }
+  .jr-hl-card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 10px;
+    font-family: var(--jr-feed-font, inherit);
+  }
+  .jr-hl-head { display: flex; gap: 14px; align-items: center; text-decoration: none; color: inherit; }
+  .jr-hl-head:hover .jr-card-title { text-decoration: underline; text-underline-offset: 3px; }
+  .jr-hl-thumb { width: 64px; height: 64px; border-radius: 8px; }
+  .jr-hl-summary {
+    margin: 10px 0 0; font-size: calc(13.5px * var(--jr-feed-scale, 1)); line-height: 1.6; color: var(--muted);
+    white-space: pre-line; cursor: pointer;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .jr-hl-summary[data-open="1"] { display: block; -webkit-line-clamp: unset; }
+  .jr-hl-note { margin: 10px 0 0; font-size: calc(13.5px * var(--jr-feed-scale, 1)); line-height: 1.6; color: var(--text); white-space: pre-line; }
+  .jr-hl-note-label {
+    display: inline-block; margin-right: 6px; padding: 0 6px; border: 1px solid var(--muted); border-radius: 5px;
+    font-size: 11px; font-weight: 700; line-height: 16px; color: var(--muted); vertical-align: 1px;
+  }
+  .jr-hl-items { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  /* 每條重點：左側重點黃的粗線＋正文字色（色＋線雙通道，不只靠顏色），點了開文章跳到這條 */
+  .jr-hl-item {
+    display: block; padding: 2px 0 2px 12px; border-left: 3px solid #ffc800;
+    color: var(--text); text-decoration: none; white-space: pre-line; overflow-wrap: anywhere;
+    font-size: calc(15px * var(--jr-feed-scale, 1)); line-height: 1.65;
+  }
+  .jr-hl-item:hover { background: rgba(255, 200, 0, .12); }
+  .jr-hl-foot { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; padding-top: 8px; border-top: 1px solid var(--line); }
+  .jr-hl-count { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .jr-hl-btn {
+    flex: 0 0 auto; height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: transparent; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .jr-hl-btn:hover { border-color: var(--muted); }
+  @media (pointer: coarse) { .jr-hl-btn { height: 34px; padding: 0 14px; font-size: 14px; } }
+
   /* iOS 聚焦字級小於 16px 的輸入框會自動放大整頁、收起鍵盤也不縮回（v3.1.1，3.1.0 搜尋框 15px、
      多選標籤框 13px 在 iPhone 上中招）。觸控裝置一律 16px，電腦上維持原本字級。
      新增輸入框要加進這裡（forcing：jreader-ios-touch.spec 掃 reader 模組建立的每個 input / textarea） */
@@ -451,6 +499,10 @@
   <script src="reader-info.js"></script>
   <!-- v3.1.0：快速鍵說明（? 鍵） -->
   <script src="reader-shortcuts.js"></script>
+  <!-- v3.12.0：文章重點頁（reader.html?tab=highlights）。重點快取與同步住 reader-highlights.js（文章頁同一份），
+       兩支都須在 reader-feed 前 -->
+  <script src="reader-highlights.js"></script>
+  <script src="reader-hl-page.js"></script>
   <script src="reader-feed.js"></script>
 </body>
 </html>

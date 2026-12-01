@@ -320,6 +320,9 @@
   // 都不寫——留在進搜尋前存的位置；關閉後使用者從那裡動了（翻頁 / 捲動超過容差）才解除，並算讀過（moved）
   let searchHold = false;
   let parkSpot = null;
+  // v3.12.0：文章重點頁點某條重點進來（article.html?hl=）——跳到那條重點（jumpTo）。跳過之後進場還原不再套
+  //（還原要等 storage 讀回來，可能比跳轉晚到，會把畫面拉回上次讀到的位置）
+  let jumped = false;
   let remoteSeen = null;   // v2.5.0：這個 session 的外部進度已知值 { rw, rwAt }（restore 決定、寫出後更新）
   let onPosition = null;   // v2.5.0：beginSession 傳入的回呼——每次寫本機記錄前通知目前位置
 
@@ -808,6 +811,7 @@
       // MutationObserver / ResizeObserver / resize listener（洩漏到下次進
       // reader 才拆）。同函式下方 reassert timer 本就有同款 guard，主路徑補齊。
       if (sessionKey !== key) return;
+      if (jumped) { if (map) memMap = map; return; } // v3.12.0：已經跳到重點，不再還原
       if (!map) {
         // storage 讀取失敗：本機記錄不可知，外部位置照套
         logRestore(null, fallbackEntry, fallbackEntry || null, true);
@@ -861,6 +865,7 @@
     touchDragging = false;
     searchHold = false;
     parkSpot = null;
+    jumped = false;
     resetBaseline(); // 沒有可還原的位置時，基準＝進場位置；有的話 applyWithReassert 會再重設
     remoteSeen = null;
     onPosition = opts && typeof opts.onPosition === 'function' ? opts.onPosition : null;
@@ -886,6 +891,7 @@
     baseline = null;
     searchHold = false;
     parkSpot = null;
+    jumped = false;
     sessionKey = null;
     articleEl = null;
     memMap = null; // 下次進場 restore 重新 seed（避免跨 session 用到舊快照）
@@ -911,6 +917,20 @@
     if (!searchHold) return;
     searchHold = false;
     parkSpot = sessionKey ? (readSpot() || { mode: 'none' }) : null;
+  }
+
+  // v3.12.0：程式跳轉（文章重點頁點某條重點進來，reader-article.js jumpToHighlight）。apply＝實際搬位置的函式。
+  // ① 取消進場還原：二次對位計時、翻頁重排時的錨點重量都清掉，還沒讀回來的 storage 還原也不再套（jumped）；
+  // ② 比照搜尋跳轉不算閱讀進度：跳完記成停放（parkSpot），使用者從那裡動了才開始算，沒動就離開＝進度留在原處。
+  // 沒有 session（位置記憶停用）時只搬位置
+  function jumpTo(apply) {
+    if (!sessionKey) { try { apply(); } catch (_) { /* */ } return; }
+    jumped = true;
+    if (reassertTimer) { clearTimeout(reassertTimer); reassertTimer = null; }
+    settle = null;
+    if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
+    try { apply(); } catch (_) { /* 搬不了就留在原處 */ }
+    parkSpot = readSpot() || { mode: 'none' };
   }
 
   // 設定即時變更（storage.onChanged）。改成 0 = 停用：停止追蹤（既有記錄
@@ -948,6 +968,7 @@
     endSession,
     setDays,
     holdForSearch,
+    jumpTo,
     isSearchHeld: () => searchHold || !!parkSpot,
     isTracking: () => !!sessionKey,
     STORAGE_KEY, DIAG_KEY, DEFAULT_DAYS, MAX_DAYS, MAX_ENTRIES, MIN_RATIO, REST_FRACTION, FALLBACK_LEAD_MIN, REMOTE_CHANGE_EPS,
