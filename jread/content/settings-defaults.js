@@ -173,7 +173,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // v0.8.154：懸浮按鈕（頁面邊緣常駐按鈕）的透明度（0.1–1.0）。
     // floatingIcon 啟用旗標本身是三態（未設過一律預設開，v0.8.158），由
     // __JReadResolveFloatingIconEnabled 在讀取邊界解析，不放此固定值；
-    // 位置 floatingIconPos 為 runtime 拖移狀態，由 floating-icon.js 直讀 storage。
+    // 位置 floatingIconPos / floatingIconY（v3.13.2）為 runtime 拖移狀態，由 floating-icon.js 直讀 storage。
     floatingIconOpacity: 0.7,
     // v0.8.156：懸浮按鈕尺寸。'small' = 視覺 16px / footprint 32px；'medium' = 視覺
     // 24px / footprint 40px（v0.8.166 新增、並改為**預設**，Jimmy 2026-06-23——原 small
@@ -397,7 +397,8 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   // 拖移位置），一律排除憑證（CREDENTIAL_SETTINGS_KEYS：各服務 token、JReader 網址、
   // Instapaper 帳號、Gemini key）——Jimmy 裁定檔案不含憑證，外流也不會洩漏，換電腦重填。
   // 匯出與匯入走同一份白名單（單一資料源），匯入時再逐欄驗型別，壞值略過不寫
-  const SETTINGS_EXPORT_EXTRA_KEYS = ['floatingIcon', 'floatingIconPos'];
+  // v3.13.2：加 floatingIconY（一般網站 J 沿左緣的垂直位置，0–1，1＝最下方）
+  const SETTINGS_EXPORT_EXTRA_KEYS = ['floatingIcon', 'floatingIconPos', 'floatingIconY'];
   const SETTINGS_FILE_KIND = 'jread-settings';
   function isTransferableSettingKey(k) {
     if (CREDENTIAL_SETTINGS_KEYS.indexOf(k) !== -1) return false;

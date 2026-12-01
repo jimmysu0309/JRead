@@ -760,7 +760,7 @@ if (browser.storage && browser.storage.onChanged) {
 //（各服務 token 與各家 AI API key——使用者貼過的憑證，重 reset 不該被洗掉；清單見 CREDENTIAL_SETTINGS_KEYS）。
 // 設定檔、自動啟動網域、自訂快速鍵都會清（v1.9.24 起三者同政策，說明文字點名）。
 // floatingIcon 三態回復為「未設過」（null → resolveFloatingIconEnabled 走預設開）、
-// floatingIconPos 拖移位置一併清掉。danger 雙態：第一次點進入確認狀態，
+// floatingIconPos / floatingIconY 拖移位置一併清掉。danger 雙態：第一次點進入確認狀態，
 // 4s 未再點自動還原，避免誤觸。
 const resetBtn = document.getElementById('resetDefaults');
 const resetStatusEl = document.getElementById('reset-status');
@@ -807,6 +807,7 @@ if (resetBtn) {
     }
     payload.floatingIcon = null;  // 回復三態（未設過 → 預設開）
     payload.floatingIconPos = null; // 清掉拖移位置
+    payload.floatingIconY = null;   // v3.13.2：J 回最下方
     // v0.8.164：browser.storage.sync.set 原生 Promise——reject（失敗）走錯誤訊息。
     browser.storage.sync.set(payload).then(() => {
       load(); // 重讀 storage 刷新整個表單顯示
