@@ -15,6 +15,8 @@
 //   - 跳到結果：捲動模式捲到畫面中央（扣掉搜尋列）；翻頁模式跳到結果所在的那一頁（paged-mode pageOfRanges，
 //     與退出錨點同一套量法）
 //   - 文章內容變了（畫重點包 <mark>、圖片載入、重新排版）→ 下次比對 / 跳轉前重建索引
+//   - 搜尋造成的跳轉不算閱讀進度（Jimmy 2026-12-01 裁定）：開 / 關時呼叫 position-memory holdForSearch——
+//     進搜尋前的位置先存好、跳轉不寫本機記錄與外部進度；關閉後停在結果，使用者從那裡再翻頁 / 捲動才開始算
 //
 // 搜尋列掛 <html> 直下的 shadow DOM（同文章資訊面板：閱讀模式會藏 body 底下非主文的元素）。開著時 <html> 標
 // data-jread-find-open：藏懸浮按鈕、翻頁頁碼與拖曳條（搜尋列佔了底部那條帶，計數就是位置）。
@@ -427,6 +429,13 @@
       try { win.scrollTo({ top: Math.max(0, target), behavior: 'auto' }); } catch (_) { win.scrollTo(0, Math.max(0, target)); }
     }
 
+    // 搜尋造成的跳轉不算閱讀進度（Jimmy 2026-12-01 選「跳轉不算進度」）：開時位置記憶先存好進搜尋前的位置、
+    // 之後不寫；關時畫面停在結果，使用者從那裡再動才開始算（position-memory.js holdForSearch）
+    function holdPosition(on) {
+      const PMem = NS && NS.positionMemory;
+      if (PMem && typeof PMem.holdForSearch === 'function') { try { PMem.holdForSearch(on); } catch (_) { /* */ } }
+    }
+
     // ---- 開 / 關 ----
     function open() {
       if (doc.documentElement.hasAttribute(EDITING_ATTR)) return false;
@@ -437,6 +446,7 @@
       hostEl.style.display = 'block';
       if (!opened) {
         opened = true;
+        holdPosition(true);
         doc.documentElement.setAttribute(OPEN_ATTR, '');
         try { win.dispatchEvent(new win.CustomEvent('jread:find', { detail: { open: true } })); } catch (_) { /* */ }
         // 重新打開：上次的字還在就重新標色（內容可能變了）
@@ -452,6 +462,7 @@
       clearMarks();
       if (hostEl) hostEl.style.display = 'none';
       doc.documentElement.removeAttribute(OPEN_ATTR);
+      holdPosition(false);
       kbLift = 0;
       try { if (doc.activeElement === hostEl && input) input.blur(); } catch (_) { /* */ }
       try { win.dispatchEvent(new win.CustomEvent('jread:find', { detail: { open: false } })); } catch (_) { /* */ }
