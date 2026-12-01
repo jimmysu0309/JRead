@@ -11,7 +11,7 @@ const DEFAULTS = window.__JReadSettingsDefaults;
 
 // v0.8.158：theme / fontSize / titleFontSize / contentWidth / fontWeight 已移到
 // popup（工具列圖示選單）即時調整，options 不再列出這幾欄（避免雙入口 drift）。
-const fields = ['storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'geminiApiKey', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'appIcon'];
+const fields = ['storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'appIcon'];
 
 // v0.8.154：懸浮按鈕啟用旗標的解析（settings-defaults.js 單一資料源）。
 // 未設過（非 boolean）時一律預設勾（v0.8.158）——checkbox 顯示初值與
@@ -235,7 +235,15 @@ function readFieldFromDom(id) {
       return v;
     }
     case 'readwiseToken': case 'geminiApiKey': case 'jreaderToken':
+    // v3.13.0：AI 供應商的 key、模型名、相容服務網址（網址的正規化在 popup-core resolveAiConfig，存原樣去空白）
+    case 'claudeApiKey': case 'openaiApiKey': case 'compatApiKey':
+    case 'geminiModel': case 'claudeModel': case 'openaiModel': case 'compatModel': case 'compatBaseUrl':
       return el.value.trim();
+    case 'aiProvider': {
+      // v3.13.0：分段 toggle（radio 群，wrapper id=aiProvider）；未知值退回 gemini（popup-core AI_PROVIDERS 單一資料源）
+      const checked = el.querySelector('input[name="aiProvider"]:checked');
+      return normalizeAiProvider(checked ? checked.value : null);
+    }
     case 'storageService': {
       // v1.6.0：分段 toggle（radio 群，wrapper id=storageService）。讀已勾選值；
       // 損壞 / 無勾選退回預設。v2.6.0 三選一，合法值與預設讀 popup-core 單一資料源
@@ -252,6 +260,12 @@ function readFieldFromDom(id) {
 function normalizeService(v) {
   const P = window.__JReadPopup;
   return P && typeof P.normalizeStorageService === 'function' ? P.normalizeStorageService(v) : 'jreader';
+}
+
+// v3.13.0：AI 供應商合法值讀 popup-core AI_PROVIDERS；沒載到退回 gemini
+function normalizeAiProvider(v) {
+  const P = window.__JReadPopup;
+  return P && P.AI_PROVIDERS && P.AI_PROVIDERS[v] ? v : 'gemini';
 }
 
 // v1.7.37：進度條樣式預覽——把目前勾選的皮膚寫到預覽容器的 data-style，
@@ -312,7 +326,11 @@ function applyFieldToDom(id, value) {
     const v = normalizeService(value);
     const radio = el.querySelector('input[name="storageService"][value="' + v + '"]');
     if (radio) radio.checked = true;
-  } else if (id === 'readwiseToken' || id === 'geminiApiKey' || id === 'jreaderUrl' || id === 'jreaderToken') {
+  } else if (id === 'aiProvider') {
+    const radio = el.querySelector('input[name="aiProvider"][value="' + normalizeAiProvider(value) + '"]');
+    if (radio) radio.checked = true;
+  } else if (id === 'readwiseToken' || id === 'geminiApiKey' || id === 'jreaderUrl' || id === 'jreaderToken'
+    || /^(claude|openai|compat)ApiKey$|^(gemini|claude|openai|compat)Model$|^compatBaseUrl$/.test(id)) {
     el.value = value || '';
   } else {
     el.value = value;
@@ -337,6 +355,7 @@ function load() {
     // 由 renderInstapaperLinkState 直接渲染）
     renderInstapaperLinkState(values.instapaperUsername);
     updateServiceVisibility();
+    updateAiVisibility();
   }).catch((e) => {
     // v3.7.1：不再默默吞掉——v3.7.0 拿掉透明度設定時這裡留著一行呼叫已刪掉的函式，丟出例外後
     // 服務區塊顯隱、Instapaper 連結狀態都沒跑，畫面卻看不出錯（Jimmy 截圖時才發現 JReader 區塊在 Readwise 下沒藏）
@@ -503,59 +522,60 @@ if (jreaderTestBtn && jreaderTestResultEl) {
   }
 }
 
-// ---- Gemini API key 測試（v0.8.74）---------------------------------
-// 讀 input 目前值 → 走 popup-core.validateGeminiKey 打 models list 端點（GET、
-// 零 token 成本）。與 Readwise 測試同一套呈現（色 + ✓ / ✗ 雙通道）。
-const geminiTestBtn = document.getElementById('geminiTest');
-const geminiTestResultEl = document.getElementById('geminiTestResult');
-
-function setGeminiTestResult(kind, text) {
-  geminiTestResultEl.textContent = text;
-  geminiTestResultEl.className = 'token-test-result is-' + kind;
+// ---- AI 供應商（v3.13.0）：顯隱＋API key 測試 ---------------------------
+// 分段 toggle 決定顯示哪一家的 key / 模型區（data-ai-block），四家的值各自保留、切回來還在。
+// 「測試」讀該區 input 目前值 → popup-core.validateAiKey 打各家 models 清單（GET、零 token 成本；v0.8.74 起的
+// Gemini 測試同一套）。與 Readwise 測試同一套呈現（色 + ✓ / ✗ 雙通道）
+function updateAiVisibility() {
+  const group = document.getElementById('aiProvider');
+  const checked = group && group.querySelector('input[name="aiProvider"]:checked');
+  const p = normalizeAiProvider(checked && checked.value);
+  for (const el of document.querySelectorAll('[data-ai-block]')) el.hidden = el.getAttribute('data-ai-block') !== p;
 }
+const aiProviderGroup = document.getElementById('aiProvider');
+if (aiProviderGroup) aiProviderGroup.addEventListener('change', updateAiVisibility);
 
-if (geminiTestBtn && geminiTestResultEl) {
-  geminiTestBtn.addEventListener('click', async () => {
-    const apiKey = document.getElementById('geminiApiKey').value.trim();
-    if (!apiKey) {
-      setGeminiTestResult('error', '✗ 請先貼上 API key');
-      return;
-    }
+const AI_KEY_INPUT = { gemini: 'geminiApiKey', claude: 'claudeApiKey', openai: 'openaiApiKey', compatible: 'compatApiKey' };
+const AI_VENDOR_NAME = { gemini: 'Google', claude: 'Anthropic', openai: 'OpenAI', compatible: '服務商' };
+for (const btn of document.querySelectorAll('[data-ai-test]')) {
+  const provider = btn.getAttribute('data-ai-test');
+  const resultEl = document.querySelector('[data-ai-test-result="' + provider + '"]');
+  const keyEl = document.getElementById(AI_KEY_INPUT[provider]);
+  if (!resultEl || !keyEl) continue;
+  const setResult = (kind, text) => {
+    resultEl.textContent = text;
+    resultEl.className = 'token-test-result is-' + kind;
+  };
+  btn.addEventListener('click', async () => {
+    const apiKey = keyEl.value.trim();
+    if (!apiKey) { setResult('error', '✗ 請先貼上 API key'); return; }
     const PopupAPI = window.__JReadPopup;
-    if (!PopupAPI || typeof PopupAPI.validateGeminiKey !== 'function') {
-      setGeminiTestResult('error', '✗ 無法載入驗證模組');
-      return;
-    }
-    setGeminiTestResult('pending', '測試中…');
-    geminiTestBtn.disabled = true;
+    if (!PopupAPI || typeof PopupAPI.validateAiKey !== 'function') { setResult('error', '✗ 無法載入驗證模組'); return; }
+    setResult('pending', '測試中…');
+    btn.disabled = true;
     let result;
     try {
-      result = await PopupAPI.validateGeminiKey({ apiKey });
+      const baseUrl = provider === 'compatible' ? (document.getElementById('compatBaseUrl').value || '') : '';
+      result = await PopupAPI.validateAiKey({ provider, apiKey, baseUrl });
     } catch (_) {
       result = { ok: false, error: 'NETWORK' };
     }
-    geminiTestBtn.disabled = false;
-    if (result.ok) {
-      setGeminiTestResult('ok', '✓ API key 有效');
-    } else if (result.error === 'AUTH') {
-      setGeminiTestResult('error', '✗ API key 無效');
-    } else if (result.error === 'TIMEOUT') {
-      setGeminiTestResult('error', '✗ Google 沒有回應，請再試一次');
-    } else if (result.error === 'NETWORK') {
-      setGeminiTestResult('error', '✗ 無法連線，請檢查網路');
-    } else {
-      setGeminiTestResult('error', '✗ 測試失敗（' + (result.status || result.error || '未知') + '）');
-    }
+    btn.disabled = false;
+    if (result.ok && result.unverified) setResult('ok', '✓ 連得上，但這個服務不提供驗證，實際使用時才知道 key 是否有效');
+    else if (result.ok) setResult('ok', '✓ API key 有效');
+    else if (result.error === 'AUTH') setResult('error', '✗ API key 無效');
+    else if (result.error === 'NO_BASE') setResult('error', '✗ 請先填 https 開頭的 Base URL');
+    else if (result.error === 'TIMEOUT') setResult('error', '✗ ' + AI_VENDOR_NAME[provider] + ' 沒有回應，請再試一次');
+    else if (result.error === 'NETWORK') setResult('error', '✗ 無法連線，請檢查網路');
+    else setResult('error', '✗ 測試失敗（' + (result.status || result.error || '未知') + '）');
   });
-
-  // 使用者重新編輯 key 時清掉上次測試結果
-  document.getElementById('geminiApiKey').addEventListener('input', () => {
-    setGeminiTestResult('', '');
-  });
+  // 重新編輯 key（相容服務含網址）時清掉上次測試結果
+  keyEl.addEventListener('input', () => setResult('', ''));
+  if (provider === 'compatible') document.getElementById('compatBaseUrl').addEventListener('input', () => setResult('', ''));
 }
 
 // ---- 儲存服務二擇一：顯隱 + Instapaper 連結（v1.6.0）----------------------
-// storageService select 決定顯示哪個服務的憑證區（摘要 / Gemini key 兩服務共用、
+// storageService select 決定顯示哪個服務的憑證區（摘要 / AI 供應商各服務共用、
 // 永遠顯示）。Instapaper 走 xAuth（email + 密碼換 OAuth token），密碼用完即丟；
 // 已連結顯示帳號 + 解除連結。__JReadInstapaper 由 lib/instapaper.js 掛（keys 缺檔
 // 時 hasInstapaperConsumerKeys() 回 false → 顯示「未內建金鑰」）。
@@ -689,13 +709,14 @@ if (browser.storage && browser.storage.onChanged) {
     }
     // v1.6.0：跨 context 切服務 / 連結變更 → 同步顯隱與 Instapaper 連結狀態
     if ('storageService' in changes) updateServiceVisibility();
+    if ('aiProvider' in changes) updateAiVisibility();
     if ('instapaperUsername' in changes) renderInstapaperLinkState(changes.instapaperUsername.newValue);
   });
 }
 
 // ---- 回復預設設定（v0.8.157）-----------------------------------------
 // 把所有設定複寫回 settings-defaults.js 的預設值，但保留兩個 API key
-//（readwiseToken / geminiApiKey——使用者貼過的憑證，重 reset 不該被洗掉）。
+//（各服務 token 與各家 AI API key——使用者貼過的憑證，重 reset 不該被洗掉；清單見 CREDENTIAL_SETTINGS_KEYS）。
 // 設定檔、自動啟動網域、自訂快速鍵都會清（v1.9.24 起三者同政策，說明文字點名）。
 // floatingIcon 三態回復為「未設過」（null → resolveFloatingIconEnabled 走預設開）、
 // floatingIconPos 拖移位置一併清掉。danger 雙態：第一次點進入確認狀態，
@@ -727,7 +748,7 @@ if (resetBtn) {
     // 第二次點：執行回復
     exitResetConfirm();
     const payload = Object.assign({}, DEFAULTS);
-    // 保留使用者憑證（Readwise / Gemini / Instapaper 連結）。2026-11-15 review E-08：
+    // 保留使用者憑證（Readwise / 各家 AI key / Instapaper 連結）。2026-11-15 review E-08：
     // 清單讀 settings-defaults.js CREDENTIAL_SETTINGS_KEYS 單一資料源——原本手寫五行
     // delete，加第六個憑證欄位時會被回復預設洗掉
     for (const k of window.__JReadCredentialSettingsKeys) delete payload[k];

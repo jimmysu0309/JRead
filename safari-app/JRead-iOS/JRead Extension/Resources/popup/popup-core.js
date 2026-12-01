@@ -669,10 +669,7 @@
 
   // v1.6.25：API key 改走 x-goog-api-key header、不放 URL query——URL 會被
   // proxy / server log / DevTools 記錄，query 帶金鑰等於到處留明文副本。
-  // Google 官方兩種驗證方式等價，header 版不進 URL 紀錄面。
-  function buildGeminiSummaryUrl() {
-    return `${GEMINI_API_BASE}${GEMINI_MODEL}:generateContent`;
-  }
+  // Google 官方兩種驗證方式等價，header 版不進 URL 紀錄面。（各家都照這條：key 只走 header）
 
   // 組 summarize prompt。text 為主文純文字（呼叫端已 head-truncate；此處再防呆截一次）。
   function buildSummaryPrompt({ title, author, domain, text } = {}) {
@@ -701,42 +698,120 @@
     return parts.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('').trim();
   }
 
-  // 呼叫 Gemini 產生摘要。回 { ok:true, summary } 或 { ok:false, error }。
-  // 任何失敗（無 key / 無內文 / 網路 / 非 2xx / 空回應）都回 ok:false，呼叫端據此
-  // 決定 fallback（不帶 summary 照送，讓 Readwise 自行處理）。
-  async function generateGeminiSummary({ apiKey, title, author, domain, text, fetchImpl, timeoutMs } = {}) {
+  // ---- AI 供應商（v3.13.0，Jimmy 2026-12-01「AI 搜尋：加入支援 Claude & openAI 及相容模型的搜尋能力」，
+  // 摘要也一起改）--------------------------------------------------------------------------------------
+  // 四家：gemini / claude / openai / compatible（OpenAI 相容：OpenRouter、DeepSeek、Groq 這類，填 base URL＋模型）。
+  // 模型名使用者自由填（Jimmy：「模型可讓使用者填入模型名稱，未來推出新模型可以直接貼上修改」），空白＝defaultModel。
+  // 預設模型同 JReader src/ai-config.ts DEFAULT_MODELS（AI 搜尋在伺服器跑），兩邊要一起改。
+  // 摘要在這裡直接打各家 API（用使用者設定頁的 key）；AI 搜尋把同一份設定經 header 交給 JReader（aiSearchJReader）
+  const AI_PROVIDERS = {
+    gemini: { label: 'Gemini', defaultModel: GEMINI_MODEL, keyField: 'geminiApiKey', modelField: 'geminiModel' },
+    claude: { label: 'Claude', defaultModel: 'claude-haiku-5-5', keyField: 'claudeApiKey', modelField: 'claudeModel' },
+    openai: { label: 'OpenAI', defaultModel: 'gpt-6-luna', keyField: 'openaiApiKey', modelField: 'openaiModel' },
+    compatible: { label: 'OpenAI 相容', defaultModel: '', keyField: 'compatApiKey', modelField: 'compatModel' }
+  };
+  const AI_PROVIDER_IDS = Object.keys(AI_PROVIDERS);
+  const CLAUDE_API_BASE = 'https://api.anthropic.com/v1';
+  const OPENAI_API_BASE = 'https://api.openai.com/v1';
+  // storage.sync 的 AI 欄位（同 settings-defaults.js DEFAULT_SETTINGS；讀設定時當 get() 的預設值）
+  const AI_SETTINGS_DEFAULTS = {
+    aiProvider: 'gemini',
+    geminiApiKey: '', geminiModel: '',
+    claudeApiKey: '', claudeModel: '',
+    openaiApiKey: '', openaiModel: '',
+    compatApiKey: '', compatModel: '', compatBaseUrl: ''
+  };
+  // 相容服務的 base URL：只收 https，去掉結尾斜線與 /chat/completions（使用者常貼整段端點）。同 JReader normalizeBaseUrl
+  function normalizeAiBaseUrl(v) {
+    if (typeof v !== 'string' || !v.trim()) return '';
+    let u;
+    try { u = new URL(v.trim()); } catch (_) { return ''; }
+    if (u.protocol !== 'https:' || u.username || u.password) return '';
+    return (u.origin + u.pathname).replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  }
+  // settings → { ok, provider, label, key, model, baseUrl }。ok＝選的供應商有 key（相容另要 base URL＋模型）。
+  // 摘要、AI 搜尋、設定頁「測試」共用這一份
+  function resolveAiConfig(settings) {
+    const s = settings || {};
+    const provider = AI_PROVIDERS[s.aiProvider] ? s.aiProvider : 'gemini';
+    const def = AI_PROVIDERS[provider];
+    const key = typeof s[def.keyField] === 'string' ? s[def.keyField].trim() : '';
+    const model = (typeof s[def.modelField] === 'string' && s[def.modelField].trim()) || def.defaultModel;
+    const baseUrl = provider === 'openai' ? OPENAI_API_BASE : provider === 'compatible' ? normalizeAiBaseUrl(s.compatBaseUrl) : '';
+    const ok = !!key && !!model && (provider !== 'compatible' || !!baseUrl);
+    return { ok, provider, label: def.label, key, model, baseUrl };
+  }
+  function aiLabel(provider) {
+    return (AI_PROVIDERS[provider] || AI_PROVIDERS.gemini).label;
+  }
+
+  // 用設定的供應商產生一段文字（目前只有摘要用）。回 { ok:true, text } 或 { ok:false, error, status? }：
+  // NO_KEY / NO_TEXT / NETWORK / TIMEOUT / AUTH / RATE_LIMIT / HTTP / EMPTY / NO_FETCH。
+  // Claude 從擴充頁直接打要帶 anthropic-dangerous-direct-browser-access（Anthropic 對瀏覽器來源的要求）；
+  // 不用 SDK：擴充沒有 bundler，popup-core 是 popup / SW / content / iOS 共用的純 JS
+  async function aiGenerateText({ config, prompt, fetchImpl, timeoutMs } = {}) {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) return { ok: false, error: 'NO_FETCH' };
-    if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
-      return { ok: false, error: 'NO_KEY' };
+    const c = config || {};
+    if (!c.ok || !c.key) return { ok: false, error: 'NO_KEY' };
+    let url, headers, body;
+    if (c.provider === 'claude') {
+      url = CLAUDE_API_BASE + '/messages';
+      headers = { 'Content-Type': 'application/json', 'x-api-key': c.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+      body = { model: c.model, max_tokens: 16000, messages: [{ role: 'user', content: prompt }] };
+    } else if (c.provider === 'openai' || c.provider === 'compatible') {
+      url = c.baseUrl + '/chat/completions';
+      headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key };
+      body = { model: c.model, messages: [{ role: 'user', content: prompt }] };
+    } else {
+      // v1.6.25：key 走 x-goog-api-key header、不放 URL query
+      url = GEMINI_API_BASE + encodeURIComponent(c.model) + ':generateContent';
+      headers = { 'Content-Type': 'application/json', 'x-goog-api-key': c.key };
+      body = { contents: [{ parts: [{ text: prompt }] }] };
     }
-    if (!text || typeof text !== 'string' || !text.trim()) {
-      return { ok: false, error: 'NO_TEXT' };
-    }
-    const prompt = buildSummaryPrompt({ title, author, domain, text });
     let res;
     try {
-      res = await fetchWithTimeout(f, buildGeminiSummaryUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
-        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
-      }, typeof timeoutMs === 'number' ? timeoutMs : SUMMARY_FETCH_TIMEOUT_MS);
+      res = await fetchWithTimeout(f, url, { method: 'POST', headers, body: JSON.stringify(body) },
+        typeof timeoutMs === 'number' ? timeoutMs : SUMMARY_FETCH_TIMEOUT_MS);
     } catch (networkErr) {
-      // v1.8.0：摘要是加分項，逾時回 TIMEOUT 讓呼叫端照原樣送出（不阻斷送出）
       if (networkErr && networkErr.jreadTimeout) return { ok: false, error: 'TIMEOUT' };
       return { ok: false, error: 'NETWORK', message: String(networkErr && networkErr.message || networkErr) };
     }
     let data = null;
     try { data = await res.json(); } catch (_) { /* 非 JSON 忽略 */ }
-    if (res.status === 401 || res.status === 403) {
-      return { ok: false, status: res.status, error: 'AUTH', data };
+    if (res.status === 401 || res.status === 403) return { ok: false, status: res.status, error: 'AUTH', data };
+    if (res.status === 429) return { ok: false, status: 429, error: 'RATE_LIMIT', data };
+    if (!res.ok) return { ok: false, status: res.status, error: 'HTTP', data };
+    const text = extractAiText(c.provider, data);
+    if (!text) return { ok: false, error: 'EMPTY', data };
+    return { ok: true, text };
+  }
+  // 各家回應 → 文字（Claude 只取 text 區塊、跳過思考；拒答 stop_reason refusal 沒有 text 區塊＝空）
+  function extractAiText(provider, data) {
+    if (provider === 'claude') {
+      const blocks = data && Array.isArray(data.content) ? data.content : [];
+      return blocks.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('').trim();
     }
-    if (!res.ok) {
-      return { ok: false, status: res.status, error: 'HTTP', data };
+    if (provider === 'openai' || provider === 'compatible') {
+      const msg = data && Array.isArray(data.choices) && data.choices[0] && data.choices[0].message;
+      return msg && typeof msg.content === 'string' ? msg.content.trim() : '';
     }
-    const summary = extractGeminiText(data);
-    if (!summary) return { ok: false, error: 'EMPTY', data };
-    return { ok: true, summary };
+    return extractGeminiText(data);
+  }
+
+  // 產生摘要。回 { ok:true, summary } 或 { ok:false, error }。任何失敗都回 ok:false，
+  // 呼叫端據此 fallback（不帶 summary 照送，讓 Readwise 自行處理）
+  async function generateAiSummary({ config, title, author, domain, text, fetchImpl, timeoutMs } = {}) {
+    if (!config || !config.ok) return { ok: false, error: 'NO_KEY' };
+    if (!text || typeof text !== 'string' || !text.trim()) return { ok: false, error: 'NO_TEXT' };
+    const r = await aiGenerateText({ config, prompt: buildSummaryPrompt({ title, author, domain, text }), fetchImpl, timeoutMs });
+    return r.ok ? { ok: true, summary: r.text } : r;
+  }
+  // 舊介面（v0.8.72）：只有 Gemini key 的呼叫端與既有 spec 用。轉給 generateAiSummary，不另寫一份
+  async function generateGeminiSummary({ apiKey, title, author, domain, text, fetchImpl, timeoutMs } = {}) {
+    const config = resolveAiConfig({ aiProvider: 'gemini', geminiApiKey: typeof apiKey === 'string' ? apiKey : '' });
+    if (!(fetchImpl || (typeof fetch !== 'undefined' ? fetch : null))) return { ok: false, error: 'NO_FETCH' };
+    return generateAiSummary({ config, title, author, domain, text, fetchImpl, timeoutMs });
   }
 
   // v1.5.7：把 Readwise 非 2xx 回應內容萃成一句可讀原因（送 toast / status / log）。
@@ -985,12 +1060,13 @@
   }
 
   // ---- v3.8.0 AI 搜尋（JReader 伺服器端跑；JReader SPEC §15）----
-  // 流程（Gemini ↔ JReader MCP 唯讀工具）住在 JReader `src/ai-search.ts`，JRead 只送問題、畫回答。
-  // AI 供應商同摘要（Gemini flash-lite）：有自己設定的 geminiApiKey 就經 X-Gemini-Key 帶上（優先），
-  // 沒有就用使用者在 JReader 總覽頁存的那把（網頁版走這條，host session 照樣能用）。
-  // 6 輪來回、每輪 Gemini 最多 60 秒 → 時限放寬到 180 秒
+  // 流程（AI ↔ JReader MCP 唯讀工具）住在 JReader `src/ai-search.ts`，JRead 只送問題、畫回答。
+  // 用哪家 AI（v3.13.0 起 Gemini / Claude / OpenAI / 相容）：設定頁選的供應商有 key（resolveAiConfig ok）就經
+  // header 帶上、優先（X-AI-Provider / X-AI-Key / X-AI-Model / X-AI-Base-URL；Gemini 另帶舊的 X-Gemini-Key，舊版
+  // JReader 看得懂）；沒有就用使用者在 JReader 總覽頁存的設定（網頁版走這條，host session 照樣能用）。
+  // 6 輪來回、每輪 AI 最多 60 秒 → 時限放寬到 180 秒
   const AI_SEARCH_TIMEOUT_MS = 180000;
-  // GET <base>/api/v1/ai-search → { ok, storedKey }：這個帳號有沒有在伺服器存 key（決定要不要顯示 AI 鈕）。
+  // GET <base>/api/v1/ai-search → { ok, storedKey, provider }：這個帳號在伺服器存的設定能不能用（決定要不要顯示 AI 鈕）。
   // 舊版 JReader 沒有這支（404）→ { ok:false, error:'NO_SERVER' }
   async function aiSearchStatusJReader({ token, base, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
@@ -1002,34 +1078,58 @@
     if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
     if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
     const data = await readJsonBody(r.res);
-    return { ok: true, storedKey: !!(data && data.stored_key) };
+    return { ok: true, storedKey: !!(data && data.stored_key), provider: data && AI_PROVIDERS[data.provider] ? data.provider : 'gemini' };
   }
-  // POST <base>/api/v1/ai-search { question, history } → { ok, text, metaById, history, steps }。
-  // 錯誤碼：NO_KEY（409，兩邊都沒 key）/ AUTH（Gemini key 無效；JReader token 無效是 JREADER_AUTH）/ RATE_LIMIT /
-  // TIMEOUT / EMPTY / NO_SERVER（舊版 JReader）/ NETWORK / HTTP
-  const AI_SEARCH_ERRORS = { NO_GEMINI_KEY: 'NO_KEY', GEMINI_AUTH: 'AUTH', GEMINI_RATE_LIMIT: 'RATE_LIMIT', GEMINI_TIMEOUT: 'TIMEOUT', GEMINI_EMPTY: 'EMPTY', GEMINI_NETWORK: 'NETWORK' };
-  async function aiSearchJReader({ token, base, question, history, geminiKey, fetchImpl, timeoutMs } = {}) {
-    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+  // POST <base>/api/v1/ai-search { question, history, history_provider } → { ok, text, metaById, history, steps, provider, model }。
+  // ai＝resolveAiConfig(設定) 的結果（沒 ok 就不帶 header）；geminiKey＝v3.8 的舊參數（只有 Gemini key 的呼叫端）。
+  // history_provider＝上一回合是哪家回的：伺服器發現換了供應商就丟掉 history 從頭問（各家對話格式不通用）。
+  // 錯誤碼：NO_KEY（409，兩邊都沒 key）/ AUTH（AI key 無效；JReader token 無效是 JREADER_AUTH）/ RATE_LIMIT /
+  // TIMEOUT / EMPTY / MODEL（模型名不對）/ REFUSED（AI 拒答）/ CONFIG（相容服務少 base URL / 模型）/
+  // NO_SERVER（舊版 JReader）/ NETWORK / HTTP。失敗也帶 provider（錯誤文案要寫是哪家）
+  const AI_SEARCH_ERRORS = {
+    NO_AI_KEY: 'NO_KEY', AI_AUTH: 'AUTH', AI_RATE_LIMIT: 'RATE_LIMIT', AI_TIMEOUT: 'TIMEOUT', AI_EMPTY: 'EMPTY', AI_NETWORK: 'NETWORK',
+    AI_MODEL: 'MODEL', AI_REFUSED: 'REFUSED', AI_CONFIG: 'CONFIG',
+    // 舊版 JReader（v3.8–3.12 時期，只有 Gemini）
+    NO_GEMINI_KEY: 'NO_KEY', GEMINI_AUTH: 'AUTH', GEMINI_RATE_LIMIT: 'RATE_LIMIT', GEMINI_TIMEOUT: 'TIMEOUT', GEMINI_EMPTY: 'EMPTY', GEMINI_NETWORK: 'NETWORK'
+  };
+  function aiSearchHeaders(ai, geminiKey) {
+    if (ai && ai.ok) {
+      const h = { 'X-AI-Provider': ai.provider, 'X-AI-Key': ai.key, 'X-AI-Model': ai.model };
+      if (ai.provider === 'compatible') h['X-AI-Base-URL'] = ai.baseUrl;
+      if (ai.provider === 'gemini') h['X-Gemini-Key'] = ai.key;
+      return h;
+    }
     const key = typeof geminiKey === 'string' ? geminiKey.trim() : '';
+    return key ? { 'X-Gemini-Key': key } : undefined;
+  }
+  async function aiSearchJReader({ token, base, question, history, historyProvider, ai, geminiKey, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
     const r = await readwiseRequest({
       token, fetchImpl, timeoutMs, defaultTimeoutMs: AI_SEARCH_TIMEOUT_MS, method: 'POST',
       url: apiUrl(base, '/api/v1/ai-search'),
-      headers: key ? { 'X-Gemini-Key': key } : undefined,
-      body: () => ({ question, history: Array.isArray(history) ? history : [] })
+      headers: aiSearchHeaders(ai, geminiKey),
+      body: () => {
+        const b = { question, history: Array.isArray(history) ? history : [] };
+        if (AI_PROVIDERS[historyProvider]) b.history_provider = historyProvider;
+        return b;
+      }
     });
     if (r.result) return r.result.error === 'AUTH' ? Object.assign({}, r.result, { error: 'JREADER_AUTH' }) : r.result;
     const data = await readJsonBody(r.res);
     if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    const provider = data && AI_PROVIDERS[data.provider] ? data.provider : ((ai && ai.ok && ai.provider) || 'gemini');
     if (!r.res.ok) {
       const code = data && typeof data.error === 'string' ? data.error : '';
-      return { ok: false, status: r.res.status, error: AI_SEARCH_ERRORS[code] || 'HTTP', code };
+      return { ok: false, status: r.res.status, error: AI_SEARCH_ERRORS[code] || 'HTTP', code, provider };
     }
     return {
       ok: true,
       text: data && typeof data.text === 'string' ? data.text : '',
       metaById: data && data.metaById && typeof data.metaById === 'object' ? data.metaById : {},
       history: data && Array.isArray(data.history) ? data.history : [],
-      steps: data && Array.isArray(data.steps) ? data.steps : []
+      steps: data && Array.isArray(data.steps) ? data.steps : [],
+      provider,
+      model: data && typeof data.model === 'string' ? data.model : ''
     };
   }
 
@@ -1513,34 +1613,50 @@
     };
   }
 
-  // v0.8.74：驗證 Gemini API key 是否有效。打 models list 端點（GET，不送內文、
-  // 零 token 成本），key 無效時 Google 回 400/401/403。回傳值與 validateReadwiseToken
-  // 對齊（ok / error / status），讓 options 共用同一套分支判斷。NO_KEY（空）/
-  // AUTH（400·401·403 → key 無效）/ NETWORK（連不上）/ HTTP（其他非 2xx）/
-  // NO_FETCH（環境無 fetch）。
-  async function validateGeminiKey({ apiKey, fetchImpl, timeoutMs } = {}) {
+  // v0.8.74：驗證 AI API key 是否有效（v3.13.0 起四家）。打各家的 models 清單（GET，不送內文、
+  // 零 token 成本）。回傳值與 validateReadwiseToken 對齊（ok / error / status），讓 options 共用同一套分支判斷：
+  // NO_KEY（空）/ NO_BASE（相容服務沒填 https base URL）/ AUTH（key 無效：401·403，Gemini 另含 400）/
+  // NETWORK / TIMEOUT / HTTP（其他非 2xx）/ NO_FETCH。相容服務不一定有 /models：404 回 { ok:true, unverified:true }
+  async function validateAiKey({ provider, apiKey, baseUrl, fetchImpl, timeoutMs } = {}) {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) return { ok: false, error: 'NO_FETCH' };
     if (!apiKey || typeof apiKey !== 'string' || !apiKey.trim()) {
       return { ok: false, error: 'NO_KEY' };
     }
+    const key = apiKey.trim();
+    const p = AI_PROVIDERS[provider] ? provider : 'gemini';
+    let url, headers;
+    if (p === 'claude') {
+      url = CLAUDE_API_BASE + '/models?limit=1';
+      headers = { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
+    } else if (p === 'openai' || p === 'compatible') {
+      const base = p === 'openai' ? OPENAI_API_BASE : normalizeAiBaseUrl(baseUrl);
+      if (!base) return { ok: false, error: 'NO_BASE' };
+      url = base + '/models';
+      headers = { 'Authorization': 'Bearer ' + key };
+    } else {
+      // key 走 header 不放 query（同摘要，v1.6.25）
+      url = GEMINI_API_BASE.replace(/\/$/, '');
+      headers = { 'x-goog-api-key': key };
+    }
     let res;
     try {
-      // key 走 header 不放 query（同 generateGeminiSummary，v1.6.25）
-      res = await fetchWithTimeout(f, GEMINI_API_BASE.replace(/\/$/, ''), {
-        method: 'GET',
-        headers: { 'x-goog-api-key': apiKey.trim() }
-      }, typeof timeoutMs === 'number' ? timeoutMs : AUTH_FETCH_TIMEOUT_MS);
+      res = await fetchWithTimeout(f, url, { method: 'GET', headers },
+        typeof timeoutMs === 'number' ? timeoutMs : AUTH_FETCH_TIMEOUT_MS);
     } catch (networkErr) {
       if (networkErr && networkErr.jreadTimeout) return { ok: false, error: 'TIMEOUT' };
       return { ok: false, error: 'NETWORK', message: String(networkErr && networkErr.message || networkErr) };
     }
     if (res.ok) return { ok: true, status: res.status };
     // Google 對無效 key 回 400 INVALID_ARGUMENT 或 403 PERMISSION_DENIED
-    if (res.status === 400 || res.status === 401 || res.status === 403) {
+    if (res.status === 401 || res.status === 403 || (p === 'gemini' && res.status === 400)) {
       return { ok: false, status: res.status, error: 'AUTH' };
     }
+    if (p === 'compatible' && res.status === 404) return { ok: true, status: 404, unverified: true };
     return { ok: false, status: res.status, error: 'HTTP' };
+  }
+  function validateGeminiKey(opts) {
+    return validateAiKey(Object.assign({}, opts, { provider: 'gemini' }));
   }
 
   // v0.8.65：popup 端「送 Readwise」整段流程（讀 token → build payload → save），
@@ -1597,6 +1713,10 @@
   };
   function serviceSettingsQuery(extra) {
     return Object.assign({}, SERVICE_SETTINGS_DEFAULTS, extra || {});
+  }
+  // 送出流程（saveDocumentFlow）要讀的全部欄位：服務憑證＋摘要開關＋AI 供應商設定。SW / popup / content / 分享面板共用
+  function saveSettingsQuery() {
+    return serviceSettingsQuery(Object.assign({ readwiseSummary: false }, AI_SETTINGS_DEFAULTS));
   }
   // creds → Readwise 系函式的 { token, base }（readwise 的 base 是 undefined＝readwise.io）
   function rwArgs(creds) {
@@ -1971,7 +2091,7 @@
     return `${action}失敗${detail}`;
   }
 
-  // v1.7.79：送出一篇的完整流程（憑證解析 → 選用 Gemini 摘要 → 送出 → 結果訊息）
+  // v1.7.79：送出一篇的完整流程（憑證解析 → 選用 AI 摘要 → 送出 → 結果訊息）
   // 的單一資料源。呼叫端只給「已讀好的 settings」+ payload + onProgress 回呼，拿回
   // { result, toast, service, label }；差別只在 fetch 執行環境與進度呈現方式：
   //   - SW 軌（快速鍵送出）：onProgress → SHOW_TOAST 訊息回 content
@@ -1991,17 +2111,18 @@
       return { result, toast: saveResultToast(result, toastOpts), service, label };
     }
     const p = payload || {};
-    // 選用：Gemini 三句摘要（兩服務共用——Readwise 對映 summary、Instapaper 對映
-    // description）。失敗不阻斷送出，照原樣送。
-    if (s.readwiseSummary && s.geminiApiKey && p.text) {
+    // 選用：AI 三句摘要（各服務共用——Readwise 對映 summary、Instapaper 對映
+    // description）。v3.13.0 起用設定頁選的供應商。失敗不阻斷送出，照原樣送。
+    const ai = resolveAiConfig(s);
+    if (s.readwiseSummary && ai.ok && p.text) {
       progress('summarizing');
       const sumT0 = Date.now();
       try {
-        const sum = await generateGeminiSummary({
-          apiKey: s.geminiApiKey, title: p.title, author: p.author, domain: p.domain, text: p.text, fetchImpl,
+        const sum = await generateAiSummary({
+          config: ai, title: p.title, author: p.author, domain: p.domain, text: p.text, fetchImpl,
           timeoutMs: typeof timeoutMs === 'number' ? timeoutMs : undefined
         });
-        jlog('Gemini 摘要', { ok: !!(sum && sum.ok), error: sum && sum.error, ms: Date.now() - sumT0 },
+        jlog('AI 摘要', { provider: ai.provider, model: ai.model, ok: !!(sum && sum.ok), error: sum && sum.error, ms: Date.now() - sumT0 },
           (sum && sum.ok) ? 'info' : 'warn');
         if (sum && sum.ok) p.summary = sum.summary;
       } catch (_) { /* 摘要失敗不阻斷送出 */ }
@@ -2057,6 +2178,7 @@
     isReadwiseCompatible,
     SERVICE_SETTINGS_DEFAULTS,
     serviceSettingsQuery,
+    saveSettingsQuery,
     buildJReaderPayload,
     saveToJReader,
     validateJReaderToken,
@@ -2116,9 +2238,18 @@
     SAVE_PROGRESS_TOAST_ID,
     SAVE_PROGRESS_TOAST_MS,
     validateGeminiKey,
+    validateAiKey,
     buildSummaryPrompt,
     extractGeminiText,
     generateGeminiSummary,
+    generateAiSummary,
+    aiGenerateText,
+    resolveAiConfig,
+    normalizeAiBaseUrl,
+    aiLabel,
+    AI_PROVIDERS,
+    AI_PROVIDER_IDS,
+    AI_SETTINGS_DEFAULTS,
     READWISE_API_URL,
     READWISE_AUTH_URL,
     GEMINI_MODEL,

@@ -5,7 +5,7 @@
 //      交出 extractReaderPayload 的結果（content/main.js handleShareExtractRequest）
 //   2. 分享擴充在看不見的 WKWebView 載入本頁，呼叫 __jreadShareSend(payload)
 //   3. 本頁走 popup-core.saveDocumentFlow 送出——與懸浮按鈕「送到…」、快速鍵、popup 同一條
-//      流程（憑證解析 → 選用 Gemini 摘要 → sendDocument → 結果文案），不另寫一份
+//      流程（憑證解析 → 選用 AI 摘要 → sendDocument → 結果文案），不另寫一份
 // 進度用 webkit.messageHandlers.jreadShare 回報給原生卡片（文字取 SAVE_PROGRESS 單一資料源）
 (function () {
   'use strict';
@@ -22,7 +22,7 @@
     if (!P) return { ok: false, message: '送出失敗：模組未載入', kind: 'error' };
     let settings;
     try {
-      settings = await browser.storage.sync.get(P.serviceSettingsQuery({ readwiseSummary: false, geminiApiKey: '' }));
+      settings = await browser.storage.sync.get(P.saveSettingsQuery()); // v3.13.0：含摘要的 AI 供應商設定
     } catch (_) {
       return { ok: false, message: '無法讀取設定，請稍後再試', kind: 'error' };
     }
