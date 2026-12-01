@@ -400,7 +400,9 @@ function flashSaveError() {
 fields.forEach((id) => {
   document.getElementById(id).addEventListener('change', () => {
     showSaving();
-    browser.storage.sync.set({ [id]: readFieldFromDom(id) }).then(flashSaved).catch(flashSaveError);
+    const saved = browser.storage.sync.set({ [id]: readFieldFromDom(id) }).then(flashSaved).catch(flashSaveError);
+    // v3.13.1：AI 設定改了 → 同步到 JReader（存檔完才送，送的是 storage 裡的那份）
+    if (AI_SYNC_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(scheduleAiSync);
   });
 });
 
@@ -534,6 +536,45 @@ function updateAiVisibility() {
 }
 const aiProviderGroup = document.getElementById('aiProvider');
 if (aiProviderGroup) aiProviderGroup.addEventListener('change', updateAiVisibility);
+
+// ---- AI 設定同步到 JReader（v3.13.1，Jimmy 2026-12-01「要，設定頁的設定同步到 JReader」）----------
+// 稍後閱讀服務是 JReader（有網址與 token）時，AI 欄位一改就把整份 AI 設定送到 JReader（popup-core.syncAiSettingsJReader），
+// 停頓 AI_SYNC_DELAY_MS 再送（連改幾欄只送一次）。結果顯示在「AI 供應商」下方；服務不是 JReader 就不送、不顯示
+const AI_SYNC_FIELDS = ['aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel'];
+const AI_SYNC_DELAY_MS = 800;
+let aiSyncTimer = null;
+function setAiSyncStatus(kind, text) {
+  const el = document.getElementById('aiSyncStatus');
+  if (!el) return;
+  el.textContent = text;
+  el.className = 'token-test-result' + (kind ? ' is-' + kind : '');
+}
+function scheduleAiSync() {
+  if (aiSyncTimer) clearTimeout(aiSyncTimer);
+  aiSyncTimer = setTimeout(() => { aiSyncTimer = null; syncAiToJReader(); }, AI_SYNC_DELAY_MS);
+}
+async function syncAiToJReader() {
+  const P = window.__JReadPopup;
+  if (!P || typeof P.syncAiSettingsJReader !== 'function' || typeof P.saveSettingsQuery !== 'function') return;
+  let s;
+  try { s = await browser.storage.sync.get(P.saveSettingsQuery()); } catch (_) { return; }
+  const c = P.resolveServiceCredentials(s || {});
+  if (c.service !== 'jreader' || !c.ok) { setAiSyncStatus('', ''); return; }
+  setAiSyncStatus('pending', '同步到 JReader 中…');
+  let r;
+  try { r = await P.syncAiSettingsJReader({ token: c.creds.token, base: c.creds.base, settings: s }); } catch (_) { r = { ok: false, error: 'NETWORK' }; }
+  if (r && r.ok) { setAiSyncStatus('ok', '✓ 已同步到 JReader'); return; }
+  const who = r && r.provider && typeof P.aiLabel === 'function' ? P.aiLabel(r.provider) : '';
+  const msg = !r ? '同步失敗'
+    : r.error === 'INVALID_KEY' ? (who || 'AI') + ' API key 無效，JReader 沒有更新'
+    : r.error === 'NO_STORAGE' ? 'JReader 伺服器還沒設定加密金鑰，不能存 key'
+    : r.error === 'NO_SERVER' ? 'JReader 伺服器版本太舊，請先更新伺服器'
+    : r.error === 'JREADER_AUTH' ? 'JReader token 無效'
+    : r.error === 'TIMEOUT' ? 'JReader 沒有回應，請再試一次'
+    : r.error === 'NETWORK' ? '連不上 JReader'
+    : '同步失敗' + (r.status ? '（HTTP ' + r.status + '）' : '');
+  setAiSyncStatus('error', '✗ ' + msg);
+}
 
 const AI_KEY_INPUT = { gemini: 'geminiApiKey', claude: 'claudeApiKey', openai: 'openaiApiKey', compatible: 'compatApiKey' };
 const AI_VENDOR_NAME = { gemini: 'Google', claude: 'Anthropic', openai: 'OpenAI', compatible: '服務商' };

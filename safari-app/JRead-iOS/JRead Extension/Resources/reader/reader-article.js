@@ -563,7 +563,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -977,7 +977,9 @@
     const editCtl = editable ? attachEdit(docData, container, ctx, refetch) : null;
     const info = ctx.readOnly ? null : attachInfoPanel(docData, container, ctx, {
       onEdit: editCtl ? () => editCtl.start() : null,
-      onRefetch: refetch
+      onRefetch: refetch,
+      // v3.13.1：面板「產生摘要」成功 → 標題下的摘要區與文章快取跟著換
+      onSummary: (text) => applySummary(docData, container, ctx, text)
     });
     const hl = attachHighlights(docData, container, ctx);
     logHighlightSync(hl, docData, container);
@@ -1134,6 +1136,45 @@
       .then((ok) => { reload(); return !!ok; });
   }
 
+  // v3.13.1：文章資訊「產生摘要／重新產生摘要」成功後（reader-info.js 呼叫）：
+  // - 標題下已有摘要區：就地換掉清單項目（只換 li，不重建整個區塊——閱讀模式中新插入的互動元素會被 cleaner 的
+  //   動態雜訊判定掃到）。原本沒有摘要區（沒摘要、或摘要跟主文開頭重複被略過）就不插，下次打開這篇才出現
+  // - 文章快取裡那篇的 summary 一起換（伺服器不動 updated_at，快取判不出過期）
+  // 回 true＝畫面上的摘要區有換
+  function applySummary(docData, container, ctx, text, deps) {
+    const d = deps || {};
+    const RC = d.RC || global.__JReadReaderCache;
+    const summary = String(text || '');
+    if (docData) docData.summary = summary;
+    const id = docData && docData.id != null ? String(docData.id) : '';
+    if (RC && id && typeof RC.accountKey === 'function' && typeof RC.openArticleStore === 'function') {
+      const account = RC.accountKey(ctx && ctx.service, ctx && ctx.creds);
+      Promise.resolve().then(() => RC.openArticleStore(d.storeOpts)).then((store) => {
+        if (!store || typeof store.setSummary !== 'function') return;
+        return store.setSummary(account, id, summary).then(() => store.close());
+      }).catch(() => {});
+    }
+    const block = container && container.querySelector ? container.querySelector('[' + SUMMARY_ATTR + ']') : null;
+    const ul = block && block.querySelector('ul');
+    if (!ul) return false;
+    const document = ul.ownerDocument;
+    const paras = summaryParagraphs(summary);
+    const lis = Array.from(ul.children);
+    paras.forEach((para, i) => {
+      let li = lis[i];
+      if (!li) {
+        li = document.createElement('li');
+        li.style.cssText = lis[0] ? lis[0].style.cssText : 'margin: 0.15em 0; font-size: inherit !important; line-height: inherit !important;';
+        ul.appendChild(li);
+      }
+      li.textContent = para;
+    });
+    for (let i = paras.length; i < lis.length; i++) lis[i].remove();
+    const pm = ctx && ctx.NS && ctx.NS.pagedMode;
+    try { if (pm && typeof pm.isInstalled === 'function' && pm.isInstalled() && typeof pm.refresh === 'function') pm.refresh(); } catch (_) { /* */ }
+    return true;
+  }
+
   // v3.1.0：打開文章時告訴 JReader（PC.markJReaderOpened）。只開沒捲動時閱讀進度不會寫回，Progress
   // 分頁就不會把它排到最前（Jimmy 2026-11-24「在 progress 讀第二篇，退出後應該變第一篇」）。
   // 只對 JReader（Readwise 有呼叫次數限制、也沒有這個欄位）；同一頁快取版與新資料各畫一次，只送一次
@@ -1156,7 +1197,7 @@
     const { NS, doc, PC, service, creds } = ctx;
     const a = actions || {};
     try {
-      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch });
+      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary });
     } catch (_) { return null; }
   }
 

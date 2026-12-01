@@ -672,6 +672,8 @@
   // Google 官方兩種驗證方式等價，header 版不進 URL 紀錄面。（各家都照這條：key 只走 header）
 
   // 組 summarize prompt。text 為主文純文字（呼叫端已 head-truncate；此處再防呆截一次）。
+  // v3.13.1：同 JReader src/summary-prompt.ts buildSummaryPrompt（文章資訊「產生摘要」在伺服器跑）——雙實作，
+  // 改這裡要一起改那邊，JReader `npm run test:contract` 逐字比對
   function buildSummaryPrompt({ title, author, domain, text } = {}) {
     const body = (text || '').slice(0, GEMINI_MAX_CHARS);
     return [
@@ -759,7 +761,13 @@
       url = CLAUDE_API_BASE + '/messages';
       headers = { 'Content-Type': 'application/json', 'x-api-key': c.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' };
       body = { model: c.model, max_tokens: 16000, messages: [{ role: 'user', content: prompt }] };
-    } else if (c.provider === 'openai' || c.provider === 'compatible') {
+    } else if (c.provider === 'openai') {
+      // v3.13.1：OpenAI 官方改走 Responses API（GPT-6 系列在 Chat Completions 有限制、Astra / Sol 只能走 Responses）。
+      // 推理模型推理強度設 low（摘要不需要深想；預設 medium 慢到會撞 30 秒時限）。同 JReader src/ai-search.ts openaiReasoning
+      url = c.baseUrl + '/responses';
+      headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key };
+      body = Object.assign({ model: c.model, input: prompt, store: false }, openaiReasoning(c.model));
+    } else if (c.provider === 'compatible') {
       url = c.baseUrl + '/chat/completions';
       headers = { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + c.key };
       body = { model: c.model, messages: [{ role: 'user', content: prompt }] };
@@ -780,11 +788,24 @@
     let data = null;
     try { data = await res.json(); } catch (_) { /* 非 JSON 忽略 */ }
     if (res.status === 401 || res.status === 403) return { ok: false, status: res.status, error: 'AUTH', data };
+    // v3.13.1：額度用完（OpenAI 429 insufficient_quota、Anthropic 400 credit balance）跟暫時限流分開；404＝模型名不對
+    const errText = data ? JSON.stringify(data) : '';
+    if ((res.status === 429 || res.status === 400) && /insufficient_quota|credit balance|billing/i.test(errText)) return { ok: false, status: res.status, error: 'QUOTA', data };
     if (res.status === 429) return { ok: false, status: 429, error: 'RATE_LIMIT', data };
+    if (res.status === 404) return { ok: false, status: 404, error: 'MODEL', data };
     if (!res.ok) return { ok: false, status: res.status, error: 'HTTP', data };
     const text = extractAiText(c.provider, data);
     if (!text) return { ok: false, error: 'EMPTY', data };
     return { ok: true, text };
+  }
+  // OpenAI 推理模型（gpt-5 以後、o 系列）帶 reasoning effort low；非推理模型收到 reasoning 會 400，不帶
+  function openaiReasoning(model) {
+    return /^(gpt-([5-9]|\d{2,})|o\d)/i.test(String(model || '')) ? { reasoning: { effort: 'low' } } : {};
+  }
+  // 摘要結尾不加句號（Jimmy 2026-12-01「摘要不加句號」）：只拿掉最後的句號，句中分句的句號保留；？！照語意留著。
+  // 同 JReader src/summary-prompt.ts trimSummaryEnd（雙實作，JReader contract 測試逐字比對）
+  function trimSummaryEnd(s) {
+    return String(s || '').trim().replace(/[。．.]+$/u, '').trim();
   }
   // 各家回應 → 文字（Claude 只取 text 區塊、跳過思考；拒答 stop_reason refusal 沒有 text 區塊＝空）
   function extractAiText(provider, data) {
@@ -792,7 +813,13 @@
       const blocks = data && Array.isArray(data.content) ? data.content : [];
       return blocks.map((b) => (b && b.type === 'text' && typeof b.text === 'string' ? b.text : '')).join('').trim();
     }
-    if (provider === 'openai' || provider === 'compatible') {
+    if (provider === 'openai') {
+      // Responses API：output 裡 message 的 output_text 串接（推理項目跳過）
+      const items = data && Array.isArray(data.output) ? data.output : [];
+      return items.filter((x) => x && x.type === 'message' && Array.isArray(x.content))
+        .map((x) => x.content.map((c) => (c && c.type === 'output_text' && typeof c.text === 'string' ? c.text : '')).join('')).join('').trim();
+    }
+    if (provider === 'compatible') {
       const msg = data && Array.isArray(data.choices) && data.choices[0] && data.choices[0].message;
       return msg && typeof msg.content === 'string' ? msg.content.trim() : '';
     }
@@ -805,7 +832,9 @@
     if (!config || !config.ok) return { ok: false, error: 'NO_KEY' };
     if (!text || typeof text !== 'string' || !text.trim()) return { ok: false, error: 'NO_TEXT' };
     const r = await aiGenerateText({ config, prompt: buildSummaryPrompt({ title, author, domain, text }), fetchImpl, timeoutMs });
-    return r.ok ? { ok: true, summary: r.text } : r;
+    if (!r.ok) return r;
+    const summary = trimSummaryEnd(r.text);
+    return summary ? { ok: true, summary } : { ok: false, error: 'EMPTY' };
   }
   // 舊介面（v0.8.72）：只有 Gemini key 的呼叫端與既有 spec 用。轉給 generateAiSummary，不另寫一份
   async function generateGeminiSummary({ apiKey, title, author, domain, text, fetchImpl, timeoutMs } = {}) {
@@ -1088,7 +1117,7 @@
   // NO_SERVER（舊版 JReader）/ NETWORK / HTTP。失敗也帶 provider（錯誤文案要寫是哪家）
   const AI_SEARCH_ERRORS = {
     NO_AI_KEY: 'NO_KEY', AI_AUTH: 'AUTH', AI_RATE_LIMIT: 'RATE_LIMIT', AI_TIMEOUT: 'TIMEOUT', AI_EMPTY: 'EMPTY', AI_NETWORK: 'NETWORK',
-    AI_MODEL: 'MODEL', AI_REFUSED: 'REFUSED', AI_CONFIG: 'CONFIG',
+    AI_MODEL: 'MODEL', AI_REFUSED: 'REFUSED', AI_CONFIG: 'CONFIG', AI_QUOTA: 'QUOTA', NO_TEXT: 'NO_TEXT',
     // 舊版 JReader（v3.8–3.12 時期，只有 Gemini）
     NO_GEMINI_KEY: 'NO_KEY', GEMINI_AUTH: 'AUTH', GEMINI_RATE_LIMIT: 'RATE_LIMIT', GEMINI_TIMEOUT: 'TIMEOUT', GEMINI_EMPTY: 'EMPTY', GEMINI_NETWORK: 'NETWORK'
   };
@@ -1132,6 +1161,65 @@
       model: data && typeof data.model === 'string' ? data.model : ''
     };
   }
+
+  // v3.13.1：文章資訊「產生摘要／重新產生摘要」（JReader SPEC §15）。在伺服器跑（網頁版沒有本機 key），用跟 AI 搜尋同一套
+  // 供應商設定與 header；伺服器產生、去掉結尾句號、存進文件後回 { summary }。錯誤碼同 aiSearchJReader（另有 NO_TEXT）
+  async function summarizeJReaderDocument({ token, base, id, ai, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    if (id == null || id === '') return { ok: false, error: 'NO_ID' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: SUMMARIZE_TIMEOUT_MS, method: 'POST',
+      url: apiUrl(base, '/api/v1/documents/' + encodeURIComponent(String(id)) + '/summary'),
+      headers: aiSearchHeaders(ai)
+    });
+    if (r.result) return r.result.error === 'AUTH' ? Object.assign({}, r.result, { error: 'JREADER_AUTH' }) : r.result;
+    const data = await readJsonBody(r.res);
+    const provider = data && AI_PROVIDERS[data.provider] ? data.provider : ((ai && ai.ok && ai.provider) || '');
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NOT_FOUND' }; // 文章不在（或舊版 JReader 沒有這支，回應分不出來）
+    if (!r.res.ok) {
+      const code = data && typeof data.error === 'string' ? data.error : '';
+      return { ok: false, status: r.res.status, error: AI_SEARCH_ERRORS[code] || 'HTTP', code, provider };
+    }
+    const summary = data && typeof data.summary === 'string' ? data.summary : '';
+    return summary ? { ok: true, summary, provider } : { ok: false, error: 'EMPTY', provider };
+  }
+  const SUMMARIZE_TIMEOUT_MS = 90000;
+
+  // v3.13.1：設定頁的 AI 設定同步到 JReader（Jimmy 2026-12-01「要，設定頁的設定同步到 JReader」；JReader PUT /api/v1/ai-settings）。
+  // 單向：設定頁 → 伺服器，總覽頁與網頁版跟著用同一份。provider / 模型 / base URL 整份送；key 只送有值的（空白不清伺服器上的）。
+  // 回 { ok, provider, model, stored } 或 { ok:false, error }：INVALID_KEY（帶 provider）/ NO_STORAGE（伺服器沒設加密金鑰）/
+  // NO_SERVER（舊版 JReader 沒有這支）/ JREADER_AUTH / NETWORK / TIMEOUT / HTTP
+  function aiSettingsPayload(settings) {
+    const s = settings || {};
+    const ai = resolveAiConfig(s);
+    const models = {};
+    const keys = {};
+    for (const p of AI_PROVIDER_IDS) {
+      const def = AI_PROVIDERS[p];
+      const m = typeof s[def.modelField] === 'string' ? s[def.modelField].trim() : '';
+      if (m) models[p] = m;
+      const k = typeof s[def.keyField] === 'string' ? s[def.keyField].trim() : '';
+      if (k) keys[p] = k;
+    }
+    return { provider: ai.provider, models, base_url: normalizeAiBaseUrl(s.compatBaseUrl), keys };
+  }
+  async function syncAiSettingsJReader({ token, base, settings, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: AUTH_FETCH_TIMEOUT_MS * 3, method: 'PUT',
+      url: apiUrl(base, '/api/v1/ai-settings'),
+      body: () => aiSettingsPayload(settings)
+    });
+    if (r.result) return r.result.error === 'AUTH' ? Object.assign({}, r.result, { error: 'JREADER_AUTH' }) : r.result;
+    const data = await readJsonBody(r.res);
+    if (r.res.status === 404) return { ok: false, status: 404, error: 'NO_SERVER' };
+    if (!r.res.ok) {
+      const code = data && typeof data.error === 'string' ? data.error : '';
+      const provider = data && AI_PROVIDERS[data.provider] ? data.provider : '';
+      return { ok: false, status: r.res.status, error: code === 'INVALID_KEY' || code === 'NO_STORAGE' ? code : 'HTTP', provider };
+    }
+    return { ok: true, provider: data && data.provider, model: data && data.model, stored: (data && data.stored) || {} };
+  } // 伺服器等 AI 最多 60 秒，加上讀全文與網路
 
   // v3.8.3：搜尋歷史（JReader SPEC §16，跨裝置同步——Jimmy 2026-11-29 選）。kind＝'text'（關鍵字）/ 'ai'。
   // action：'list'（預設）/ 'add'（帶 q）/ 'delete'（帶 q，刪一筆）/ 'clear'（清空這一種）。四種都回最新清單
@@ -2114,6 +2202,7 @@
     // 選用：AI 三句摘要（各服務共用——Readwise 對映 summary、Instapaper 對映
     // description）。v3.13.0 起用設定頁選的供應商。失敗不阻斷送出，照原樣送。
     const ai = resolveAiConfig(s);
+    let summaryFail = '';
     if (s.readwiseSummary && ai.ok && p.text) {
       progress('summarizing');
       const sumT0 = Date.now();
@@ -2125,7 +2214,8 @@
         jlog('AI 摘要', { provider: ai.provider, model: ai.model, ok: !!(sum && sum.ok), error: sum && sum.error, ms: Date.now() - sumT0 },
           (sum && sum.ok) ? 'info' : 'warn');
         if (sum && sum.ok) p.summary = sum.summary;
-      } catch (_) { /* 摘要失敗不阻斷送出 */ }
+        else summaryFail = (sum && sum.error) || 'HTTP';
+      } catch (_) { summaryFail = 'HTTP'; /* 摘要失敗不阻斷送出 */ }
       progress('sending');
     }
     let result;
@@ -2137,7 +2227,30 @@
       // fetch 本身炸掉（離線 / DNS）→ 與 sendDocument 內部的網路錯誤同一則訊息
       result = { ok: false, error: 'NETWORK' };
     }
-    return { result, toast: saveResultToast(result, toastOpts), service, label };
+    const toast = saveResultToast(result, toastOpts);
+    // v3.13.1：摘要沒產生時在結果提示後面說原因（原本靜默照送，OpenAI 額度不足 / 逾時使用者完全看不出來）
+    if (summaryFail && result && result.ok && toast && toast.message) {
+      toast.message += '（摘要沒產生：' + aiErrorBrief(summaryFail, ai.label) + '）';
+    }
+    return { result, toast, service, label };
+  }
+
+  // AI 失敗碼 → 一句短說明（送出結果提示、文章資訊「產生摘要」共用）
+  function aiErrorBrief(error, label) {
+    const who = label || 'AI';
+    switch (error) {
+      case 'AUTH': return who + ' API key 無效';
+      case 'QUOTA': return who + ' 額度不足，請到 ' + who + ' 後台儲值';
+      case 'RATE_LIMIT': return who + ' 使用量暫時到上限';
+      case 'MODEL': return who + ' 找不到這個模型，請檢查模型名稱';
+      case 'TIMEOUT': return who + ' 太久沒回應';
+      case 'NETWORK': return '連不上 ' + who;
+      case 'EMPTY': return who + ' 沒有回傳內容';
+      case 'REFUSED': return who + ' 拒絕回答';
+      case 'NO_KEY': return '還沒有 AI API key';
+      case 'CONFIG': return 'OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱';
+      default: return who + ' 回應錯誤';
+    }
   }
 
   const api = {
@@ -2179,6 +2292,11 @@
     SERVICE_SETTINGS_DEFAULTS,
     serviceSettingsQuery,
     saveSettingsQuery,
+    summarizeJReaderDocument,
+    syncAiSettingsJReader,
+    aiSettingsPayload,
+    aiErrorBrief,
+    trimSummaryEnd,
     buildJReaderPayload,
     saveToJReader,
     validateJReaderToken,

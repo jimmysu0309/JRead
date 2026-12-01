@@ -120,6 +120,7 @@
     if (e === 'NO_KEY') return '還沒有 AI API key：到 JReader 總覽頁設定，或在 JRead 設定頁「稍後閱讀」分頁填入';
     if (e === 'AUTH') return who + ' API key 無效，請檢查 JRead 設定頁或 JReader 總覽頁的 key';
     if (e === 'RATE_LIMIT') return who + ' 使用量暫時到上限，請稍後再試';
+    if (e === 'QUOTA') return who + ' 額度不足，請到 ' + who + ' 後台儲值';
     if (e === 'MODEL') return who + ' 找不到這個模型，請檢查設定頁或 JReader 總覽頁的模型名稱';
     if (e === 'REFUSED') return who + ' 拒絕回答這個問題，請換個說法再試一次';
     if (e === 'CONFIG') return 'OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱，請到設定頁檢查';
