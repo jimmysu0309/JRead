@@ -277,7 +277,7 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       // v0.8.36：get reject（storage 失效等罕見場景）時也要回應——sendResponse
       // 永不呼叫會讓 content fallback 軌的 callback 懸空。回 null 讓 caller
       // 走自己的 defaults fallback。
-      // v1.6.26：回應前剔除憑證欄位（readwiseToken / instapaper* / geminiApiKey）
+      // v1.6.26：回應前剔除憑證欄位（readwiseToken / instapaper* / 各家 AI key，清單見 CREDENTIAL_SETTINGS_KEYS）
       // ——content 端只需要 UI 偏好、從不使用憑證，最小知情原則（單一資料源
       // settings-defaults.js stripCredentialSettings）。
       // v1.7.42：strip 缺席（importScripts 失敗等）時不可 identity fallback——那會
@@ -837,9 +837,8 @@ async function runSendToServiceFlow(tabId, startedAt) {
   let settings;
   try {
     // v2.6.0：各服務憑證欄位讀 popup-core SERVICE_SETTINGS_DEFAULTS 單一資料源（含 jreader）
-    settings = await browser.storage.sync.get(self.__JReadPopup.serviceSettingsQuery({
-      readwiseSummary: false, geminiApiKey: ''
-    }));
+    // v3.13.0：摘要的 AI 供應商欄位一起讀（saveSettingsQuery＝服務憑證＋摘要開關＋AI 設定）
+    settings = await browser.storage.sync.get(self.__JReadPopup.saveSettingsQuery());
   } catch {
     logSave('讀取設定失敗', { elapsedMs: since() }, 'error');
     showToast('無法讀取設定，請稍後再試', 'error');
@@ -878,14 +877,14 @@ async function runSendToServiceFlow(tabId, startedAt) {
 
   // 3. 送出（v1.6.0：走 popup-core.sendDocument dispatcher，依儲存服務二擇一分派
   // 到 Readwise / Instapaper；與 popup 軌共用同一條抽象層）。設定在步驟 2 之前已讀好。
-  // v1.7.79：憑證解析 → 選用 Gemini 摘要（v0.8.72，兩服務共用、失敗照送）→ 送出
+  // v1.7.79：憑證解析 → 選用 AI 摘要（v0.8.72，各服務共用、失敗照送）→ 送出
   // → 結果訊息這一整段，改走 popup-core.saveDocumentFlow 單一資料源。懸浮按鈕長按
   // 選單的 content 直送軌（Safari / iOS）跑的是同一個函式，只是 fetch 在 content
   // 端、進度回呼改推 NS.toast——兩軌的送出行為與訊息文字不會 drift。
   const { saveDocumentFlow } = self.__JReadPopup;
   logSave('開始送出', {
     service: settings.storageService,
-    summary: !!(settings.readwiseSummary && settings.geminiApiKey),
+    summary: !!(settings.readwiseSummary && self.__JReadPopup.resolveAiConfig(settings).ok),
     elapsedMs: since()
   });
   const { toast, result } = await saveDocumentFlow({

@@ -1289,10 +1289,7 @@ async function sendCurrentPageFromPopup() {
     return;
   }
 
-  const cfg = await browser.storage.sync.get(P.serviceSettingsQuery({
-    readwiseSummary: false,
-    geminiApiKey: ''
-  })).then((v) => v || {}).catch(() => ({}));
+  const cfg = await browser.storage.sync.get(P.saveSettingsQuery()).then((v) => v || {}).catch(() => ({})); // v3.13.0：含 AI 供應商設定
 
   let extracted;
   try {

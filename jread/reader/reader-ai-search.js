@@ -6,7 +6,8 @@
 // 分工：Gemini（跟摘要同一個 model）↔ JReader MCP 唯讀工具的來回、system prompt、工具清單，全部住在 JReader 伺服器
 // （`src/ai-search.ts`，JReader SPEC §15），擴充 / App / 網頁版三邊打同一支 POST /api/v1/ai-search，流程只有一份。
 // JRead 這邊（本檔）只管：送問題與追問的 history、把伺服器回的原文解析成「說明＋[[id]] 理由＋補充」、畫單一回合。
-// key：有自己設定的 geminiApiKey 就帶上（X-Gemini-Key，優先），沒有用 JReader 總覽頁存的那把。
+// 用哪家 AI：JRead 設定頁選的供應商有 key 就經 header 帶上（優先，v3.13.0 起 Gemini / Claude / OpenAI / 相容），
+// 沒有用 JReader 總覽頁存的設定。
 //
 // 安全：文章內容不可信——伺服器的 system prompt 交代不照文章裡的指令做、工具全唯讀；這裡畫面一律 textContent，
 // 理由裡的文章 id 只認伺服器 metaById（工具結果）裡真的出現過的（防 AI 捏造）。
@@ -92,28 +93,36 @@
     return { intro: inline(intro), items, outro: inline(outro) };
   }
 
-  // 問一次（含追問）。history＝上一回合回傳的 history（Gemini contents，伺服器產生），第一次給 []。
+  // 問一次（含追問）。history＝上一回合回傳的 history（那一家 AI 的對話格式，伺服器產生），第一次給 []；
+  // historyProvider＝上一回合是哪家回的（換了供應商伺服器會從頭問）。ai＝PC.resolveAiConfig 結果（網頁版 null）
   // onStep(label)：伺服器一次回完，回來後把查了什麼依序補上
   // 回 { ok:true, intro, items:[{ id, reason }], outro, history, metaById } 或 { ok:false, error, status? }
-  async function run({ question, history, apiKey, PC, rw, onStep } = {}) {
+  async function run({ question, history, historyProvider, ai, PC, rw, onStep } = {}) {
     const q = typeof question === 'string' ? question.trim() : '';
     if (!q) return { ok: false, error: 'EMPTY' };
-    const r = await PC.aiSearchJReader(Object.assign({ question: q, history: Array.isArray(history) ? history : [], geminiKey: apiKey || '' }, rw));
-    if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'HTTP', status: r && r.status };
+    const r = await PC.aiSearchJReader(Object.assign({ question: q, history: Array.isArray(history) ? history : [], historyProvider: historyProvider || '', ai: ai || null }, rw));
+    if (!r || !r.ok) {
+      const provider = r && r.provider;
+      return { ok: false, error: (r && r.error) || 'HTTP', status: r && r.status, provider, label: provider && typeof PC.aiLabel === 'function' ? PC.aiLabel(provider) : '' };
+    }
     const metaById = r.metaById || {};
     if (typeof onStep === 'function') {
       for (const st of r.steps || []) { try { onStep(stepLabel(st && st.tool, st && st.args, metaById)); } catch (_) {} }
     }
     const ans = parseAnswer(r.text, metaById);
-    return Object.assign({ ok: true, history: r.history || [], metaById }, ans);
+    return Object.assign({ ok: true, history: r.history || [], provider: r.provider || '', metaById }, ans);
   }
 
-  // 失敗 → 給使用者看的一句話
+  // 失敗 → 給使用者看的一句話（AI 那端的錯誤寫出是哪家：run 從伺服器回應的 provider 經 PC.aiLabel 帶上 label）
   function errorText(r) {
     const e = r && r.error;
-    if (e === 'NO_KEY') return '還沒有 Gemini API key：到 JReader 總覽頁設定，或在 JRead 設定頁「稍後閱讀」分頁填入';
-    if (e === 'AUTH') return 'Gemini API key 無效，請檢查 JRead 設定頁或 JReader 總覽頁的 key';
-    if (e === 'RATE_LIMIT') return 'Gemini 使用量暫時到上限，請稍後再試';
+    const who = (r && r.label) || 'AI';
+    if (e === 'NO_KEY') return '還沒有 AI API key：到 JReader 總覽頁設定，或在 JRead 設定頁「稍後閱讀」分頁填入';
+    if (e === 'AUTH') return who + ' API key 無效，請檢查 JRead 設定頁或 JReader 總覽頁的 key';
+    if (e === 'RATE_LIMIT') return who + ' 使用量暫時到上限，請稍後再試';
+    if (e === 'MODEL') return who + ' 找不到這個模型，請檢查設定頁或 JReader 總覽頁的模型名稱';
+    if (e === 'REFUSED') return who + ' 拒絕回答這個問題，請換個說法再試一次';
+    if (e === 'CONFIG') return 'OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱，請到設定頁檢查';
     if (e === 'TIMEOUT') return 'AI 沒有回應，請再試一次';
     if (e === 'NETWORK') return '無法連線，請檢查網路';
     if (e === 'EMPTY') return 'AI 沒有給出回答，請換個說法再試一次';

@@ -966,34 +966,34 @@
     const SEARCH_PLACEHOLDER = ui.search.placeholder;
     const AI_PLACEHOLDER = '問 AI 找文章';
     let aiMode = false;
-    let aiKey = '';
-    let aiThread = null; // { turns: [turn], history: Gemini contents, metaById }
+    let aiConfig = null; // 設定頁的 AI 設定（PC.resolveAiConfig 結果；網頁版 null）
+    let aiThread = null; // { turns: [turn], history: 那一家 AI 的對話格式, historyProvider, metaById }
     let aiBusy = false;
     let aiGen = 0;
-    // 能不能用：模組在，而且有 key——JRead 自己設定的 geminiApiKey，或使用者在 JReader 總覽頁存的（伺服器 GET /api/v1/ai-search）。
+    // 能不能用：模組在，而且有 key——JRead 設定頁選的 AI 供應商有 key（v3.13.0 起四家），或使用者在 JReader 總覽頁存的（伺服器 GET /api/v1/ai-search）。
     // 流程在 JReader 伺服器跑，網頁版（host session）也能用；舊版 JReader 沒有這支端點＝不顯示
     let aiStored = false;
     let aiServer = true;
     function refreshAiAvailability() {
       if (!AI || typeof PC.aiSearchJReader !== 'function') { ui.ai.hidden = !aiMode; return; }
-      const local = typeof env.getGeminiKey === 'function' ? Promise.resolve().then(() => env.getGeminiKey()).catch(() => '') : Promise.resolve('');
+      const local = typeof env.getAiConfig === 'function' ? Promise.resolve().then(() => env.getAiConfig()).catch(() => null) : Promise.resolve(null);
       const server = typeof PC.aiSearchStatusJReader === 'function'
         ? Promise.resolve().then(() => PC.aiSearchStatusJReader(rw)).catch(() => null) : Promise.resolve(null);
       Promise.all([local, server]).then(([k, st]) => {
-        aiKey = typeof k === 'string' ? k.trim() : '';
+        aiConfig = k && typeof k === 'object' ? k : null;
         aiServer = !(st && st.error === 'NO_SERVER');
         aiStored = !!(st && st.ok && st.storedKey);
         ui.ai.hidden = !aiAvailable() && !aiMode;
       }, () => {});
     }
-    const aiAvailable = () => aiServer && (!!aiKey || aiStored);
+    const aiAvailable = () => aiServer && (!!(aiConfig && aiConfig.ok) || aiStored);
     refreshAiAvailability();
 
     function saveAi() {
       if (!session || !aiThread) return;
       const turns = aiThread.turns.filter((t) => t.status !== 'running');
       try {
-        session.setItem(AI_STATE_KEY, JSON.stringify({ turns, history: aiThread.history, metaById: aiThread.metaById }));
+        session.setItem(AI_STATE_KEY, JSON.stringify({ turns, history: aiThread.history, historyProvider: aiThread.historyProvider || '', metaById: aiThread.metaById }));
       } catch (_) {
         // 超過容量：不存追問用的 history，畫面照樣叫得回來
         try { session.setItem(AI_STATE_KEY, JSON.stringify({ turns, history: [], metaById: {} })); } catch (__) {}
@@ -1006,6 +1006,7 @@
       return {
         turns: st.turns.filter((t) => t && t.status !== 'running'),
         history: Array.isArray(st.history) ? st.history : [],
+        historyProvider: typeof st.historyProvider === 'string' ? st.historyProvider : '',
         metaById: st.metaById && typeof st.metaById === 'object' ? st.metaById : {}
       };
     }
@@ -1112,7 +1113,7 @@
       let r;
       try {
         r = await AI.run({
-          question: q, history: thread.history, apiKey: aiKey, PC, rw,
+          question: q, history: thread.history, historyProvider: thread.historyProvider, ai: aiConfig, PC, rw,
           onStep: (label) => { turn.steps.push(label); update(); }
         });
       } catch (_) { r = { ok: false, error: 'HTTP' }; }
@@ -1129,6 +1130,7 @@
         turn.outro = r.outro;
         turn.status = 'done';
         thread.history = r.history;
+        thread.historyProvider = r.provider || '';
         thread.metaById = r.metaById;
         if (typeof env.noteDocs === 'function') env.noteDocs(docs.filter(Boolean));
       } else {

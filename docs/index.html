@@ -443,7 +443,7 @@
         <li data-i18n="recent.highlights">新增 <strong>文章重點與匯出</strong>：所有畫過重點的文章集中在一頁，列出文章資訊、摘要與重點，可搜尋與排序，點重點直接跳到文章那一段；重點可複製或匯出成 Markdown</li>
         <li data-i18n="recent.find">新增 <strong>搜尋內文</strong>：讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁；iPhone / iPad App 與網頁版的按鈕位置也統一了</li>
         <li data-i18n="recent.edit">新增 <strong>JReader 編輯文章</strong>：翻譯有錯直接在文章頁修正，按 E 或在文章資訊點「編輯文章」，點文字就能改，標題也能改，存回後搜尋跟著更新；改錯了可以復原上一版或回到原文</li>
-        <li data-i18n="recent.aisearch">新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；搜過的字與問題會記住、各台裝置共用</li>
+        <li data-i18n="recent.aisearch">新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；AI 可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，模型名稱自己填；搜過的字與問題會記住、各台裝置共用</li>
         <li data-i18n="recent.textshot">新增 <strong>文字圖卡</strong>：在 JReader 畫重點時按「圖卡」，就把這段重點做成可分享的圖片，兩種漸層樣式、橫 / 直 / 方三種比例，沿用你的閱讀字型</li>
         <li data-i18n="recent.share">新增 <strong>Safari 分享面板送出</strong>：iPhone / iPad 在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務</li>
         <li data-i18n="recent.iosapp">新增 <strong>iPhone / iPad App 內建 JReader</strong>：打開 JRead App 就能直接讀 Readwise / Instapaper 文章，設定與 Safari 中的 JRead 自動同步</li>
@@ -467,7 +467,7 @@
         <div class="privacy-point" data-i18n="privacy.point1"><strong>全本機處理</strong>：主文偵測、雜訊清除、排版全部在你的瀏覽器跑，頁面內容不上傳任何伺服器</div>
         <div class="privacy-point" data-i18n="privacy.point2"><strong>設定留在本機</strong>：偏好只存在你的瀏覽器，跨裝置同步走瀏覽器內建機制，不經第三方</div>
         <div class="privacy-point" data-i18n="privacy.point3"><strong>開放原始碼</strong>：程式碼完全公開，任何人都能檢視，確認沒有後門</div>
-        <div class="privacy-point" data-i18n="privacy.point4"><strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / JReader（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 Gemini 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key</div>
+        <div class="privacy-point" data-i18n="privacy.point4"><strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / JReader（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 AI 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key</div>
       </div>
     </div>
   </div>
@@ -580,7 +580,7 @@
         </div>
         <div class="feature">
           <h3 data-i18n="feature.readwise.title">送到稍後閱讀服務</h3>
-          <p data-i18n="feature.readwise.body">把處理過的乾淨主文一鍵送進自架的 JReader、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini 自動產生摘要</p>
+          <p data-i18n="feature.readwise.body">把處理過的乾淨主文一鍵送進自架的 JReader、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini、Claude 或 OpenAI 自動產生摘要</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.reader.title">進入 Reader</h3>
@@ -683,7 +683,7 @@
           'recent.highlights': '新增 <strong>文章重點與匯出</strong>：所有畫過重點的文章集中在一頁，列出文章資訊、摘要與重點，可搜尋與排序，點重點直接跳到文章那一段；重點可複製或匯出成 Markdown',
           'recent.find': '新增 <strong>搜尋內文</strong>：讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁；iPhone / iPad App 與網頁版的按鈕位置也統一了',
           'recent.edit': '新增 <strong>JReader 編輯文章</strong>：翻譯有錯直接在文章頁修正，按 E 或在文章資訊點「編輯文章」，點文字就能改，標題也能改，存回後搜尋跟著更新；改錯了可以復原上一版或回到原文',
-          'recent.aisearch': '新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；搜過的字與問題會記住、各台裝置共用',
+          'recent.aisearch': '新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；AI 可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，模型名稱自己填；搜過的字與問題會記住、各台裝置共用',
           'recent.textshot': '新增 <strong>文字圖卡</strong>：在 JReader 畫重點時按「圖卡」，就把這段重點做成可分享的圖片，兩種漸層樣式、橫 / 直 / 方三種比例，沿用你的閱讀字型',
           'recent.share': '新增 <strong>Safari 分享面板送出</strong>：iPhone / iPad 在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務',
           'recent.iosapp': '新增 <strong>iPhone / iPad App 內建 JReader</strong>：打開 JRead App 就能直接讀 Readwise / Instapaper 文章，設定與 Safari 中的 JRead 自動同步',
@@ -700,7 +700,7 @@
           'privacy.point1': '<strong>全本機處理</strong>：主文偵測、雜訊清除、排版全部在你的瀏覽器跑，頁面內容不上傳任何伺服器',
           'privacy.point2': '<strong>設定留在本機</strong>：偏好只存在你的瀏覽器，跨裝置同步走瀏覽器內建機制，不經第三方',
           'privacy.point3': '<strong>開放原始碼</strong>：程式碼完全公開，任何人都能檢視，確認沒有後門',
-          'privacy.point4': '<strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / JReader（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 Gemini 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key',
+          'privacy.point4': '<strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / JReader（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 AI 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key',
 
           'compare.before': '啟動前',
           'compare.after': 'JRead 啟動後',
@@ -736,7 +736,7 @@
           'feature.resume.title': '閱讀位置記憶',
           'feature.resume.body': '看到一半離開，效期內重新進入閱讀模式自動回到上次位置——捲動模式記段落、翻頁模式記頁數',
           'feature.readwise.title': '送到稍後閱讀服務',
-          'feature.readwise.body': '把處理過的乾淨主文一鍵送進自架的 JReader、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini 自動產生摘要',
+          'feature.readwise.body': '把處理過的乾淨主文一鍵送進自架的 JReader、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini、Claude 或 OpenAI 自動產生摘要',
           'feature.reader.title': '進入 Reader',
           'feature.reader.body': '在新分頁列出所選服務的最新文章，點進去用 JRead 的閱讀版型呈現，主題 / 字型 / 字級 / 翻頁全部沿用，也記住閱讀位置',
           'feature.shortcuts.title': '自訂快速鍵',
@@ -785,7 +785,7 @@
           'recent.highlights': '<strong>Highlights page and export</strong> — every highlighted article on one page with its details, summary and highlights; search, sort, and tap a highlight to jump to it in the article. Copy or export highlights as Markdown.',
           'recent.find': '<strong>Search within the article</strong> — press F or tap the magnifier at the bottom right while reading to highlight every match as you type; Enter jumps to the next one, turning straight to its page in paged mode. Button positions in the iPhone / iPad app now match the web version.',
           'recent.edit': '<strong>Edit articles in JReader</strong> — fix a bad translation right on the article page: press E (or "編輯文章" in article info), click any text to change it, the title too; search picks up the fix once saved, and you can restore the previous version or the original',
-          'recent.aisearch': '<strong>JReader AI search</strong> — describe what you are looking for in one sentence; AI searches your library, lists matching articles with a reason for each, and you can ask follow-ups. Recent searches and questions are remembered across your devices.',
+          'recent.aisearch': '<strong>JReader AI search</strong> — describe what you are looking for in one sentence; AI searches your library, lists matching articles with a reason for each, and you can ask follow-ups. Pick Gemini, Claude, OpenAI or an OpenAI-compatible service and type in any model name. Recent searches and questions are remembered across your devices.',
           'recent.textshot': '<strong>Quote cards</strong> — tap “圖卡” while highlighting in JReader to turn the passage into a shareable image: two gradient styles, landscape / portrait / square, in your reading font.',
           'recent.share': '<strong>Send from Safari\'s share sheet</strong> — on iPhone / iPad, tap Share in Safari and pick JRead to send the page you are reading (translated text included) to your read-later service.',
           'recent.iosapp': '<strong>JReader in the iPhone / iPad app</strong> — open the JRead app to read your Readwise / Instapaper articles directly, with settings synced from JRead in Safari.',
@@ -802,7 +802,7 @@
           'privacy.point1': '<strong>Fully local</strong>: detection, cleanup and typography all run in your browser — page content is never uploaded to any server.',
           'privacy.point2': "<strong>Settings stay local</strong>: preferences live in your own browser; cross-device sync uses the browser's built-in mechanism, no third party.",
           'privacy.point3': "<strong>Open source</strong>: the code is fully public — anyone can inspect it and verify there's no backdoor.",
-          'privacy.point4': '<strong>Network only when you opt in</strong>: it only reaches out once you connect Readwise / Instapaper / JReader (sending articles, reading them in JReader, highlights, reading-progress sync) or enable Gemini summaries / AI search — using your own account and API key.',
+          'privacy.point4': '<strong>Network only when you opt in</strong>: it only reaches out once you connect Readwise / Instapaper / JReader (sending articles, reading them in JReader, highlights, reading-progress sync) or enable AI summaries / AI search — using your own account and API key.',
 
           'compare.before': 'Before',
           'compare.after': 'After JRead',
@@ -838,7 +838,7 @@
           'feature.resume.title': 'Resume reading position',
           'feature.resume.body': 'Leave mid-article and re-enter reading mode within the retention window to pick up where you left off — by paragraph in scroll mode, by page in paged mode.',
           'feature.readwise.title': 'Send to a read-later service',
-          'feature.readwise.body': 'Push the cleaned article straight into a self-hosted JReader, Readwise Reader or Instapaper (your choice), bypassing the original site\'s parser; optional Gemini auto-summary.',
+          'feature.readwise.body': 'Push the cleaned article straight into a self-hosted JReader, Readwise Reader or Instapaper (your choice), bypassing the original site\'s parser; optional AI auto-summary with Gemini, Claude or OpenAI.',
           'feature.reader.title': 'Enter Reader',
           'feature.reader.body': 'List your chosen service\'s latest articles in a new tab and open them in JRead\'s reading layout — same theme / font / size / paging, and it remembers your position.',
           'feature.shortcuts.title': 'Custom shortcuts',

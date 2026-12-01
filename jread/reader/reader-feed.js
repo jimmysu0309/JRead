@@ -1426,10 +1426,11 @@
         lib = LIB.attach({
           doc, win: global, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg, createCard,
           attachResultMenu,
-          // v3.8.0：AI 搜尋用的 Gemini key（跟送出時的摘要同一把，storage.sync geminiApiKey；網頁版沒有就不出現）
-          getGeminiKey: () => (typeof browser !== 'undefined' && browser.storage && browser.storage.sync
-            ? Promise.resolve(browser.storage.sync.get({ geminiApiKey: '' })).then((r) => (r && r.geminiApiKey) || '')
-            : ''),
+          // v3.8.0：AI 搜尋用設定頁的 AI 設定（跟送出時的摘要同一份；v3.13.0 起四家供應商，
+          // popup-core resolveAiConfig 解析）。網頁版沒有 browser.storage＝null，只能用 JReader 總覽頁存的
+          getAiConfig: () => (typeof browser !== 'undefined' && browser.storage && browser.storage.sync && typeof PC.resolveAiConfig === 'function'
+            ? Promise.resolve(browser.storage.sync.get(PC.AI_SETTINGS_DEFAULTS)).then((r) => PC.resolveAiConfig(r || {}))
+            : null),
           // v3.4.10：搜尋結果的所在資料夾同步給文章快取（同 showDocs）
           noteDocs: (docs) => { if (RC && typeof RC.noteLocations === 'function') RC.noteLocations(account, docs); },
           currentTabId: () => (currentTab ? currentTab.id : null),

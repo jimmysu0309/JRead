@@ -1882,9 +1882,7 @@
     let settings;
     try {
       // v2.6.0：各服務憑證欄位讀 popup-core SERVICE_SETTINGS_DEFAULTS 單一資料源（含 jreader）
-      settings = await browser.storage.sync.get(P.serviceSettingsQuery({
-        readwiseSummary: false, geminiApiKey: ''
-      }));
+      settings = await browser.storage.sync.get(P.saveSettingsQuery()); // v3.13.0：含摘要的 AI 供應商設定
     } catch (_e) {
       showResult('無法讀取設定，請稍後再試', 'error');
       return;

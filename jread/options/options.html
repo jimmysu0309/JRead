@@ -601,7 +601,7 @@
     }
 
     /* ==========================================================
-       Readwise / Gemini token 控制群——整寬：input 列（input 撐滿 + 測試鈕）
+       Readwise / AI API key 控制群——整寬：input 列（input 撐滿 + 測試鈕）
        + 結果列。
        ========================================================== */
     .readwise-token-control {
@@ -618,11 +618,16 @@
     }
     input#readwiseToken,
     input#jreaderToken,
-    input#geminiApiKey {
+    input.ai-key-input {
       flex: 1 1 auto;
       width: auto;
       min-width: 0;
       margin-top: 0;
+      font-family: var(--jr-font-mono);
+      font-size: 13px;
+    }
+    /* v3.13.0：AI 模型名同 key 用等寬字（模型 id 是一串英數，跟 key 對齊同一字型） */
+    .field input.ai-model-input {
       font-family: var(--jr-font-mono);
       font-size: 13px;
     }
@@ -1172,19 +1177,79 @@
         <input type="checkbox" id="readwiseSummary">
         <label for="readwiseSummary">
           送出時自動產生摘要
-          <span class="desc">送出時用 Google Gemini Flash Lite 先產生<strong>文章摘要</strong>一起送到你選的稍後閱讀服務。需在下方填入 Gemini API key 才會生效；產生失敗時照常送出</span>
+          <span class="desc">送出時用下方選的 AI 先產生<strong>文章摘要</strong>一起送到你選的稍後閱讀服務。需填入該 AI 的 API key 才會生效；產生失敗時照常送出</span>
         </label>
       </div>
+      <!-- v3.13.0：AI 供應商（摘要與 JReader AI 搜尋共用）。四家各存一把 key 與模型名，切換只換顯示哪一組 -->
       <div class="field">
+        <label>AI 供應商</label>
+        <span class="desc">摘要與 JReader 的 AI 搜尋都用這裡的設定。API key 僅儲存在你本機的瀏覽器同步空間，只會送到你選的 AI 供應商（AI 搜尋經你的 JReader 轉送）</span>
+        <div class="service-toggle" id="aiProvider" role="radiogroup" aria-label="AI 供應商">
+          <label><input type="radio" name="aiProvider" value="gemini"><span>Gemini</span></label>
+          <label><input type="radio" name="aiProvider" value="claude"><span>Claude</span></label>
+          <label><input type="radio" name="aiProvider" value="openai"><span>OpenAI</span></label>
+          <label><input type="radio" name="aiProvider" value="compatible"><span>OpenAI 相容</span></label>
+        </div>
+      </div>
+      <div class="field" data-ai-block="gemini" hidden>
         <label for="geminiApiKey">Gemini API Key</label>
-        <span class="desc">摘要與 JReader 的 AI 搜尋都用這把 key。API Key 僅儲存在你本機的瀏覽器同步空間，只會送到 Google Gemini（AI 搜尋經你的 JReader 轉送），不會上傳到其他第三方伺服器</span>
+        <span class="desc">從 Google AI Studio 取得</span>
         <div class="readwise-token-control">
           <div class="readwise-token-row">
-            <input type="password" id="geminiApiKey" autocomplete="off" spellcheck="false" placeholder="貼上 API key">
-            <button type="button" id="geminiTest" class="token-test-btn">測試</button>
+            <input type="password" id="geminiApiKey" class="ai-key-input" autocomplete="off" spellcheck="false" placeholder="貼上 API key">
+            <button type="button" class="token-test-btn" data-ai-test="gemini">測試</button>
           </div>
-          <span id="geminiTestResult" class="token-test-result"></span>
+          <span class="token-test-result" data-ai-test-result="gemini"></span>
         </div>
+        <label for="geminiModel" style="margin-top:12px">模型</label>
+        <span class="desc">空白＝用預設的 <strong>gemini-flash-lite-latest</strong>；新模型推出時直接貼上模型名稱</span>
+        <input type="text" id="geminiModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="gemini-flash-lite-latest">
+      </div>
+      <div class="field" data-ai-block="claude" hidden>
+        <label for="claudeApiKey">Claude API Key</label>
+        <span class="desc">從 Claude Console 取得</span>
+        <div class="readwise-token-control">
+          <div class="readwise-token-row">
+            <input type="password" id="claudeApiKey" class="ai-key-input" autocomplete="off" spellcheck="false" placeholder="貼上 API key">
+            <button type="button" class="token-test-btn" data-ai-test="claude">測試</button>
+          </div>
+          <span class="token-test-result" data-ai-test-result="claude"></span>
+        </div>
+        <label for="claudeModel" style="margin-top:12px">模型</label>
+        <span class="desc">空白＝用預設的 <strong>claude-haiku-5-5</strong>；新模型推出時直接貼上模型名稱</span>
+        <input type="text" id="claudeModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="claude-haiku-5-5">
+      </div>
+      <div class="field" data-ai-block="openai" hidden>
+        <label for="openaiApiKey">OpenAI API Key</label>
+        <span class="desc">從 OpenAI Platform 取得</span>
+        <div class="readwise-token-control">
+          <div class="readwise-token-row">
+            <input type="password" id="openaiApiKey" class="ai-key-input" autocomplete="off" spellcheck="false" placeholder="貼上 API key">
+            <button type="button" class="token-test-btn" data-ai-test="openai">測試</button>
+          </div>
+          <span class="token-test-result" data-ai-test-result="openai"></span>
+        </div>
+        <label for="openaiModel" style="margin-top:12px">模型</label>
+        <span class="desc">空白＝用預設的 <strong>gpt-6-luna</strong>；新模型推出時直接貼上模型名稱</span>
+        <input type="text" id="openaiModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="gpt-6-luna">
+      </div>
+      <div class="field" data-ai-block="compatible" hidden>
+        <label for="compatBaseUrl">Base URL</label>
+        <span class="desc">OpenRouter、DeepSeek、Groq 這類支援 OpenAI 格式的服務，填服務商提供的網址，例如 https://openrouter.ai/api/v1</span>
+        <input type="url" id="compatBaseUrl" autocomplete="off" spellcheck="false" placeholder="https://">
+        <div style="margin-top:12px"></div>
+        <label for="compatApiKey">OpenAI 相容 API Key</label>
+        <span class="desc">服務商給的 API key</span>
+        <div class="readwise-token-control">
+          <div class="readwise-token-row">
+            <input type="password" id="compatApiKey" class="ai-key-input" autocomplete="off" spellcheck="false" placeholder="貼上 API key">
+            <button type="button" class="token-test-btn" data-ai-test="compatible">測試</button>
+          </div>
+          <span class="token-test-result" data-ai-test-result="compatible"></span>
+        </div>
+        <label for="compatModel" style="margin-top:12px">模型</label>
+        <span class="desc"><strong>必填</strong>，填服務商提供的模型名稱，例如 deepseek-chat</span>
+        <input type="text" id="compatModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="模型名稱">
       </div>
     </div>
   </section>
@@ -1226,7 +1291,7 @@
     <div class="reset-row">
       <div class="reset-text">
         <span class="reset-label">回復預設設定</span>
-        <span class="reset-desc">把所有設定複寫回預設值，並清掉已儲存的設定檔、自動啟動網域清單與自訂快速鍵，清掉後無法復原（Readwise / Gemini 的 API key 與 Instapaper 連結會保留）</span>
+        <span class="reset-desc">把所有設定複寫回預設值，並清掉已儲存的設定檔、自動啟動網域清單與自訂快速鍵，清掉後無法復原（Readwise 與各家 AI 的 API key、Instapaper 連結會保留）</span>
       </div>
       <button type="button" id="resetDefaults" class="reset-btn">回復預設</button>
     </div>

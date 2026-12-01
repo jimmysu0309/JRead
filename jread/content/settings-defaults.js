@@ -106,7 +106,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     autoEnableDomains: [],
     // v1.6.0：儲存服務二擇一——'readwise'（預設，維持既有行為）| 'instapaper'。
     // 決定「送出儲存」與「讀入 feed/文章」走哪個服務的憑證與 API。摘要（readwiseSummary
-    // + geminiApiKey）兩服務共用。
+    // + AI 供應商設定）各服務共用。
     // v3.4.0（Jimmy 2026-11-25）：預設改 'jreader'（設定頁選項也排第一）。只影響新安裝——
     // SW onInstalled 只補缺漏 key，既有使用者早已存過明確值；極舊版本直升、從沒存過這欄的
     // 由 onInstalled 依手上的憑證補回原服務（resolveLegacyStorageService）
@@ -130,6 +130,20 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // v0.8.72：Gemini API key（從 Google AI Studio 取得）。空字串 = 未設定 = 即使
     // readwiseSummary 開著也不產生摘要。僅存本機 storage.sync，不上傳 JRead 伺服器。
     geminiApiKey: '',
+    // v3.13.0（Jimmy 2026-12-01「AI 搜尋：加入支援 Claude & openAI 及相容模型的搜尋能力」，摘要也一起改）：
+    // 摘要與 JReader AI 搜尋用哪家 AI——'gemini'（預設，維持既有行為）| 'claude' | 'openai' | 'compatible'
+    //（OpenAI 相容服務，要填 compatBaseUrl＋compatModel）。各家各存一把 key；模型名空白＝popup-core AI_PROVIDERS
+    // 的 defaultModel（使用者可直接貼新模型名）。解析單一資料源：popup-core resolveAiConfig；
+    // 欄位與預設值同 popup-core AI_SETTINGS_DEFAULTS
+    aiProvider: 'gemini',
+    geminiModel: '',
+    claudeApiKey: '',
+    claudeModel: '',
+    openaiApiKey: '',
+    openaiModel: '',
+    compatApiKey: '',
+    compatModel: '',
+    compatBaseUrl: '',
     // v0.7.131：閱讀模式啟動時攔截原站快速鍵。
     blockPageShortcuts: true,
     // 中英文字之間自動補空白（盤古之白）。
@@ -350,7 +364,12 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // 時要跟 token 一起保留）
     'jreaderUrl',
     'jreaderToken',
-    'geminiApiKey'
+    'geminiApiKey',
+    // v3.13.0：其他 AI 供應商的 key；相容服務網址比照 jreaderUrl（不是秘密，但屬「使用者連結的服務」）
+    'claudeApiKey',
+    'openaiApiKey',
+    'compatApiKey',
+    'compatBaseUrl'
   ];
   function stripCredentialSettings(settings) {
     if (!settings || typeof settings !== 'object') return settings;
