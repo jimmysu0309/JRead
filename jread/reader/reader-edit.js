@@ -183,6 +183,22 @@
     });
   }
 
+  // 改到的重點：before / after＝[{ id, text }]（reader-highlights highlightItems 讀畫面上的 <mark>）。回改後文字不同的
+  // [{ id, text }]；整段被刪光（after 沒有這個 id）的不列——那條重點留給伺服器標失去定位；skip(id)＝這條不要送
+  //（例如它有字落在排版對不上、沒存回去的段落裡）。比對忽略空白（定位本來就不看空白）
+  function changedHighlights(before, after, skip) {
+    const squash = (t) => String(t || '').replace(/\s+/g, '');
+    const now = new Map((after || []).map((h) => [h.id, h.text]));
+    const out = [];
+    for (const h of before || []) {
+      const t = now.get(h.id);
+      if (!t || !t.trim() || squash(t) === squash(h.text)) continue;
+      if (typeof skip === 'function' && skip(h.id)) continue;
+      out.push({ id: h.id, text: t });
+    }
+    return out;
+  }
+
   // 標題：空白收成一個、去頭尾
   function cleanTitle(t) {
     return String(t == null ? '' : t).replace(/[\s\u00a0]+/g, ' ').trim();
@@ -289,6 +305,13 @@
     let styleEl = null;
     let savedExit = null;
     let bodyStyle = null;     // 進編輯模式前 body 的 style 屬性（null＝沒有）
+    let hlBefore = [];        // 進編輯模式時每條重點的文字（v3.10.1：存檔時改到的重點文字跟著更新）
+    const HLM = o.highlights || global.__JReadReaderHighlights;
+    const hlAttr = (HLM && HLM.HL_ATTR) || 'data-jread-hl';
+    const readHighlights = () => {
+      const bodyEl = container.querySelector('[data-jread-reader-body]');
+      try { return bodyEl && HLM && typeof HLM.highlightItems === 'function' ? HLM.highlightItems(bodyEl) : []; } catch (_) { return []; }
+    };
 
     function themeColors() {
       const c = RC && typeof RC.themeColorsOf === 'function' ? RC.themeColorsOf(win, container) : null;
@@ -388,12 +411,43 @@
       return hs.find((h) => !(body && body.contains(h)) && cleanTitle(h.textContent) === want) || null;
     }
 
+    // v3.10.1（Jimmy 2026-12-01「翻頁模式下無法編輯文章，請自動切到捲動模式，編輯完畢後再切回來」）：翻頁模式下
+    // 先請 o.suspendPaged(true)（main.js NS.setPagedSuspended：暫時用捲動版面、不改設定）、等版面換好才開始。
+    // 結束時：存檔成功 / 取消有改過＝重新整理，設定沒動所以自然回到翻頁；沒改就收＝當場 suspendPaged(false) 切回。
+    // 回 boolean，或翻頁模式時回 Promise<boolean>
+    let switching = false;
+    let pagedByEdit = false;   // 這次編輯是我們把翻頁暫停的（結束時要切回）
     function start() {
-      if (editing || busy) return false;
+      if (editing || busy || switching) return false;
       if (typeof o.isPaged === 'function' && o.isPaged()) {
-        toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
-        return false;
+        if (typeof o.suspendPaged !== 'function') {
+          toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
+          return false;
+        }
+        switching = true;
+        toast('先切換成捲動模式編輯，編輯完會切回翻頁', 'info');
+        return Promise.resolve().then(() => o.suspendPaged(true)).catch(() => false).then(() => {
+          switching = false;
+          pagedByEdit = true;
+          if (o.isPaged()) {   // 沒切過去（不在閱讀模式之類）：放棄、還原
+            resumePaged();
+            toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
+            return false;
+          }
+          const ok = begin();
+          if (!ok) resumePaged();
+          return ok;
+        });
       }
+      return begin();
+    }
+    function resumePaged() {
+      if (!pagedByEdit) return;
+      pagedByEdit = false;
+      try { Promise.resolve(o.suspendPaged(false)).catch(() => {}); } catch (_) { /* */ }
+    }
+
+    function begin() {
       const bodyEl = container.querySelector('[data-jread-reader-body]');
       const els = editableBlocks(bodyEl, source, o.isRendered);
       titleEl = findTitle();
@@ -402,6 +456,7 @@
       blocks = els.map((el) => ({ el, before: el.textContent, style: el.getAttribute('style') }));
       titleBefore = titleEl ? cleanTitle(titleEl.textContent) : '';
       titleBlock = titleEl ? { el: titleEl, style: titleEl.getAttribute('style') } : null;
+      hlBefore = readHighlights();
       if (doc.body) {
         bodyStyle = doc.body.getAttribute('style');
         doc.body.style.setProperty('padding-top', BAR_SPACE_PX + 'px', 'important');
@@ -417,20 +472,23 @@
       const orig = savedExit;
       if (NS && typeof orig === 'function') {
         NS.onReaderExit = function () {
-          if (!changedCount()) { stop(); return orig.apply(this, arguments); }
+          if (!changedCount()) { stop({ leaving: true }); return orig.apply(this, arguments); }
           const args = arguments;
           const self = this;
           confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true })
-            .then((ok) => { if (ok) { stop(); orig.apply(self, args); } });
+            .then((ok) => { if (ok) { stop({ leaving: true }); orig.apply(self, args); } });
           return undefined;
         };
       }
       return true;
     }
 
-    // 收掉編輯模式（不還原文字；呼叫端決定要不要重新整理）
-    function stop() {
+    // 收掉編輯模式（不還原文字；呼叫端決定要不要重新整理）。opts.leaving＝接著要重新整理或離開這頁：翻頁不必
+    // 當場切回（重新整理後照設定回到翻頁；當場切回會多一次整頁重排）
+    function stop(opts) {
       if (!editing) return;
+      if (!(opts && opts.leaving)) resumePaged();
+      else pagedByEdit = false;
       editing = false;
       for (const b of blocks) { unmakeEditable(b.el); restoreStyle(b); }
       if (titleBlock) { unmakeEditable(titleBlock.el); restoreStyle(titleBlock); }
@@ -457,7 +515,7 @@
       if (!changedCount()) { stop(); return true; }
       const ok = await confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true });
       if (!ok) return false;
-      stop();
+      stop({ leaving: true });
       // 畫面上的字已經被改過：重新整理回到原本的版本（本機快取還是舊的，不必重抓）
       try { win.location.reload(); } catch (_) { /* */ }
       return true;
@@ -484,7 +542,15 @@
         }
       }
       const payload = { token: creds.token, base: creds.base, id };
-      if (built && built.applied) payload.html = built.html;
+      if (built && built.applied) {
+        payload.html = built.html;
+        // v3.10.1（Jimmy 2026-12-01 選「重點跟著更新」）：改到的重點換成改後的文字一起送，伺服器先換文字再重新定位，
+        // 重點留在原位。有字在「沒存回去」的段落裡的重點不動（那段的字沒變，換了反而對不上）
+        const failedEls = (built.failed || []).map((f) => f.el);
+        const inFailed = (hid) => failedEls.some((el) => el.querySelector('[' + hlAttr + '="' + String(hid).replace(/["\\]/g, '\\$&') + '"]'));
+        const hls = changedHighlights(hlBefore, readHighlights(), inFailed);
+        if (hls.length) payload.highlights = hls;
+      }
       if (c.title != null) payload.title = c.title;
       if (payload.html == null && payload.title == null) { stop(); return null; }
       busy = true;
@@ -499,7 +565,7 @@
         toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '儲存修改', service: 'jreader' }) : '儲存失敗', 'error');
         return r;
       }
-      stop();
+      stop({ leaving: true });
       toast('已儲存修改', 'success');
       reload();
       return r;
@@ -556,7 +622,7 @@
   }
 
   const api = {
-    attach, diffText, mergeHunks, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
+    attach, changedHighlights, diffText, mergeHunks, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
     editableBlocks, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
   };
   if (typeof module !== 'undefined' && module.exports) {
