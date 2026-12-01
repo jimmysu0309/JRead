@@ -256,6 +256,105 @@
     return { block, flip, ready };
   }
 
+  // v3.15.0：文章末尾「封存這篇」（Jimmy 2026-12-02「文章末尾加入 archive 按鈕」，選「置中外框鈕」）。
+  // 主文 body 之外（不進重點定位與閱讀位置的文字索引）；按了走 E 鍵同一支 trigger（attachArchiveEnd）。
+  // 結構同摘要折疊：不用 <button>（cleaner 一律清互動按鈕）、樣式全 inline。分隔線與按鈕用 <span>＋display: block：
+  // styler 的「清水平內距」（div / p / section… 的左右 margin、padding 寫成 0 !important）不掃 span，div 的話
+  // margin: auto 置中與按鈕左右內距都會被清掉（Chromium probe 實測按鈕貼左、字貼框）。翻頁模式會把 inline 盒
+  // 改成 block，直接用 block＋fit-content 置中，兩種模式長得一樣。顏色用 currentColor（四主題通用）
+  const ARCHIVE_END_ATTR = 'data-jread-reader-archive';
+  const ARCHIVE_END_LABEL = '封存這篇';
+  function buildArchiveEnd(document) {
+    const wrap = document.createElement('div');
+    wrap.setAttribute(ARCHIVE_END_ATTR, '');
+    wrap.style.cssText = 'display: block !important; margin: 2.4em 0 1.2em !important; padding: 0 !important; text-align: center;';
+    const rule = document.createElement('span');
+    rule.setAttribute('aria-hidden', 'true');
+    rule.style.cssText = 'display: block !important; width: 4em !important; height: 0 !important; margin: 0 auto 1.6em !important; ' +
+      'padding: 0 !important; border: 0 !important; border-top: 1px solid currentColor !important; opacity: 0.25;';
+    const btn = document.createElement('span');
+    btn.setAttribute('role', 'button');
+    btn.setAttribute('tabindex', '0');
+    btn.setAttribute('data-jread-archive-btn', '');
+    btn.style.cssText = 'display: block !important; width: fit-content !important; margin: 0 auto !important; ' +
+      'padding: 0.45em 1.4em !important; border: 1px solid currentColor !important; border-radius: 999px !important; ' +
+      'font-size: 0.85em !important; line-height: 1.4 !important; cursor: pointer; opacity: 0.72; ' +
+      'user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;';
+    btn.textContent = ARCHIVE_END_LABEL;
+    wrap.appendChild(rule);
+    wrap.appendChild(btn);
+    return wrap;
+  }
+  // 什麼時候放：跟 E 鍵封存能不能用同一組條件（非公開分享頁、服務有封存 API、這篇不在封存區、來源分頁可封存）
+  function archiveEndAllowed(docData, ctx, RCx) {
+    if (!ctx || ctx.readOnly || !docData || docData.id == null || docData.id === '') return false;
+    const PC = ctx.PC;
+    if (!PC || typeof PC.archiveDocument !== 'function') return false;
+    if (docData.location === 'archive') return false;
+    const RC = RCx || global.__JReadReaderCache;
+    if (RC && typeof RC.isTabArchivable === 'function' && !RC.isTabArchivable(ctx.service, ctx.tab)) return false;
+    return true;
+  }
+  // 點擊與 Enter / 空白鍵 → archive.trigger()。preventDefault＋stopPropagation：沉浸閱讀與畫重點的 click 都不吃這一下
+  function attachArchiveEnd(container, archive) {
+    const btn = container && container.querySelector ? container.querySelector('[data-jread-archive-btn]') : null;
+    if (!btn) return null;
+    if (!archive || typeof archive.trigger !== 'function') {
+      const wrap = btn.closest('[' + ARCHIVE_END_ATTR + ']');
+      if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
+      return null;
+    }
+    const fire = (e) => {
+      if (e) { e.preventDefault(); e.stopPropagation(); }
+      archive.trigger();
+    };
+    btn.addEventListener('click', fire);
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') fire(e);
+    });
+    return { btn, fire };
+  }
+
+  // v3.15.0：內文的相對網址以原文網址（doc.source_url）補成絕對網址（Jimmy 2026-12-02 回報 autocar.co.uk 那篇
+  // 「連結都被代換為 read.jread.app，導致無法打開」）。存進來的 html_content 有根相對連結（`/car-review/…`），
+  // 文章頁在擴充頁 / read.jread.app 底下，瀏覽器照目前網址解析就指到 JReader 自己。存入端（擴充送出的
+  // absolutizeResourceUrls 只轉媒體、不轉 <a>；JReader 伺服器抓文）都可能留下相對網址，修在顯示端一次涵蓋
+  // 所有來源與已存的文章。只補 http(s) 原文網址；`#錨點` 是文內跳轉、不動；已是絕對網址（含 mailto: / data:）的
+  // new URL 回原值不變。srcset 以「逗號＋空白」拆候選（URL 裡的逗號通常沒有空白）。原稿（編輯模式存回用的
+  // keepSource 複本）不動，存回去的還是原本的字
+  function resolveRelativeUrls(root, base) {
+    if (!root || !root.querySelectorAll || !/^https?:\/\//i.test(String(base || ''))) return 0;
+    let n = 0;
+    const abs = (raw) => {
+      const v = String(raw || '').trim();
+      if (!v || v.charAt(0) === '#') return null;
+      try {
+        const out = new URL(v, base).href;
+        return out === v ? null : out;
+      } catch (_) { return null; }
+    };
+    const fix = (el, attr) => {
+      if (!el.hasAttribute(attr)) return;
+      const out = abs(el.getAttribute(attr));
+      if (out) { el.setAttribute(attr, out); n++; }
+    };
+    root.querySelectorAll('a[href], area[href]').forEach((a) => fix(a, 'href'));
+    root.querySelectorAll('img, source, video, audio, track, iframe').forEach((el) => {
+      fix(el, 'src'); fix(el, 'poster');
+      if (el.hasAttribute('srcset')) {
+        const parts = String(el.getAttribute('srcset')).split(/,\s+/).map((c) => {
+          const m = /^(\S+)(\s+.*)?$/.exec(c.trim());
+          if (!m) return c;
+          const out = abs(m[1]);
+          return out ? out + (m[2] || '') : c.trim();
+        });
+        const next = parts.join(', ');
+        if (next !== el.getAttribute('srcset')) { el.setAttribute('srcset', next); n++; }
+      }
+    });
+    return n;
+  }
+
   // v3.10.0：buildArticleContainer(keepSource) 留下的原稿（{ root, map }），以合成 <article> 為 key
   const ARTICLE_SOURCES = new WeakMap();
   function articleSource(article) { return (article && ARTICLE_SOURCES.get(article)) || null; }
@@ -293,6 +392,7 @@
     } else {
       cleaned = sanitizeDom(doc && doc.html_content, document);
     }
+    resolveRelativeUrls(cleaned, doc && doc.source_url);
     let lang = (doc && typeof doc.language === 'string') ? doc.language.trim() : '';
     if (!lang && typeof o.detectLanguage === 'function') {
       try {
@@ -359,6 +459,7 @@
     }
     playDecorativeClips(body);
     article.appendChild(body);
+    if (o.archiveEnd) article.appendChild(buildArchiveEnd(document));
     return article;
   }
 
@@ -487,9 +588,14 @@
   //（存進去那一刻的值）新，有就用 feed 的
   // v3.5.6：v3.5.6 以前存的文章快取沒有 summary（快取只存作者列欄位）→ 從清單快取的同一篇補上，
   // 標題下的摘要折疊才不會因為「這篇開過」就消失。不改原物件
+  // v3.15.0：資料夾（location）也從清單快取補——文章快取（SLIM_FIELDS）不存這欄，快取命中時判不出「已在封存區」，
+  // 從 Progress 打開封存過的文章，文末「封存這篇」與 E 鍵都會再送一次封存
   function withFeedSummary(cachedDoc, feedDoc) {
-    if (!cachedDoc || cachedDoc.summary || !feedDoc || !feedDoc.summary) return cachedDoc;
-    return Object.assign({}, cachedDoc, { summary: feedDoc.summary });
+    if (!cachedDoc || !feedDoc) return cachedDoc;
+    const patch = {};
+    if (!cachedDoc.summary && feedDoc.summary) patch.summary = feedDoc.summary;
+    if (cachedDoc.location == null && feedDoc.location) patch.location = feedDoc.location;
+    return Object.keys(patch).length ? Object.assign({}, cachedDoc, patch) : cachedDoc;
   }
 
   function pickProgress(cachedDoc, feedDoc) {
@@ -563,7 +669,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -950,7 +1056,8 @@
     const container = buildArticleContainer(docData, doc, {
       detectLanguage: PC && PC.detectHanLanguage,
       sourceLink: !!ctx.readOnly, // 公開分享頁在作者列下方放原文連結（v3.4.7 起，原本在文末）
-      keepSource: editable
+      keepSource: editable,
+      archiveEnd: archiveEndAllowed(docData, ctx) // v3.15.0 文章末尾「封存這篇」
     });
     // v3.4.7：本機存的圖（App 離線預載）先換上，再掛進頁面、預載
     if (opts && opts.images) applyCachedImages(container, opts.images);
@@ -989,7 +1096,8 @@
     // v3.11.3：搜尋內文（F 或 / 鍵、右下角圓鈕）。公開分享頁也有。Esc 收搜尋列要比 main.js 的 Esc 退出早註冊
     attachFind(container, ctx);
     // v2.1.0：E 鍵封存（同樣要比 keyguard 早註冊）
-    if (!ctx.readOnly) attachArchiveKey(docData, ctx);
+    // v3.15.0：文章末尾「封存這篇」接同一支 trigger（拿不到就把按鈕拿掉）
+    attachArchiveEnd(container, ctx.readOnly ? null : attachArchiveKey(docData, ctx));
     // v3.1.0：V 鍵開啟原始網址（公開分享頁也有：只是開連結）
     attachSourceKey(docData, ctx);
     // v3.5.6：摘要折疊的點擊與記憶（公開分享頁也有：狀態存訪客自己的瀏覽器）
