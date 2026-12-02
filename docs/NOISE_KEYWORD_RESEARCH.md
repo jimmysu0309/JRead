@@ -1,3 +1,5 @@
+[English](NOISE_KEYWORD_RESEARCH.en.md) | **繁體中文**
+
 # Noise Keyword 業界對標研究
 
 > 建檔於 v0.7.85；對標來源與「不可採用」結論至今有效。

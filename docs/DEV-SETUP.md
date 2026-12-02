@@ -1,8 +1,8 @@
+[English](DEV-SETUP.en.md) | **繁體中文**
+
 # DEV-SETUP — 在新環境把完整開發環境接起來
 
-> Maintainer-only note. This repo is the public half of JRead; tests and internal
-> docs live in two private repositories that must be attached manually.
-> The instructions below are in Traditional Chinese (the author's working language).
+> 僅供維護者
 
 公開 repo 只有 extension 本體與公開說明。**測試套件**與**內部文件（含協作規則）**
 住在兩個私有 repo，clone 公開 repo 之後要手動接回來——否則 `npm test` 沒有測試可跑，

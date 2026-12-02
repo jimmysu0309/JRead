@@ -38,12 +38,13 @@ jobs:
           # AMO 對「需要 build step 的 add-on」要求附 source ZIP + 重建說明。
           # 我們的 build step 是 jq 改幾行 JSON，屬於 trivial transform，但保險起見附上，
           # 讓 reviewer 跑 firefox-build.sh 就能驗證重建結果與提交的 ZIP 一致。
-          # 內容只含 build 必要檔：jread/ + tools/firefox-build.sh + BUILD.md + LICENSE。
+          # 內容只含 build 必要檔：jread/ + tools/firefox-build.sh + BUILD.md（含繁中版）+ LICENSE。
           # 不含 test/ / .github/ / node_modules / docs/（這些是開發 / CI / landing，跟 build 無關）。
           mkdir -p source-pkg/tools
           cp -r jread source-pkg/
           cp tools/firefox-build.sh source-pkg/tools/
           cp BUILD.md source-pkg/
+          cp BUILD.zh-TW.md source-pkg/   # BUILD.md 開頭的語言連結指向它
           cp LICENSE source-pkg/ 2>/dev/null || true
           cd source-pkg
           zip -r ../jread-firefox-${{ steps.version.outputs.VERSION }}-source.zip .

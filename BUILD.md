@@ -1,3 +1,5 @@
+**English** | [繁體中文](BUILD.zh-TW.md)
+
 # JRead Firefox — Build Instructions for AMO Reviewers
 
 This document explains how to rebuild the submitted Firefox extension ZIP
@@ -47,6 +49,7 @@ winget install jqlang.jq
    tools/
      firefox-build.sh
    BUILD.md  (this file)
+   BUILD.zh-TW.md  (Traditional Chinese translation)
    LICENSE
    ```
 
@@ -75,7 +78,7 @@ cannot serve both.
 The build performs exactly one transformation, applied via `jq`:
 
 ```bash
-jq '.background = {"scripts": ["lib/logger.js", "lib/instapaper-keys.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
+jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper-keys.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
     .browser_specific_settings.gecko.strict_min_version = "128.0" |
     .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"]}' \
     jread/manifest.json > firefox-build/manifest.json
@@ -85,9 +88,9 @@ This:
 
 1. Replaces `background.service_worker` with `background.scripts`
    (Firefox's required form for MV3 event-page-style background pages).
-   The script ordering is significant: the six dependency files (logger,
-   Instapaper keys + client, `popup/popup-core.js`, settings defaults,
-   app-sync) must load before `background/service-worker.js`, which comes
+   The script ordering is significant: the seven dependency files (logger,
+   UI strings (`lib/i18n.js`), Instapaper keys + client,
+   `popup/popup-core.js`, settings defaults, app-sync) must load before `background/service-worker.js`, which comes
    last because it depends on the helpers they define. On Chrome the same
    set of files is loaded via `importScripts(...)` at the top of the
    service worker (guarded with `typeof importScripts === 'function'` so
@@ -112,11 +115,11 @@ wrapped in try/catch so a missing keys file is a no-op), and — since v1.9.22 �
 into the Firefox `background.scripts` array and the Safari event page
 (`background/background.html`) as well — the same set of files as the SW's
 `importScripts`, and the two event-page lists share one order
-(`logger`, `instapaper-keys`, `instapaper`, `popup-core`, `settings-defaults`,
+(`logger`, `i18n`, `instapaper-keys`, `instapaper`, `popup-core`, `settings-defaults`,
 `app-sync`, `service-worker`). A missing keys file in a store build is harmless on every
 platform: a `<script src>` (or a Firefox background script) that 404s is simply
 skipped, the rest of the event page loads, and `getInstapaperConsumerKeys()`
-returns `null` → Instapaper reports `CONFIG` ("此版本未內建 Instapaper 金鑰") while
+returns `null` → Instapaper reports `CONFIG` ("This build has no built-in Instapaper key") while
 Readwise keeps working. Before v1.9.22 the event pages did not load the client at
 all, so the keyboard-shortcut / long-press send path dispatched to Instapaper
 only on Chrome (Firefox / Safari always reported `CONFIG` even though the keys
@@ -141,6 +144,7 @@ Expected output:
   "background": {
     "scripts": [
       "lib/logger.js",
+      "lib/i18n.js",
       "lib/instapaper-keys.js",
       "lib/instapaper.js",
       "popup/popup-core.js",

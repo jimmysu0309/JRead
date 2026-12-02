@@ -1,3 +1,5 @@
+[English](CHROME_EXTENSION_DEBUG.en.md) | **繁體中文**
+
 # Chrome Extension 自動化除錯指南
 
 > 給 Claude Code（或其他 LLM agent）讀的操作手冊。目的：讓 Claude 在開發 Chrome Extension 時，能**自己**打開真實瀏覽器、載入 unpacked extension、觸發行為、讀取 DOM 結果，**不用請使用者貼 console 或截圖**。
