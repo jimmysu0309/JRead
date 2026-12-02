@@ -571,17 +571,21 @@
   //（只有 ratio，applyEntry 走比例對映：捲動按 scrollHeight、翻頁按總頁數）。
   // v2.1.0–v2.4.14 是單向（Readwise → JReader，當時 API 不收進度寫入）；v2.5.0 起
   // 雙向，寫回見 attachProgressSync。
-  // 開頭（< MIN_RATIO）不跳；讀完（>= DONE_RATIO）也不跳——重開讀完的文章
-  // 落在文末沒有用。
+  // 讀完（>= DONE_RATIO）不跳——重開讀完的文章落在文末沒有用。
+  // 開頭（<= MIN_RATIO）v3.17.0 起回「從頭開始」的 entry（ratio 0），v3.16 以前回 null（不跳）：
+  // 「設為未讀」把外部進度寫成 0，這台的本機記錄卻還停在之前讀到的地方——回 null 的話
+  // pickRestoreEntry 只剩本機可選，設為未讀後重開仍跳回舊位置。回 ratio 0 的 entry 交給
+  // pickRestoreEntry 判斷（外部比本機記錄的 rw 新才採用）；本機沒記錄時它不套（見 position-memory）。
+  // 實務上外部進度只有「從沒讀過」與「設為未讀」會 <= MIN_RATIO：位置記憶在開頭不記、也不寫回
   // v2.5.0：updatedAt＝這個進度值所屬 doc 的 updated_at（ms）。位置記憶拿它分辨
   // 「別處更新過」與「這台自己剛寫出去、快取還沒跟上的舊值」（pickRestoreEntry）
   const PROGRESS_MIN_RATIO = 0.02;   // = positionMemory MIN_RATIO
-  const PROGRESS_DONE_RATIO = 0.98;
+  const PROGRESS_DONE_RATIO = 0.98;  // = reader-cache READ_DONE_RATIO（spec 校對）
   function progressFallbackEntry(progress, updatedAt) {
     const r = Number(progress);
-    if (progress == null || !Number.isFinite(r)) return null;
-    if (r <= PROGRESS_MIN_RATIO || r >= PROGRESS_DONE_RATIO) return null;
-    const entry = { mode: 'ratio', ratio: r };
+    if (progress == null || typeof progress === 'boolean' || !Number.isFinite(r)) return null;
+    if (r >= PROGRESS_DONE_RATIO) return null;
+    const entry = { mode: 'ratio', ratio: r <= PROGRESS_MIN_RATIO ? 0 : r };
     const at = typeof updatedAt === 'number' ? updatedAt : Date.parse(updatedAt || '');
     if (Number.isFinite(at)) entry.updatedAt = at;
     return entry;
@@ -624,6 +628,12 @@
   // 寫進度會讓 Readwise 的 updated_at 前進，文章快取靠它分辨「自己寫的」與「內容
   // 真的更新了」（RC.isStale）。
   // deps 供 spec 注入：now / RC / storage。回 null＝這篇不同步。
+  // v3.17.0（Jimmy 2026-12-02，比照 Readwise Reader）：deps.readState（createReadState）＝這篇讀完了沒——
+  //   - 還沒讀完、位置到 PROGRESS_DONE_RATIO：立刻送 1（不等間隔），標成讀完
+  //   - 讀完之後：不再送（往回翻找東西不把進度倒回；頂端進度條保持滿格、用一個點標目前位置）
+  //   - 文章資訊面板「設為未讀 / 設為已閱讀」改了讀完狀態（帶 sent）：「上次送出的值」跟著換，記一筆自己寫的時刻
+  //     設為未讀後照一般規則從目前位置重新記進度
+  //   原本的「往回重讀也寫」（v2.5.0 裁定）只剩沒讀完的文章適用
   const PROGRESS_SYNC_INTERVAL_MS = 30000;
   const PROGRESS_READING_MIN_DELTA = 0.01;
   const PROGRESS_FINAL_MIN_DELTA = 0.003;
@@ -645,12 +655,32 @@
     const initial = Number(docData.reading_progress);
     let lastSent = Number.isFinite(initial) ? initial : NaN;
     let lastSentAt = 0;
+    const readState = deps && deps.readState;
+    if (readState && typeof readState.subscribe === 'function') {
+      readState.subscribe((done, info) => {
+        if (!info || !Number.isFinite(info.sent)) return;
+        lastSent = info.sent;
+        lastSentAt = now();
+        noteOwnWrite(lastSentAt);
+      });
+    }
     return function onPosition(pos) {
       const ratio = pos ? Number(pos.ratio) : NaN;
       if (!Number.isFinite(ratio)) return false;
+      if (readState && readState.isDone()) return false; // 讀完後不倒回
       const r = Math.max(0, Math.min(1, ratio));
-      const delta = Number.isFinite(lastSent) ? Math.abs(r - lastSent) : Infinity;
       const t = now();
+      if (readState && r >= PROGRESS_DONE_RATIO) {
+        lastSent = 1;
+        lastSentAt = t;
+        noteOwnWrite(t);
+        readState.set(true);
+        try {
+          Promise.resolve(PC.updateReadingProgress({ service, creds, id, progress: 1 })).catch(() => {});
+        } catch (_) { return false; }
+        return true;
+      }
+      const delta = Number.isFinite(lastSent) ? Math.abs(r - lastSent) : Infinity;
       if (pos.final) {
         if (delta < PROGRESS_FINAL_MIN_DELTA) return false;
       } else if (delta < PROGRESS_READING_MIN_DELTA || t - lastSentAt < PROGRESS_SYNC_INTERVAL_MS) {
@@ -666,13 +696,44 @@
     };
   }
 
+  // v3.17.0：這篇讀完了沒（Article View 一個 session 一份）。initial＝進場時採用的外部進度。
+  //   isDone()、set(done, info)（info.sent＝這次已經送出去的進度值，給 attachProgressSync 對齊「上次送出」）、
+  //   subscribe(fn(done, info))
+  // 顯示端（頂端進度條的點、翻頁頁碼「已讀完」）讀 NS.state.readDone，由 bindReadStateDisplay 接上
+  function createReadState(initial) {
+    let done = Number.isFinite(Number(initial)) && initial != null && typeof initial !== 'boolean'
+      && Number(initial) >= PROGRESS_DONE_RATIO;
+    const subs = [];
+    return {
+      isDone: () => done,
+      set(v, info) {
+        const next = !!v;
+        if (next === done) return;
+        done = next;
+        subs.slice().forEach((fn) => { try { fn(done, info || null); } catch (_) { /* 單一訂閱者壞掉不影響其他 */ } });
+      },
+      subscribe(fn) { if (typeof fn === 'function') subs.push(fn); }
+    };
+  }
+  // 讀完狀態 → NS.state.readDone，請 styler（頂端進度條）與 paged-mode（頁碼）重畫
+  function bindReadStateDisplay(readState, NS) {
+    if (!readState || !NS || !NS.state) return;
+    const paint = () => {
+      NS.state.readDone = readState.isDone();
+      try { if (NS.styler && typeof NS.styler.refreshProgress === 'function') NS.styler.refreshProgress(); } catch (_) { /* 顯示失敗不影響閱讀 */ }
+      try { if (NS.pagedMode && typeof NS.pagedMode.refreshIndicator === 'function') NS.pagedMode.refreshIndicator(); } catch (_) { /* 同上 */ }
+    };
+    paint();
+    readState.subscribe(paint);
+  }
+
   // v2.2.10：回 feed 的網址。tab = 進文章前所在的分頁（feed 卡片帶入的 &tab=），
   // 沒有就回 reader.html（第一個分頁）。reader-feed pickInitialTab 讀同一個 ?tab=
   function feedUrl(tab) {
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, createReadState, bindReadStateDisplay, PROGRESS_DONE_RATIO, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -1086,7 +1147,17 @@
     // 「編輯文章」「重新抓取文章」按鈕接這裡
     const refetch = () => refetchArticle(docData, ctx);
     const editCtl = editable ? attachEdit(docData, container, ctx, refetch) : null;
+    // v2.5.0：閱讀位置寫回 Readwise。「上次送出的值」以這次實際採用的進度為起點
+    //（快取命中時 docData 是文章快取、進度可能取自較新的 feed 快取）
+    // v3.17.0：讀完狀態（readState）——寫回、頂端進度條的點、翻頁頁碼「已讀完」、文章資訊面板的
+    // 設為已閱讀 / 設為未讀共用。不寫回進度的（公開分享頁、Instapaper、PDF）沒有讀完狀態
+    const startProgress = opts && opts.progress != null ? opts.progress : docData.reading_progress;
+    let readState = ctx.readOnly ? null : createReadState(startProgress);
+    const onPosition = ctx.readOnly ? null : attachProgressSync(
+      Object.assign({}, docData, { reading_progress: startProgress }), ctx, { readState });
+    if (!onPosition) readState = null;
     const info = ctx.readOnly ? null : attachInfoPanel(docData, container, ctx, {
+      readState,
       onEdit: editCtl ? () => editCtl.start() : null,
       onRefetch: refetch,
       // v3.13.1：面板「產生摘要」成功 → 標題下的摘要區與文章快取跟著換
@@ -1108,10 +1179,7 @@
     attachSummaryToggle(container, ctx);
     // v3.1.0：告訴 JReader「剛打開這篇」（Progress 分頁排序）
     if (!ctx.readOnly) markOpened(docData, ctx);
-    // v2.5.0：閱讀位置寫回 Readwise。「上次送出的值」以這次實際採用的進度為起點
-    //（快取命中時 docData 是文章快取、進度可能取自較新的 feed 快取）
-    const onPosition = ctx.readOnly ? null : attachProgressSync(
-      Object.assign({}, docData, { reading_progress: opts && opts.progress != null ? opts.progress : docData.reading_progress }), ctx);
+    bindReadStateDisplay(readState, NS);
 
     // 公開唯讀模式：有 host 給的 exitUrl 就導過去，沒有就沒有出口（ESC / 短按不剝版型、
     // 懸浮按鈕選單不列「回到文章列表」，見 NS.state.readerNoExit）
@@ -1317,7 +1385,7 @@
     const { NS, doc, PC, service, creds } = ctx;
     const a = actions || {};
     try {
-      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary, onMeta: a.onMeta });
+      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, readState: a.readState || null, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary, onMeta: a.onMeta });
     } catch (_) { return null; }
   }
 

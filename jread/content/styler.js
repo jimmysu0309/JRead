@@ -1230,6 +1230,21 @@
   z-index: 2147483647;
   pointer-events: none;
 }
+/* v3.17.0（Jimmy 2026-12-02，比照 Readwise Reader）：JReader 文章讀完後條子保持滿格，目前位置用一個
+   跟條子同色的實心點標出（setProgressPct 讀 NS.state.readDone 掛 ${READ_DONE_ATTR}、寫點的位置
+   --jread-read-dot；漸層皮膚另寫該位置的顏色 --jread-read-dot-color，其他皮膚就是主題進度條色）。
+   點的上緣貼齊畫面頂端（置中在 3px 條上會被畫面頂端切掉一半），兩端 clamp 不出畫面 */
+#${PROGRESS_ID}[${READ_DONE_ATTR}]::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: var(--jread-read-dot-size, 7px);
+  height: var(--jread-read-dot-size, 7px);
+  left: clamp(0px, calc(var(--jread-read-dot, 0%) - var(--jread-read-dot-size, 7px) / 2), calc(100% - var(--jread-read-dot-size, 7px)));
+  border-radius: 50%;
+  background: var(--jread-read-dot-color, ${theme.progressBar});
+  pointer-events: none;
+}
 /* v0.7.216：Space 段落焦點指示條（space-scroll.js 建立 / 定位元素，CSS rule
    放這裡跟 #__jread-progress 共用 theme.progressBar 色——單一資料源，主題
    切換 reapply 重建 stylesheet 自動跟色）。position: absolute 文件座標，
@@ -4263,6 +4278,7 @@ html.${HTML_CLASS}.jread-orion body {
       progressSkin = `
 #${PROGRESS_ID} {
   height: 5px;
+  --jread-read-dot-size: 9px;
   border-radius: 0 3px 3px 0;
   filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
 }`;
@@ -4288,10 +4304,35 @@ html.${HTML_CLASS}.jread-orion body {
   // context 後，負 z-index 子元素仍排在父層 background 之上，半透明軌道會蓋在
   // 條子顏色上把它濁掉），改用 width:100% + linear-gradient 硬色標在百分比處切
   // 開兩色。width 與變數必須同一個 setter 寫，否則兩個皮膚各讀一份會 drift。
+  // v3.17.0：讀完狀態（NS.state.readDone，只有 JReader Article View 會設，reader-article.js
+  // bindReadStateDisplay）——條子寫滿 100%、pct 改寫成點的位置。一般網頁不會設，行為不變
+  const READ_DONE_ATTR = 'data-jread-read-done';
+  let progressDotGradient = false; // 目前皮膚是 'gradient'（點要取該位置的漸層色）；apply 建立進度條時設
+  // 漸層皮膚在 pct 處的顏色：PROGRESS_GRADIENT 是 #6FD6FF 25% → #6D28D9 75%，條子滿格時漸層鋪滿畫面寬，
+  // 角度 100deg 在 3px 高的條上近乎水平，以水平比例內插（sRGB，同 CSS 漸層預設）
+  function progressGradientColorAt(pct) {
+    const a = [0x6F, 0xD6, 0xFF];
+    const b = [0x6D, 0x28, 0xD9];
+    const t = Math.max(0, Math.min(1, (Number(pct) / 100 - 0.25) / 0.5)) || 0;
+    const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
+    return 'rgb(' + c.join(', ') + ')';
+  }
   function setProgressPct(pct) {
     if (!progressEl) return;
-    progressEl.style.width = pct + '%';
-    progressEl.style.setProperty('--jread-progress', pct + '%');
+    const done = !!(NS.state && NS.state.readDone);
+    const shown = done ? 100 : pct;
+    progressEl.style.width = shown + '%';
+    progressEl.style.setProperty('--jread-progress', shown + '%');
+    if (done) {
+      progressEl.setAttribute(READ_DONE_ATTR, '1');
+      progressEl.style.setProperty('--jread-read-dot', pct + '%');
+      if (progressDotGradient) progressEl.style.setProperty('--jread-read-dot-color', progressGradientColorAt(pct));
+      else progressEl.style.removeProperty('--jread-read-dot-color');
+    } else if (progressEl.hasAttribute(READ_DONE_ATTR)) {
+      progressEl.removeAttribute(READ_DONE_ATTR);
+      progressEl.style.removeProperty('--jread-read-dot');
+      progressEl.style.removeProperty('--jread-read-dot-color');
+    }
   }
   function onScrollProgress() {
     if (!progressEl) return;
@@ -6893,6 +6934,9 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   let activeMarkState = null;
 
   const styler = {
+    // v3.17.0：讀完狀態變了（reader-article.js bindReadStateDisplay）→ 依目前捲動位置重畫頂端進度條
+    refreshProgress() { onScrollProgress(); },
+    progressGradientColorAt,
     // v3.7.0：字型堆疊用到的內嵌字型 @font-face（Noto Serif TC 四字重＋被選到的拉丁可變字型）。列表頁（reader.html）
     // 的卡片也跟文章用同一套字型，用這支拿規則、不另抄一份字型清單（styleCss 同一份資料）
     sanitizeFontFamily,
@@ -8287,6 +8331,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           if (existing) existing.remove();
           progressEl = null;
         } else {
+          progressDotGradient = opts.progressBarStyle === 'gradient';
           progressEl = document.getElementById(PROGRESS_ID);
           if (!progressEl) {
             progressEl = document.createElement('div');

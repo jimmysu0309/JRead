@@ -117,6 +117,13 @@
   }
 
   // 目前閱讀進度（0–1）：翻頁模式讀頁碼，捲動模式讀捲動位置
+  // v3.17.0：讀完了沒（門檻正本 reader-cache READ_DONE_RATIO）
+  function isReadDone(v) {
+    const R = rcNow();
+    if (R && typeof R.isReadDone === 'function') return R.isReadDone(v);
+    const n = Number(v);
+    return v != null && typeof v !== 'boolean' && Number.isFinite(n) && n >= 0.98;
+  }
   function docProgress(d) {
     const v = Number(d && d.reading_progress);
     return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
@@ -643,27 +650,34 @@
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'move', location: loc, doc: Object.assign({}, data) });
     });
     // v3.8.3：設為已閱讀＝閱讀進度寫成 1（Readwise 相容 PATCH /api/v3/update，與位置記憶寫回同一支 PC.updateReadingProgress）
+    // v3.17.0：設為未讀＝寫成 0（Jimmy 2026-12-02，比照 Readwise Reader）。文章頁開的面板（o.readState）另把讀完狀態
+    // 交給 reader-article：頂端進度條 / 頁碼跟著換，位置記憶寫回從這個值接著算
     let markingRead = false;
-    async function markRead() {
+    // 讀到文末（位置記憶寫回標成讀完）時面板正開著：進度列跟著換
+    if (o.readState && typeof o.readState.subscribe === 'function') o.readState.subscribe(() => { if (opened && !markingRead) render(); });
+    async function setReadProgress(target) {
       if (markingRead) return;
+      const unread = target < 1;
+      const action = unread ? _t('設為未讀') : _t('設為已閱讀');
       markingRead = true;
       render();
       let r;
-      try { r = await PC.updateReadingProgress({ service, creds, id, progress: 1 }); } catch (_) { r = null; }
+      try { r = await PC.updateReadingProgress({ service, creds, id, progress: target }); } catch (_) { r = null; }
       markingRead = false;
       if (!r || !r.ok) {
         if (opened) render();
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('設為已閱讀') }) : _t('設為已閱讀失敗'), 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action }) : (unread ? _t('設為未讀失敗') : _t('設為已閱讀失敗')), 'error');
         return;
       }
-      data.reading_progress = 1;
-      if (o.docData) o.docData.reading_progress = 1;
+      data.reading_progress = target;
+      if (o.docData) o.docData.reading_progress = target;
+      if (o.readState && typeof o.readState.set === 'function') o.readState.set(!unread, { sent: target });
       // 清單快取裡這篇的進度已過時：拿掉，回清單時重抓（同搬資料夾）
       if (RC && typeof RC.removeFromFeed === 'function' && typeof RC.accountKey === 'function' && storage) {
         try { await RC.removeFromFeed(storage, RC.accountKey(service, creds), id); } catch (_) {}
       }
       if (opened) render();
-      toast(doneText('read'), 'success');
+      toast(doneText(unread ? 'unread' : 'read'), 'success');
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'progress', doc: Object.assign({}, data) });
     }
 
@@ -918,17 +932,22 @@
       }
 
       // 清單頁開的面板：頁面捲動跟這篇無關，進度用文件記的值
-      const p = Math.round((o.feed ? docProgress(data) : currentProgress(win, NS)) * 100);
+      // v3.17.0：讀完（清單頁看文件記的值、文章頁看 reader-article 的讀完狀態）顯示 100%，沒讀完無條件捨去
+      //（0.975 不顯示成 98% 以上的「看起來讀完」）
+      const rs = o.readState && typeof o.readState.isDone === 'function' ? o.readState : null;
+      const done = o.feed ? isReadDone(data.reading_progress) : !!(rs && rs.isDone());
+      const p = done ? 100 : Math.min(99, Math.floor((o.feed ? docProgress(data) : currentProgress(win, NS)) * 100));
       const prog = el(doc, 'div');
       const progLine = el(doc, 'div', 'prog-line');
       progLine.appendChild(doc.createTextNode(p + '%'));
       // v3.8.3（Jimmy 2026-11-29「文章列表右鍵選單的文章資訊的閱讀進度加入設為已閱讀功能」）：清單頁開的面板才有——
-      // 文章頁的進度跟著捲動位置走，設成 100% 下一次捲動就被位置記憶寫回去
-      if (o.feed && p < 100 && typeof PC.updateReadingProgress === 'function') {
-        const mr = el(doc, 'button', 'linkbtn mark-read', _t('設為已閱讀'));
+      // 當時文章頁的進度跟著捲動位置走，設成 100% 下一次捲動就被位置記憶寫回去。
+      // v3.17.0：讀完後不再倒回，文章頁開的面板（有讀完狀態才有）也放；讀完的換成「設為未讀」
+      if ((o.feed || rs) && typeof PC.updateReadingProgress === 'function') {
+        const mr = el(doc, 'button', 'linkbtn mark-read', done ? _t('設為未讀') : _t('設為已閱讀'));
         mr.type = 'button';
         mr.disabled = markingRead;
-        mr.addEventListener('click', markRead);
+        mr.addEventListener('click', () => setReadProgress(done ? 0 : 1));
         progLine.appendChild(mr);
       }
       prog.appendChild(progLine);

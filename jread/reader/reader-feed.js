@@ -455,7 +455,8 @@
   // v3.7.14：卡片右鍵「文章資訊」（Jimmy 2026-11-28；reader-info.js 的面板以清單模式開，JReader 才有）
   let infoHook = null;
   // v3.8.5：卡片右鍵「設為已閱讀」（Jimmy 2026-11-29「右鍵選單也加上設為已閱讀」）。能寫閱讀進度的服務
-  // （Readwise、JReader：PC.supportsProgressWrite）才有，init 設定；{ can(doc), run(doc, card) }
+  // （Readwise、JReader：PC.supportsProgressWrite）才有，init 設定；{ can(doc, kind), run(doc, card, kind) }
+  // v3.17.0：同一支也管「設為未讀」（kind 'markunread'）——讀完的卡片列設為未讀、沒讀完的列設為已閱讀
   let markReadHook = null;
 
   // 沒有任何動作時右鍵保留瀏覽器原生選單；有「刪除」等選單項時才接管
@@ -471,7 +472,11 @@
     if (caps.inbox) items.push({ kind: 'inbox', label: INBOX_TEXT.menu });
     if (caps.archive) items.push({ kind: 'archive', label: _t('封存') });
     if (caps.restore) items.push({ kind: 'restore', label: _t('還原') });
-    if (markReadHook && !caps.restore && markReadHook.can(doc)) items.push({ kind: 'markread', label: _t('設為已閱讀') });
+    // 兩項都先放進去，開選單時依目前進度只留一項（設為已閱讀 / 設為未讀做完會互換）
+    if (markReadHook && !caps.restore && markReadHook.can(doc, 'any')) {
+      items.push({ kind: 'markread', label: _t('設為已閱讀') });
+      items.push({ kind: 'markunread', label: _t('設為未讀') });
+    }
     if (selectHook) items.push({ kind: 'select', label: _t('選取') });
     if (caps.trash) items.push({ kind: 'trash', label: _t('刪除'), danger: true });
     if (caps.purge) items.push({ kind: 'purge', label: _t('永久刪除'), danger: true });
@@ -480,11 +485,11 @@
       if (kind === 'source') { RCM.openSourceUrl(win, doc); return undefined; }
       if (kind === 'info') { if (infoHook) infoHook.open(doc); return undefined; }
       if (kind === 'select') { if (selectHook) selectHook.start(card); return undefined; }
-      if (kind === 'markread') { if (markReadHook) return markReadHook.run(doc, card); return undefined; }
+      if (kind === 'markread' || kind === 'markunread') { if (markReadHook) return markReadHook.run(doc, card, kind); return undefined; }
       return onPick(kind);
     };
-    // 「設為已閱讀」做完（doc.reading_progress 變 1）就不再列：每次開選單時重算
-    const menuItems = () => items.filter((it) => it.kind !== 'markread' || (markReadHook && markReadHook.can(doc)));
+    // 「設為已閱讀」做完（doc.reading_progress 變 1）就換成「設為未讀」，反之亦然：每次開選單時重算
+    const menuItems = () => items.filter((it) => (it.kind !== 'markread' && it.kind !== 'markunread') || (markReadHook && markReadHook.can(doc, it.kind)));
     CARD_ACTIONS.set(card, { kinds: new Set(items.map((it) => it.kind)), pick });
     // 觸控長按（v3.2.7，Jimmy 2026-11-25「iOS 文章列表長按卡片要跳選單，不是選文字」）：
     // iOS WebKit 長按不送 contextmenu，只會進文字選取 / 系統連結選單，右鍵選單永遠叫不出來。
@@ -1578,21 +1583,30 @@
       // 分頁清單、搜尋結果、同作者 / 同網域、AI 結果的卡片都經 attachContextMenu，一起有。垃圾桶裡的、已經讀完的不列。
       // 成功：清單快取拿掉這篇；搜尋中重跑查詢（AI 對話不重問）；分頁清單用畫面上那份重畫再背景更新（Progress 分頁會依伺服器結果增減）
       if (typeof PC.supportsProgressWrite === 'function' && PC.supportsProgressWrite(service) && typeof PC.updateReadingProgress === 'function') {
+        // v3.17.0：讀完（RC.isReadDone，≥ 0.98）的列「設為未讀」（寫 0），沒讀完的列「設為已閱讀」（寫 1）
+        const readDone = (d) => (RC && typeof RC.isReadDone === 'function' ? RC.isReadDone(d.reading_progress) : Number(d.reading_progress) >= 0.98);
         markReadHook = {
-          can: (d) => !!d && d.id != null && !d.deleted_at && !(Number(d.reading_progress) >= 1),
-          run: async (d, card) => {
+          can: (d, kind) => {
+            if (!d || d.id == null || d.deleted_at) return false;
+            if (kind === 'markread') return !readDone(d);
+            if (kind === 'markunread') return readDone(d);
+            return true;
+          },
+          run: async (d, card, kind) => {
+            const unread = kind === 'markunread';
+            const target = unread ? 0 : 1;
             if (card) card.classList.add('is-busy');
             let r;
-            try { r = await PC.updateReadingProgress({ service, creds, id: String(d.id), progress: 1 }); } catch (_) { r = null; }
+            try { r = await PC.updateReadingProgress({ service, creds, id: String(d.id), progress: target }); } catch (_) { r = null; }
             if (card) card.classList.remove('is-busy');
-            if (!r || !r.ok) { toast(archiveErrorMessage(r, _t('設為已閱讀')), 'error'); return; }
-            d.reading_progress = 1;
+            if (!r || !r.ok) { toast(archiveErrorMessage(r, unread ? _t('設為未讀') : _t('設為已閱讀')), 'error'); return; }
+            d.reading_progress = target;
             if (RC) { try { await RC.removeFromFeed(local, account, d.id); } catch (_) {} }
-            toast(DONE.read, 'success');
+            toast(unread ? DONE.unread : DONE.read, 'success');
             if (lib && lib.isSearching()) { if (!(typeof lib.isAiMode === 'function' && lib.isAiMode())) lib.refreshSearch(); return; }
             const cfg = currentTab || initialTab;
             if (shown && shown.cfg === cfg) {
-              showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) ? Object.assign({}, x, { reading_progress: 1 }) : x)), cfg);
+              showDocs(shown.all.map((x) => (x && String(x.id) === String(d.id) ? Object.assign({}, x, { reading_progress: target }) : x)), cfg);
             }
             loadList(cfg, { refresh: true, silent: true });
           }

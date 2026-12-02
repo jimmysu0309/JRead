@@ -181,9 +181,12 @@
   // rwAt 在「寫出」時是這台的時鐘、updatedAt 是 Readwise 伺服器時間：這台時鐘偏快時，
   // 寫出後那段偏差時間內別處的更新會被當成舊快取（下次別處再更新就恢復）；偏慢時
   // 自己寫出的值會被當成外部更新、以比例套回同一位置（無害）。
+  // v3.17.0：外部進度在開頭（設為未讀、從沒讀過）時 reader-article 也給 ratio 0 的 fallback——有本機記錄時照上面的
+  //   判準決定要不要回到開頭（設為未讀後重開不再跳回舊位置）；沒有本機記錄就不套（本來就從開頭開始，
+  //   不必多一次對位）
   const REMOTE_CHANGE_EPS = 0.02;
   function pickRestoreEntry(local, fallback) {
-    if (!local) return fallback || null;
+    if (!local) return fallback && !(fallback.ratio <= 0) ? fallback : null;
     if (!fallback) return local;
     const lr = typeof local.ratio === 'number' ? local.ratio : NaN;
     const fr = typeof fallback.ratio === 'number' ? fallback.ratio : NaN;
