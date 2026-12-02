@@ -1573,7 +1573,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     },
 
     // v0.8.76：把 rootEl 子樹內媒體載體（img/source/video/audio/iframe）的
-    // src / poster / srcset 以 base 為基準轉成絕對 URL（就地改 attribute）。
+    // src / poster / srcset 以 base 為基準轉成絕對 URL（就地改 attribute）；v3.15.1 起連結的 href 也轉（見下方）。
     // 動機：buildCleanHtml 送 Readwise 的是 `outerHTML`——序列化的是 src 的
     // 「屬性原值」、非瀏覽器解析後的絕對 URL。原站用根相對（`/assets/x.png`）
     // 或文件相對路徑寫圖時，Readwise 伺服器端收到相對 URL 無原站 base 可解析 →
@@ -1595,6 +1595,14 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         if (!abs) return null;
         return desc ? `${abs} ${desc}` : abs;
       }).filter(Boolean).join(', ');
+      // v3.15.1：連結（<a> / <area> 的 href）一起轉（Jimmy 2026-12-02 回報 autocar.co.uk 那篇存進 JReader 後
+      // 內文連結全指到 read.jread.app——根相對 `/car-review/…` 原樣送出，收件端沒有原站 base）。`#錨點` 是文內跳轉、不動
+      rootEl.querySelectorAll('a[href], area[href]').forEach((el) => {
+        const raw = (el.getAttribute('href') || '').trim();
+        if (!raw || raw.charAt(0) === '#') return;
+        const abs = toAbs(raw);
+        if (abs && abs !== raw) el.setAttribute('href', abs);
+      });
       rootEl.querySelectorAll('img, source, video, audio, iframe').forEach((el) => {
         for (const attr of ['src', 'poster']) {
           if (el.hasAttribute(attr)) {
