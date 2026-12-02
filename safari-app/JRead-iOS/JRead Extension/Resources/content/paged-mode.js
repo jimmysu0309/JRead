@@ -72,6 +72,7 @@
 // 物件，不碰 TouchEvent / layout）。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const INDICATOR_ID = '__jread-page-indicator';
   const SCRUB_TRACK_ID = '__jread-scrub-track'; // v0.8.151 scrub 進度條容器
@@ -1935,9 +1936,20 @@
     renderIndicator();
   }
 
+  // v3.17.0（Jimmy 2026-12-02，比照 Readwise Reader）：JReader 文章讀完後頁碼後面加「· 已讀完」——
+  // 翻頁模式沒有頂端進度條，往回翻時靠這個知道這篇已經讀完（進度不會倒回）。讀完狀態只有 Article View
+  // 會設（NS.state.readDone，reader-article.js bindReadStateDisplay），一般網頁不變
+  function readDoneNow() {
+    const ns = (typeof window !== 'undefined' && window.__JRead) || null;
+    return !!(ns && ns.state && ns.state.readDone);
+  }
+  function indicatorText(i, total, done) {
+    return (i + 1) + ' / ' + total + (done ? ' · ' + _t('已讀完') : '');
+  }
+
   function renderIndicator() {
     const total = pageCount();
-    if (indicatorEl) indicatorEl.textContent = (idx + 1) + ' / ' + total;
+    if (indicatorEl) indicatorEl.textContent = indicatorText(idx, total, readDoneNow());
     // v1.5.2：翻頁模式不再驅動 styler 的頂端閱讀進度條——底部頁碼指示器已表閱讀
     // 進度，頂端進度條為重複功能（Jimmy 2026-06-27）。該進度條生命週期單一資料源
     // 在 styler.js（依 opts.pagedMode gate 注入與否），本模組完全不碰。
@@ -2888,6 +2900,8 @@
     captureScrollY,
     getPosition,
     goToPage,
+    indicatorText,
+    refreshIndicator: () => { if (installed) renderIndicator(); },
     captureExitAnchor,
     pageCoverageOf,
     pageOfRanges,

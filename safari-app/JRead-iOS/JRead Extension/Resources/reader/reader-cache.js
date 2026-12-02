@@ -150,8 +150,20 @@
   const ACTION_DONE = Object.freeze({
     get archive() { return _t('已封存'); }, get later() { return _t('已加入 Later'); }, get inbox() { return _t('已移回 Inbox'); },
     get trash() { return _t('已移到垃圾桶'); }, get restore() { return _t('已還原'); }, get purge() { return _t('已永久刪除'); },
-    get read() { return _t('已設為已閱讀'); } // v3.8.5：清單右鍵與文章資訊面板的「設為已閱讀」
+    get read() { return _t('已設為已閱讀'); }, // v3.8.5：清單右鍵與文章資訊面板的「設為已閱讀」
+    get unread() { return _t('已設為未讀'); } // v3.17.0：「設為未讀」
   });
+
+  // v3.17.0（Jimmy 2026-12-02，比照 Readwise Reader）：「讀完」的門檻——閱讀進度 ≥ 這個值就算讀完。
+  // 讀完後 Article View 不再把進度往回寫（往回翻只在頂端進度條用一個點標目前位置）；清單右鍵與文章資訊面板
+  // 讀完的顯示「設為未讀」、沒讀完的顯示「設為已閱讀」。與 JReader 伺服器 Progress 分頁的 0.98 同值
+  //（reader-article.js PROGRESS_DONE_RATIO 也是這個值，spec 校對）
+  const READ_DONE_RATIO = 0.98;
+  function isReadDone(progress) {
+    if (progress == null || typeof progress === 'boolean') return false;
+    const v = Number(progress);
+    return Number.isFinite(v) && v >= READ_DONE_RATIO;
+  }
 
   // 垃圾桶保留天數：JReader 每篇文件都帶 trash_keep_days（伺服器 src/store.ts TRASH_KEEP_DAYS 的值）。
   // 收文件或文件陣列，取第一個合法值；舊版 JReader 沒有這個欄位時退回 30
@@ -798,7 +810,7 @@
     SHARED_TAG, isSharedTag, tagLabel, isReservedTagName,
     FEED_KEY, HIGHLIGHT_KEY, LOCAL_CACHE_KEYS, DB_NAME, ARTICLE_BUDGET, IDB_TIMEOUT_MS,
     FEED_TABS, isTabArchivable,
-    accountKey, slimDoc, feedDoc, formatDay, locationLabel, themeColorsOf, pageThemeColors, sourceUrlOf, openSourceUrl, hostOf, ACTION_DONE, trashKeepDays, TRASH_KEEP_DAYS_FALLBACK, subviewUrl, subviewTab, FEED_FIELDS, setFeedNotice, takeFeedNotice, FEED_NOTICE_KEY, byteSize, withTimeout,
+    accountKey, slimDoc, feedDoc, formatDay, locationLabel, themeColorsOf, pageThemeColors, sourceUrlOf, openSourceUrl, hostOf, ACTION_DONE, READ_DONE_RATIO, isReadDone, trashKeepDays, TRASH_KEEP_DAYS_FALLBACK, subviewUrl, subviewTab, FEED_FIELDS, setFeedNotice, takeFeedNotice, FEED_NOTICE_KEY, byteSize, withTimeout,
     readFeed, writeFeed, removeFromFeed, findFeedDoc, feedSignature,
     isStale, planEviction, noteLocations, flushLocations, LOCATION_FLUSH_MS, pickImageUrl, THUMB_PREFIX, openArticleStore, clearArticleStore, articleStoreUsage,
     OWN_WRITE_KEY, OWN_WRITE_MAX, OWN_WRITE_SLACK_MS, readOwnWrites, planOwnWrite
