@@ -1,8 +1,9 @@
 {
   "manifest_version": 3,
   "name": "JRead",
-  "version": "3.15.1",
-  "description": "純閱讀模式：一鍵隱藏廣告、側邊欄、彈窗，以乾淨排版呈現主文",
+  "version": "3.16.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "permissions": [
     "storage",
     "scripting",
@@ -48,6 +49,7 @@
       ],
       "js": [
         "lib/logger.js",
+        "lib/i18n.js",
         "content/namespace.js",
         "content/home-launcher.js",
         "content/orion-detect.js",
@@ -99,28 +101,28 @@
         "default": "Alt+R",
         "mac": "Alt+R"
       },
-      "description": "切換純閱讀模式"
+      "description": "__MSG_cmdToggleReaderMode__"
     },
     "send-to-readwise": {
       "suggested_key": {
         "default": "Alt+Shift+R",
         "mac": "Alt+Shift+R"
       },
-      "description": "送到儲存服務（Readwise / Instapaper，必要時自動啟動閱讀模式）"
+      "description": "__MSG_cmdSendToReadwise__"
     },
     "toggle-youtube-borderless": {
       "suggested_key": {
         "default": "Alt+Y",
         "mac": "Alt+Y"
       },
-      "description": "切換 YouTube 無邊模式"
+      "description": "__MSG_cmdToggleYoutubeBorderless__"
     },
     "toggle-paged-mode": {
       "suggested_key": {
         "default": "Alt+P",
         "mac": "Alt+P"
       },
-      "description": "切換翻頁模式（閱讀模式未啟動時以翻頁模式進入）"
+      "description": "__MSG_cmdTogglePagedMode__"
     }
   },
   "web_accessible_resources": [

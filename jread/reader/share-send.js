@@ -10,6 +10,9 @@
 (function () {
   'use strict';
 
+  // v3.16.0：介面多語系（lib/i18n.js；沒載入時退回繁中）
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   function postProgress(text) {
     try {
       const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.jreadShare;
@@ -19,24 +22,24 @@
 
   async function send(payload) {
     const P = window.__JReadPopup;
-    if (!P) return { ok: false, message: '送出失敗：模組未載入', kind: 'error' };
+    if (!P) return { ok: false, message: _t('送出失敗：模組未載入'), kind: 'error' };
     let settings;
     try {
       settings = await browser.storage.sync.get(P.saveSettingsQuery()); // v3.13.0：含摘要的 AI 供應商設定
     } catch (_) {
-      return { ok: false, message: '無法讀取設定，請稍後再試', kind: 'error' };
+      return { ok: false, message: _t('無法讀取設定，請稍後再試'), kind: 'error' };
     }
     try {
       const { toast, result } = await P.saveDocumentFlow({
         settings,
         payload: payload || {},
-        credsPlace: ' Safari 的 JRead 設定頁',
+        credsPlace: ' Safari 的 JRead 設定頁', // i18n-ignore：saveResultToast 內才翻（鍵在 en-popup.json）
         onProgress: (stage) => postProgress(P.SAVE_PROGRESS[stage] || P.SAVE_PROGRESS.sending)
       });
       return { ok: !!(result && result.ok), message: toast.message, kind: toast.kind };
     } catch (err) {
       const reason = String((err && err.message) || err || '').slice(0, 60);
-      return { ok: false, message: `送出失敗（${reason || '內部錯誤'}）`, kind: 'error' };
+      return { ok: false, message: _t('送出失敗（{reason}）', { reason: reason || _t('內部錯誤') }), kind: 'error' };
     }
   }
 

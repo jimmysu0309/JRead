@@ -1,0 +1,2 @@
+/* v3.16.0 介面多語系：Info.plist 權限說明的繁中版（與 Info.plist 原值相同；有這份 App 才會宣告支援繁中） */
+"NSPhotoLibraryAddUsageDescription" = "把重點圖卡存到照片";

@@ -17,6 +17,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   // 可自訂指令（與 manifest.json commands key 同字彙，單一詞彙表）。
   // v1.9.9：新增 toggle-paged-mode（翻頁模式快速鍵，預設 ⌥P）。
   var COMMANDS = ['toggle-reader-mode', 'send-to-readwise', 'toggle-youtube-borderless', 'toggle-paged-mode'];
@@ -125,22 +127,22 @@
   //   要求 ⌃。這是引擎層行為、依 runtime 切（非 OS / build flag）。
   function validate(s, opts) {
     var requireCtrl = !!(opts && opts.requireCtrl);
-    if (!s || !s.code) return { ok: false, reason: '請按下含一般按鍵的組合' };
-    if (s.code === 'Escape') return { ok: false, reason: 'ESC 保留給退出閱讀模式' };
+    if (!s || !s.code) return { ok: false, reason: _t('請按下含一般按鍵的組合') };
+    if (s.code === 'Escape') return { ok: false, reason: _t('ESC 保留給退出閱讀模式') };
     if (s.meta) {
       return { ok: false, reason: requireCtrl
-        ? 'Safari 需用 ⌃ Control 組合（⌘ 會被系統攔截、傳不到網頁）'
-        : '⌘ 組合會被瀏覽器或系統搶走，請改用 ⌥ 或 ⌃ 組合' };
+        ? _t('Safari 需用 ⌃ Control 組合（⌘ 會被系統攔截、傳不到網頁）')
+        : _t('⌘ 組合會被瀏覽器或系統搶走，請改用 ⌥ 或 ⌃ 組合') };
     }
     if (requireCtrl) {
-      if (!s.ctrl) return { ok: false, reason: 'Safari 需用 ⌃ Control 組合（⌥ 組合會被 Safari 攔截、傳不到網頁）' };
+      if (!s.ctrl) return { ok: false, reason: _t('Safari 需用 ⌃ Control 組合（⌥ 組合會被 Safari 攔截、傳不到網頁）') };
     } else if (!s.alt && !s.ctrl) {
-      return { ok: false, reason: '組合需包含 ⌥ 或 ⌃（避免打字時誤觸）' };
+      return { ok: false, reason: _t('組合需包含 ⌥ 或 ⌃（避免打字時誤觸）') };
     }
     for (var i = 0; i < COMMANDS.length; i++) {
       var def = MANIFEST_DEFAULTS[COMMANDS[i]];
       if (def && shortcutEquals(s, def)) {
-        return { ok: false, reason: format(def) + ' 已是內建預設快速鍵' };
+        return { ok: false, reason: _t('{key} 已是內建預設快速鍵', { key: format(def) }) };
       }
     }
     return { ok: true };

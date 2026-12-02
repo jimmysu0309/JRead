@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-jread-i18n>
 <head>
   <meta charset="UTF-8">
   <!-- iOS sheet / popover 排版基準：明寫 device-width 防 980px 預設
@@ -322,10 +322,11 @@
     /* 主題組（亮/暗/米/灰/夜）：5×32=160 > 110、space-between 會被擠到零間隔。
        改 gap + flex 等分——v2.3.0 加「夜」成 5 顆後 gap 6→4，等寬 (110-4×4)/5≈19px，
        左右邊緣仍對齊 110px stepper。只 scope 主題組，不影響字重組。 */
-    .theme-group[aria-label="主題"], .theme-group[aria-label="摘要行數"] {
+    /* v3.16.0：選擇器改用 class——aria-label 會被介面多語系換成英文，不能拿來當樣式掛鉤 */
+    .theme-group.theme-group-even {
       gap: 4px;
     }
-    .theme-group[aria-label="主題"] .theme-btn, .theme-group[aria-label="摘要行數"] .theme-btn {
+    .theme-group.theme-group-even .theme-btn {
       flex: 1 1 0;
       width: auto;
     }
@@ -667,7 +668,7 @@
       </div>
       <div class="setting-row">
         <label>摘要行數</label>
-        <div class="theme-group" role="group" aria-label="摘要行數">
+        <div class="theme-group theme-group-even" role="group" aria-label="摘要行數">
           <button class="theme-btn" data-feed-summary="0" title="不顯示摘要">無</button>
           <button class="theme-btn" data-feed-summary="1" title="摘要最多 1 行">1</button>
           <button class="theme-btn" data-feed-summary="2" title="摘要最多 2 行（預設）">2</button>
@@ -679,7 +680,7 @@
 
     <div class="setting-row">
       <label>主題</label>
-      <div class="theme-group" role="group" aria-label="主題">
+      <div class="theme-group theme-group-even" role="group" aria-label="主題">
         <button class="theme-btn" data-theme="light" title="亮色">亮</button>
         <button class="theme-btn" data-theme="dark"  title="暗色">暗</button>
         <button class="theme-btn" data-theme="sepia" title="米色">米</button>
@@ -842,6 +843,7 @@
     </div>
   </div>
 
+  <script src="../lib/i18n.js"></script>
   <script src="../content/settings-defaults.js"></script>
   <script src="../content/domain-match.js"></script>
   <script src="../content/shortcut-utils.js"></script>

@@ -20,6 +20,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const EDITING_ATTR = 'data-jread-editing';      // <html> 上：編輯模式中（畫重點的選取工具列看到就不出來）
   const BLOCK_ATTR = 'data-jread-edit-block';     // 可編輯的區塊；值 'changed'＝改過
   const BAR_ID = '__jread-edit-bar';
@@ -384,7 +386,7 @@
       for (const b of blocks) mark(b, blockText(b.el) !== b.before);
       if (titleEl) mark(titleBlock, cleanTitle(titleEl.textContent) !== titleBefore);
       const n = changedCount();
-      if (countEl) countEl.textContent = n ? '　·　已修改 ' + n + ' 處' : '　·　點文字直接修改';
+      if (countEl) countEl.textContent = '　·　' + (n ? _t('已修改 {n} 處', { n }) : _t('點文字直接修改'));
       if (saveBtn) saveBtn.disabled = busy || !n;
       if (cancelBtn) cancelBtn.disabled = busy;
     }
@@ -401,11 +403,11 @@
       const bar = doc.createElement('div');
       bar.className = 'bar';
       bar.setAttribute('role', 'toolbar');
-      bar.setAttribute('aria-label', '編輯文章');
+      bar.setAttribute('aria-label', _t('編輯文章'));
       const label = doc.createElement('span');
       label.className = 'label';
       const b = doc.createElement('b');
-      b.textContent = '編輯中';
+      b.textContent = _t('編輯中');
       label.appendChild(b);
       countEl = doc.createElement('span');
       countEl.className = 'count';
@@ -414,12 +416,12 @@
       cancelBtn = doc.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'cancel';
-      cancelBtn.textContent = '取消';
+      cancelBtn.textContent = _t('取消');
       cancelBtn.addEventListener('click', () => { cancel(); });
       saveBtn = doc.createElement('button');
       saveBtn.type = 'button';
       saveBtn.className = 'save';
-      saveBtn.textContent = '儲存';
+      saveBtn.textContent = _t('儲存');
       saveBtn.addEventListener('click', () => { save(); });
       bar.appendChild(cancelBtn);
       bar.appendChild(saveBtn);
@@ -469,17 +471,17 @@
       if (editing || busy || switching) return false;
       if (typeof o.isPaged === 'function' && o.isPaged()) {
         if (typeof o.suspendPaged !== 'function') {
-          toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
+          toast(_t('翻頁模式下不能編輯，請先切換成捲動模式'), 'info');
           return false;
         }
         switching = true;
-        toast('先切換成捲動模式編輯，編輯完會切回翻頁', 'info');
+        toast(_t('先切換成捲動模式編輯，編輯完會切回翻頁'), 'info');
         return Promise.resolve().then(() => o.suspendPaged(true)).catch(() => false).then(() => {
           switching = false;
           pagedByEdit = true;
           if (o.isPaged()) {   // 沒切過去（不在閱讀模式之類）：放棄、還原
             resumePaged();
-            toast('翻頁模式下不能編輯，請先切換成捲動模式', 'info');
+            toast(_t('翻頁模式下不能編輯，請先切換成捲動模式'), 'info');
             return false;
           }
           const ok = begin();
@@ -499,7 +501,7 @@
       const bodyEl = container.querySelector('[data-jread-reader-body]');
       const els = editableBlocks(bodyEl, source, o.isRendered);
       titleEl = findTitle();
-      if (!els.length && !titleEl) { toast('這篇沒有可以編輯的文字', 'info'); return false; }
+      if (!els.length && !titleEl) { toast(_t('這篇沒有可以編輯的文字'), 'info'); return false; }
       editing = true;
       blocks = els.map((el) => ({ el, before: blockText(el), style: el.getAttribute('style') }));
       titleBefore = titleEl ? cleanTitle(titleEl.textContent) : '';
@@ -523,7 +525,7 @@
           if (!changedCount()) { stop({ leaving: true }); return orig.apply(this, arguments); }
           const args = arguments;
           const self = this;
-          confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true })
+          confirmDialog({ title: _t('放棄修改？'), message: _t('還沒儲存的修改會不見'), confirmLabel: _t('放棄修改'), danger: true })
             .then((ok) => { if (ok) { stop({ leaving: true }); orig.apply(self, args); } });
           return undefined;
         };
@@ -562,7 +564,7 @@
     async function cancel() {
       if (!editing || busy) return false;
       if (!changedCount()) { stop(); return true; }
-      const ok = await confirmDialog({ title: '放棄修改？', message: '還沒儲存的修改會不見', confirmLabel: '放棄修改', danger: true });
+      const ok = await confirmDialog({ title: _t('放棄修改？'), message: _t('還沒儲存的修改會不見'), confirmLabel: _t('放棄修改'), danger: true });
       if (!ok) return false;
       stop({ leaving: true });
       // 畫面上的字已經被改過：重新整理回到原本的版本（本機快取還是舊的，不必重抓）
@@ -573,19 +575,19 @@
     async function save() {
       if (!editing || busy) return null;
       const c = changed();
-      if (!c.list.length && c.title == null) { stop(); toast('沒有修改', 'info'); return null; }
-      if (c.title === '') { toast('標題不能空白', 'error'); return null; }
+      if (!c.list.length && c.title == null) { stop(); toast(_t('沒有修改'), 'info'); return null; }
+      if (c.title === '') { toast(_t('標題不能空白'), 'error'); return null; }
       let built = null;
       if (c.list.length) {
         built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: blockText(b.el) })), excise);
         if (built.failed.length) {
           if (!built.applied && c.title == null) {
-            toast('這 ' + built.failed.length + ' 段的排版跟原文對不上，無法存回', 'error');
+            toast(_t('這 {n} 段的排版跟原文對不上，無法存回', { n: built.failed.length }), 'error');
             return null;
           }
           const ok = await confirmDialog({
-            title: '有 ' + built.failed.length + ' 段無法存回',
-            message: '這幾段的排版跟原文對不上，修改不會存。其他修改要先儲存嗎', confirmLabel: '儲存其他修改'
+            title: _t('有 {n} 段無法存回', { n: built.failed.length }),
+            message: _t('這幾段的排版跟原文對不上，修改不會存。其他修改要先儲存嗎'), confirmLabel: _t('儲存其他修改')
           });
           if (!ok) return null;
         }
@@ -603,19 +605,19 @@
       if (c.title != null) payload.title = c.title;
       if (payload.html == null && payload.title == null) { stop(); return null; }
       busy = true;
-      if (saveBtn) saveBtn.textContent = '儲存中';
+      if (saveBtn) saveBtn.textContent = _t('儲存中');
       updateBar();
       let r;
       try { r = await PC.updateJReaderContent(payload); } catch (_) { r = null; }
       busy = false;
       if (!r || !r.ok) {
-        if (saveBtn) saveBtn.textContent = '儲存';
+        if (saveBtn) saveBtn.textContent = _t('儲存');
         updateBar();
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '儲存修改', service: 'jreader' }) : '儲存失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('儲存修改'), service: 'jreader' }) : _t('儲存失敗'), 'error');
         return r;
       }
       stop({ leaving: true });
-      toast('已儲存修改', 'success');
+      toast(_t('已儲存修改'), 'success');
       reload();
       return r;
     }

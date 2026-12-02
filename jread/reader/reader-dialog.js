@@ -17,6 +17,7 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderDialog 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const HOST_ID = '__jread-dialog-host';
   const RC = global.__JReadReaderCache ||
@@ -48,14 +49,31 @@
   // days：呼叫端知道的保留天數（多選沒有 doc）；doc 自己帶 trash_keep_days 時以 doc 為準，都沒有＝30
   function trashConfirmText(kind, doc, count, days) {
     const raw = doc && doc.title ? String(doc.title) : '';
-    const t = raw ? '「' + (raw.length > 30 ? raw.slice(0, 30) + '…' : raw) + '」'
-      : (!doc && count > 0 && kind !== 'empty' ? ' ' + count + ' 篇' : '這篇');
+    const title = raw ? (raw.length > 30 ? raw.slice(0, 30) + '…' : raw) : '';
+    const multi = !raw && !doc && count > 0 && kind !== 'empty';
     // 保留天數讀伺服器給的 trash_keep_days（JReader src/store.ts TRASH_KEEP_DAYS；2026-11-24 起每篇文件都帶）。
     // 精確的剩餘天數由伺服器回的 purge_at 算（文章資訊面板）
     const keep = RC && typeof RC.trashKeepDays === 'function' ? RC.trashKeepDays([doc, { trash_keep_days: days }]) : 30;
-    if (kind === 'trash') return { title: '刪除' + t + '？', message: '文章會移到垃圾桶，' + keep + ' 天內可以從清單最下方的「垃圾桶」還原，之後自動永久刪除', confirmLabel: '刪除', danger: false, focusCancel: true, confirmKey: TRASH_KEY };
-    if (kind === 'purge') return { title: '永久刪除' + t + '？', message: '文章、重點與筆記會一起刪除，無法復原', confirmLabel: '永久刪除', danger: true };
-    if (kind === 'empty') return { title: '清空垃圾桶？', message: (count ? count + ' 篇文章' : '垃圾桶裡的文章') + '會永久刪除，無法復原', confirmLabel: '清空', danger: true };
+    if (kind === 'trash') {
+      return {
+        title: title ? _t('刪除「{title}」？', { title }) : multi ? _t('刪除 {n} 篇？', { n: count }) : _t('刪除這篇？'),
+        message: _t('文章會移到垃圾桶，{days} 天內可以從清單最下方的「垃圾桶」還原，之後自動永久刪除', { days: keep }),
+        confirmLabel: _t('刪除'), danger: false, focusCancel: true, confirmKey: TRASH_KEY
+      };
+    }
+    if (kind === 'purge') {
+      return {
+        title: title ? _t('永久刪除「{title}」？', { title }) : multi ? _t('永久刪除 {n} 篇？', { n: count }) : _t('永久刪除這篇？'),
+        message: _t('文章、重點與筆記會一起刪除，無法復原'), confirmLabel: _t('永久刪除'), danger: true
+      };
+    }
+    if (kind === 'empty') {
+      return {
+        title: _t('清空垃圾桶？'),
+        message: count ? _t('{n} 篇文章會永久刪除，無法復原', { n: count }) : _t('垃圾桶裡的文章會永久刪除，無法復原'),
+        confirmLabel: _t('清空'), danger: true
+      };
+    }
     return null;
   }
 
@@ -109,7 +127,7 @@
     card.setAttribute('role', 'alertdialog');
     card.setAttribute('aria-modal', 'true');
     const h = doc.createElement('h2');
-    h.textContent = o.title || '確定嗎？';
+    h.textContent = o.title || _t('確定嗎？');
     card.appendChild(h);
     if (o.message) {
       const p = doc.createElement('p');
@@ -121,11 +139,11 @@
     const cancel = doc.createElement('button');
     cancel.type = 'button';
     cancel.className = 'cancel';
-    cancel.textContent = o.cancelLabel || '取消';
+    cancel.textContent = o.cancelLabel || _t('取消');
     const ok = doc.createElement('button');
     ok.type = 'button';
     ok.className = 'ok' + (o.danger ? ' danger' : '');
-    ok.textContent = o.confirmLabel || '確定';
+    ok.textContent = o.confirmLabel || _t('確定');
     const confirmKey = typeof o.confirmKey === 'string' && /^[a-z]$/i.test(o.confirmKey) ? o.confirmKey.toLowerCase() : null;
     let finePointer = false;
     try { finePointer = !!(win.matchMedia && win.matchMedia('(hover: hover) and (pointer: fine)').matches); } catch (_) { finePointer = false; }
@@ -134,9 +152,11 @@
       hint.className = 'keyhint';
       const k = doc.createElement('kbd');
       k.textContent = confirmKey.toUpperCase();
-      hint.appendChild(doc.createTextNode('按 '));
+      // 「按 {key} 確認」：字母鍵包在 <kbd>，前後文字依語言拆開
+      const parts = _t('按 {key} 確認').split('{key}');
+      hint.appendChild(doc.createTextNode(parts[0] || ''));
       hint.appendChild(k);
-      hint.appendChild(doc.createTextNode(' 確認'));
+      hint.appendChild(doc.createTextNode(parts[1] || ''));
       row.appendChild(hint);
     }
     row.appendChild(cancel);

@@ -25,11 +25,14 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const TAB_ID = 'highlights';
   const SORT_KEY = 'jread:hlSort';
   const BACK_KEY = 'jread:hlBack';
   const PAGE_SIZE = 30;
-  const SORTS = [{ id: 'recent', label: '最近畫重點' }, { id: 'saved', label: '存入日期' }];
+  // label 是 getter：介面語言在載入後才確定，用到時才查
+  const SORTS = [{ id: 'recent', get label() { return _t('最近畫重點'); } }, { id: 'saved', get label() { return _t('存入日期'); } }];
   // 卡片副標的間隔：跟清單卡片（reader-feed formatMeta）同一個——flex 項目開頭的半形空白會被吃掉
   const CARD_SEP = '　·　';
 
@@ -164,18 +167,18 @@
   function entrySection(entry, level) {
     const m = entry.meta || {};
     const h = '#'.repeat(level);
-    const title = m.title || '（沒有標題）';
+    const title = m.title || _t('（沒有標題）');
     const lines = [h + ' ' + (entry.link ? '[' + mdLinkText(title) + '](' + mdLinkUrl(entry.link) + ')' : title)];
     const info = [];
     const by = bylineOf(m);
     if (by) info.push(by);
     const pub = formatDate(m.published_date);
     if (pub) info.push(pub);
-    if (m.source_url) info.push('[原文](' + m.source_url + ')');
+    if (m.source_url) info.push('[' + _t('原文') + '](' + m.source_url + ')');
     if (info.length) lines.push('', info.join(' · '));
     if (m.summary) lines.push('', prefixLines(String(m.summary).trim(), '> ', '> '));
-    if (m.note) lines.push('', h + '# 筆記', '', String(m.note).trim());
-    lines.push('', h + '# 重點', '');
+    if (m.note) lines.push('', h + '# ' + _t('筆記'), '', String(m.note).trim());
+    lines.push('', h + '# ' + _t('重點'), '');
     for (const hl of entry.highlights) lines.push(prefixLines(hl.text, '- ', '  '));
     return lines.join('\n');
   }
@@ -203,7 +206,7 @@
   // 全部匯出：一份檔，檔頭一行統計，每篇一個二級標題段落（中間用分隔線）
   function allMarkdown(entries, now) {
     const total = entries.reduce((n, e) => n + e.highlights.length, 0);
-    const head = ['# JRead 文章重點', '', '匯出日期 ' + formatDate(now == null ? Date.now() : now) + ' · ' + entries.length + ' 篇 · ' + total + ' 則重點'];
+    const head = ['# ' + _t('JRead 文章重點'), '', _t('匯出日期 {date} · {n} 篇 · {total} 則重點', { date: formatDate(now == null ? Date.now() : now), n: entries.length, total })];
     const parts = entries.map((e) => entrySection(e, 2));
     return head.join('\n') + '\n\n---\n\n' + parts.join('\n\n---\n\n') + '\n';
   }
@@ -220,8 +223,8 @@
   // highlight 及日期」）。標題放前面：資料夾裡跟同一篇的其他檔案排在一起、Obsidian 筆記名也好認；「重點」標明不是全文，
   // 跟「匯出全部」的「JRead 重點 日期.md」同一個字。標題截 60 字，整個檔名不會太長
   function entryFileName(entry, now) {
-    const base = safeFileName(entry && entry.meta && entry.meta.title, '文章', 60).replace(/\.md$/, '');
-    return base + ' - 重點 ' + formatDate(now == null ? Date.now() : now) + '.md';
+    const base = safeFileName(entry && entry.meta && entry.meta.title, _t('文章'), 60).replace(/\.md$/, '');
+    return _t('{title} - 重點 {date}', { title: base, date: formatDate(now == null ? Date.now() : now) }) + '.md';
   }
 
   // ---- 匯出動作（複製 / 下載 / App 分享）-------------------------------------------
@@ -311,7 +314,7 @@
       head.appendChild(img);
     }
     const body = el(doc, 'div', 'jr-card-body');
-    body.appendChild(el(doc, 'h2', 'jr-card-title', m.title || '（沒有標題）'));
+    body.appendChild(el(doc, 'h2', 'jr-card-title', m.title || _t('（沒有標題）')));
     const metaLine = el(doc, 'div', 'jr-card-meta');
     const by = bylineOf(m, CARD_SEP);
     if (by) metaLine.appendChild(el(doc, 'span', 'jr-card-src', by));
@@ -324,13 +327,13 @@
     if (m.summary) {
       const sum = el(doc, 'p', 'jr-hl-summary', String(m.summary).trim());
       sum.setAttribute('data-open', '0');
-      sum.title = '點一下展開 / 收合摘要';
+      sum.title = _t('點一下展開 / 收合摘要');
       sum.addEventListener('click', () => sum.setAttribute('data-open', sum.getAttribute('data-open') === '1' ? '0' : '1'));
       card.appendChild(sum);
     }
     if (m.note) {
       const note = el(doc, 'p', 'jr-hl-note');
-      note.appendChild(el(doc, 'span', 'jr-hl-note-label', '筆記'));
+      note.appendChild(el(doc, 'span', 'jr-hl-note-label', _t('筆記')));
       note.appendChild(doc.createTextNode(String(m.note).trim()));
       card.appendChild(note);
     }
@@ -340,7 +343,7 @@
       const li = el(doc, 'li');
       const a = el(doc, 'a', 'jr-hl-item', h.text);
       a.href = articleHref(entry.id, h.id);
-      a.title = '開啟文章並跳到這條重點';
+      a.title = _t('開啟文章並跳到這條重點');
       li.appendChild(a);
       list.appendChild(li);
     }
@@ -348,14 +351,14 @@
 
     const foot = el(doc, 'div', 'jr-hl-foot');
     const last = formatDate(entry.lastAt);
-    foot.appendChild(el(doc, 'span', 'jr-hl-count', entry.count + ' 則重點' + (last ? ' · 最後畫於 ' + last : '')));
-    const copy = el(doc, 'button', 'jr-hl-btn', '複製');
+    foot.appendChild(el(doc, 'span', 'jr-hl-count', last ? _t('{n} 則重點 · 最後畫於 {date}', { n: entry.count, date: last }) : _t('{n} 則重點', { n: entry.count })));
+    const copy = el(doc, 'button', 'jr-hl-btn', _t('複製'));
     copy.type = 'button';
-    copy.title = '把這篇的重點複製成 Markdown';
+    copy.title = _t('把這篇的重點複製成 Markdown');
     copy.addEventListener('click', () => actions.copy(entry));
     const save = el(doc, 'button', 'jr-hl-btn', actions.saveLabel);
     save.type = 'button';
-    save.title = '把這篇的重點存成 Markdown 檔';
+    save.title = _t('把這篇的重點存成 Markdown 檔');
     save.addEventListener('click', () => actions.save(entry));
     foot.appendChild(copy);
     foot.appendChild(save);
@@ -371,23 +374,23 @@
     const showMsg = env.showMsg || (() => {});
     const hideMsg = env.hideMsg || (() => {});
     doc.documentElement.setAttribute('data-jr-view', TAB_ID);
-    doc.title = '文章重點 — JRead';
+    doc.title = _t('文章重點 — JRead');
     if (tabsEl) tabsEl.hidden = true;
     const backHref = backHrefFor(win, win.location && win.location.search);
     const goBack = () => { win.location.href = backHref; };
 
     // 上方列：← 返回　文章重點 N 篇　匯出全部（樣式沿用垃圾桶 / 子清單那一列）
     const headRow = el(doc, 'div', 'jr-trash-head jr-hl-headrow');
-    const back = el(doc, 'button', 'jr-trash-back', '← 返回');
+    const back = el(doc, 'button', 'jr-trash-back', _t('← 返回'));
     back.type = 'button';
     back.addEventListener('click', goBack);
     const title = el(doc, 'span', 'jr-trash-title');
-    title.appendChild(el(doc, 'span', 'jr-head-name', '文章重點'));
+    title.appendChild(el(doc, 'span', 'jr-head-name', _t('文章重點')));
     const countEl = el(doc, 'span', 'jr-head-count');
     title.appendChild(countEl);
-    const exportBtn = el(doc, 'button', 'jr-trash-back jr-hl-export', '匯出全部');
+    const exportBtn = el(doc, 'button', 'jr-trash-back jr-hl-export', _t('匯出全部'));
     exportBtn.type = 'button';
-    exportBtn.title = '把目前列出的所有重點存成一份 Markdown 檔';
+    exportBtn.title = _t('把目前列出的所有重點存成一份 Markdown 檔');
     headRow.appendChild(back);
     headRow.appendChild(title);
     headRow.appendChild(exportBtn);
@@ -396,8 +399,8 @@
     const tools = el(doc, 'div', 'jr-hl-tools');
     const search = el(doc, 'input', 'jr-search jr-hl-search');
     search.type = 'search';
-    search.placeholder = '搜尋重點、標題、作者';
-    search.setAttribute('aria-label', '搜尋重點');
+    search.placeholder = _t('搜尋重點、標題、作者');
+    search.setAttribute('aria-label', _t('搜尋重點'));
     const sortBox = el(doc, 'div', 'jr-sort jr-hl-sort');
     sortBox.hidden = true;
     let sortMode = readSort(win);
@@ -419,7 +422,7 @@
     tools.appendChild(sortBox);
 
     const statEl = el(doc, 'div', 'jr-hl-stat');
-    const more = el(doc, 'button', 'jr-more', '載入更多');
+    const more = el(doc, 'button', 'jr-more', _t('載入更多'));
     more.type = 'button';
     more.hidden = true;
     more.addEventListener('click', () => { shownLimit += PAGE_SIZE; render(); });
@@ -435,30 +438,30 @@
     let shownLimit = PAGE_SIZE;
     let lastSig = '';
     const app = appShare(win);
-    const saveLabel = app ? '分享' : '下載';
+    const saveLabel = app ? _t('分享') : _t('下載');
 
     async function exportText(text, name) {
       if (app) {
         let r = null;
         try { r = await app.shareFile(text, name); } catch (_) { r = null; }
-        if (!r || r.ok === false) toast('分享失敗', 'error');
+        if (!r || r.ok === false) toast(_t('分享失敗'), 'error');
         return;
       }
-      if (downloadText(text, name, win, doc)) toast('已下載 ' + name, 'success');
-      else toast('下載失敗', 'error');
+      if (downloadText(text, name, win, doc)) toast(_t('已下載 {name}', { name }), 'success');
+      else toast(_t('下載失敗'), 'error');
     }
     const actions = {
       saveLabel,
       copy: async (entry) => {
         const ok = await copyText(entryMarkdown(entry), win, doc);
-        toast(ok ? '已複製這篇的重點' : '複製失敗', ok ? 'success' : 'error');
+        toast(ok ? _t('已複製這篇的重點') : _t('複製失敗'), ok ? 'success' : 'error');
       },
       save: (entry) => exportText(entryMarkdown(entry), entryFileName(entry))
     };
     exportBtn.addEventListener('click', () => {
       const list = visible();
-      if (!list.length) { toast('沒有可以匯出的重點', 'info'); return; }
-      exportText(allMarkdown(list), 'JRead 重點 ' + formatDate(Date.now()) + '.md');
+      if (!list.length) { toast(_t('沒有可以匯出的重點'), 'info'); return; }
+      exportText(allMarkdown(list), _t('JRead 重點 {date}', { date: formatDate(Date.now()) }) + '.md');
     });
 
     function visible() {
@@ -472,17 +475,17 @@
       const mode = sortMode === 'saved' && canSaved ? 'saved' : 'recent';
       for (const b of sortBtns) b.classList.toggle('is-active', b.getAttribute('data-sort') === mode);
       const total = entries.reduce((n, e) => n + e.count, 0);
-      countEl.textContent = loaded || entries.length ? entries.length + ' 篇 · ' + total + ' 則' : '';
+      countEl.textContent = loaded || entries.length ? _t('{n} 篇 · {total} 則', { n: entries.length, total }) : '';
       exportBtn.disabled = !entries.length;
       const list = visible();
       listEl.textContent = '';
-      statEl.textContent = search.value.trim() && entries.length ? '找到 ' + list.length + ' 篇' : '';
+      statEl.textContent = search.value.trim() && entries.length ? _t('找到 {n} 篇', { n: list.length }) : '';
       if (!entries.length) {
         more.hidden = true;
-        if (loaded) showMsg('還沒有畫過重點：在文章頁選取文字後按「畫重點」（或 H 鍵）');
+        if (loaded) showMsg(_t('還沒有畫過重點：在文章頁選取文字後按「畫重點」（或 H 鍵）'));
         return;
       }
-      if (!list.length) { more.hidden = true; showMsg('找不到符合的重點'); return; }
+      if (!list.length) { more.hidden = true; showMsg(_t('找不到符合的重點')); return; }
       hideMsg();
       for (const e of list.slice(0, shownLimit)) listEl.appendChild(createEntryCard(e, doc, actions));
       more.hidden = list.length <= shownLimit;
@@ -525,10 +528,10 @@
         }
         if (!loaded && !entries.length) {
           loaded = true;
-          showMsg(PC.serviceErrorMessage(r.result, { action: '載入重點', service }), true);
+          showMsg(PC.serviceErrorMessage(r.result, { action: _t('載入重點'), service }), true);
           countEl.textContent = '';
         } else {
-          toast(PC.serviceErrorMessage(r.result, { action: '更新重點', service }), 'error');
+          toast(PC.serviceErrorMessage(r.result, { action: _t('更新重點'), service }), 'error');
         }
         return r;
       });

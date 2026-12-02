@@ -27,6 +27,7 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderCache 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const FEED_KEY = 'readerFeedCache';
   // v2.4.11（2026-11-15 review D-04）：JReader 住在 storage.local 的快取 key 清單——
@@ -71,21 +72,21 @@
   // 未讀加星後仍在原清單）、未設＝本分頁不提供（Later 本身 / 已加星 / 封存區）。
   const FEED_TABS = {
     readwise: [
-      { id: 'new',   label: 'Inbox', query: { location: 'new' },   empty: '收件匣目前沒有文章', later: 'remove' },
-      { id: 'later', label: 'Later', query: { location: 'later' }, empty: 'Later 目前沒有文章' },
+      { id: 'new',   label: 'Inbox', query: { location: 'new' },   get empty() { return _t('收件匣目前沒有文章'); }, later: 'remove' },
+      { id: 'later', label: 'Later', query: { location: 'later' }, get empty() { return _t('Later 目前沒有文章'); } },
       // tag 必須小寫：Readwise 每條 tag 存 key（小寫正規化，API filter 比對此值）+
       // name（顯示大小寫，如 'JRead'）；filter 走 key，故此處固定 'jread'——寫 'JRead'
       // 會匹配不到而撈空（2026-07-02 real-account reader_list_tags 實證 key=jread/name=JRead）。
-      { id: 'jread', label: 'JRead', query: { tag: 'jread' },      empty: '沒有標記 jread 的文章', later: 'keep' }
+      { id: 'jread', label: 'JRead', query: { tag: 'jread' },      get empty() { return _t('沒有標記 jread 的文章'); }, later: 'keep' }
     ],
     instapaper: [
-      { id: 'unread',  label: '未讀',  query: { folderId: 'unread' },  empty: '未讀清單目前沒有文章', later: 'keep' },
-      { id: 'starred', label: '已加星', query: { folderId: 'starred' }, empty: '沒有加星的文章' },
+      { id: 'unread',  get label() { return _t('未讀'); },  query: { folderId: 'unread' },  get empty() { return _t('未讀清單目前沒有文章'); }, later: 'keep' },
+      { id: 'starred', get label() { return _t('已加星'); }, query: { folderId: 'starred' }, get empty() { return _t('沒有加星的文章'); } },
       // 2026-10-07 review F-11：已封存的清單不再提供「封存」動作（對已封存文章再
       // archive：成功 = 卡片從封存清單消失、使用者以為被刪）；`archivable: false`
       // 由 reader-feed renderFeed / createCard 與 isTabArchivable 讀。Readwise 三個分頁都是
       // 未封存集合，預設可封存
-      { id: 'archive', label: '封存',  query: { folderId: 'archive' }, empty: '封存區目前沒有文章', archivable: false }
+      { id: 'archive', get label() { return _t('封存'); },  query: { folderId: 'archive' }, get empty() { return _t('封存區目前沒有文章'); }, archivable: false }
     ]
   };
   // v3.1.0：JReader 的分頁是三個資料夾 Inbox / Later / Archive（Jimmy 2026-11-24）。JRead 標籤
@@ -93,19 +94,19 @@
   // `inbox`：右鍵 / 右滑「移回 Inbox」在這個分頁的行為，'remove'＝成功後卡片離開本分頁；
   // 有 `later` 的分頁右滑是稍後讀，沒有才是移回 Inbox
   FEED_TABS.jreader = [
-    { id: 'new',     label: 'Inbox',   query: { location: 'new' },     empty: '收件匣目前沒有文章', later: 'remove', deletable: true },
-    { id: 'later',   label: 'Later',   query: { location: 'later' },   empty: 'Later 目前沒有文章', inbox: 'remove', deletable: true },
-    { id: 'archive', label: 'Archive', query: { location: 'archive' }, empty: '封存區目前沒有文章', archivable: false, inbox: 'remove', deletable: true },
+    { id: 'new',     label: 'Inbox',   query: { location: 'new' },     get empty() { return _t('收件匣目前沒有文章'); }, later: 'remove', deletable: true },
+    { id: 'later',   label: 'Later',   query: { location: 'later' },   get empty() { return _t('Later 目前沒有文章'); }, inbox: 'remove', deletable: true },
+    { id: 'archive', label: 'Archive', query: { location: 'archive' }, get empty() { return _t('封存區目前沒有文章'); }, archivable: false, inbox: 'remove', deletable: true },
     // v3.1.0（Jimmy 2026-11-24「加一欄 Progress，顯示我剛剛正在看的文章」）：讀到一半的，加上封存的（讀完也列，
     // JReader 2026-11-28），最近讀的在前、最多 100 篇（條件在 JReader in_progress）。文章來自不同資料夾，卡片標出資料夾（showLocation）
     // v3.14.0（Jimmy 2026-12-02「長按 progress 資料夾，可切換顯示或隱藏 archive 文章」）：archiveToggle＝分頁鈕長按切換
     // 隱藏封存的文章（reader-feed.js attachArchiveToggle；選擇記在這台裝置）
-    { id: 'progress', label: 'Progress', query: { inProgress: true }, empty: '沒有讀到一半的文章', showLocation: true, deletable: true, archiveToggle: true },
+    { id: 'progress', label: 'Progress', query: { inProgress: true }, get empty() { return _t('沒有讀到一半的文章'); }, showLocation: true, deletable: true, archiveToggle: true },
     // v3.1.0（Jimmy 2026-11-24「加入刪除文章和垃圾桶功能，刪除要確認」）：`deletable`＝右鍵有「刪除」（移到
     // 垃圾桶）；`trash`＝垃圾桶，右鍵是「還原 / 永久刪除」、上方有「清空垃圾桶」。不做滑動刪除（左滑是封存，
     // 滑錯就刪太危險）。`hidden`＝不放分頁列（「很少用，太佔位」），入口是清單最底部的「垃圾桶」連結；
     // 仍是一個分頁設定，?tab=trash、從文章退回都照常
-    { id: 'trash', label: '垃圾桶', query: { location: 'trash' }, empty: '垃圾桶是空的', archivable: false, showLocation: true, trash: true, hidden: true }
+    { id: 'trash', get label() { return _t('垃圾桶'); }, query: { location: 'trash' }, get empty() { return _t('垃圾桶是空的'); }, archivable: false, showLocation: true, trash: true, hidden: true }
   ];
   // v3.1.0：頁面目前的主題色（Feed 的 body、Article View 的閱讀卡）——文章資訊面板、快速鍵說明、
   // 確認對話框這些 shadow DOM 浮層共用，讀不到時給中性預設
@@ -145,10 +146,11 @@
   // 動作完成提示（清單右鍵 / 滑動、搜尋結果選單、多選批次、文章資訊面板共用一份；原本五份、
   // 文章資訊面板的「已移到 Inbox」已經跟清單的「已移回 Inbox」drift）。Instapaper 的「稍後讀」是加星，
   // 由 reader-feed LATER_TEXT 自己帶
+  // v3.16.0：getter——用到時才依目前介面語言取字
   const ACTION_DONE = Object.freeze({
-    archive: '已封存', later: '已加入 Later', inbox: '已移回 Inbox',
-    trash: '已移到垃圾桶', restore: '已還原', purge: '已永久刪除',
-    read: '已設為已閱讀' // v3.8.5：清單右鍵與文章資訊面板的「設為已閱讀」
+    get archive() { return _t('已封存'); }, get later() { return _t('已加入 Later'); }, get inbox() { return _t('已移回 Inbox'); },
+    get trash() { return _t('已移到垃圾桶'); }, get restore() { return _t('已還原'); }, get purge() { return _t('已永久刪除'); },
+    get read() { return _t('已設為已閱讀'); } // v3.8.5：清單右鍵與文章資訊面板的「設為已閱讀」
   });
 
   // 垃圾桶保留天數：JReader 每篇文件都帶 trash_keep_days（伺服器 src/store.ts TRASH_KEEP_DAYS 的值）。
@@ -180,8 +182,8 @@
   // 'site:<網域>'，走 ?tab=（文章頁退出照舊帶回同一個分頁）；back＝進來前的分頁（「← 返回」回去那裡）。
   // subviewUrl 給面板、subviewTab 給清單頁組分頁設定——同一份格式只寫在這裡
   const SUBVIEW_KINDS = {
-    author: { title: '作者：', query: (v) => ({ author: v }), empty: '找不到這位作者的文章' },
-    site: { title: '網站：', query: (v) => ({ domain: v }), empty: '找不到這個網站的文章' }
+    author: { title: (v) => _t('作者：{name}', { name: v }), query: (v) => ({ author: v }), empty: () => _t('找不到這位作者的文章') },
+    site: { title: (v) => _t('網站：{name}', { name: v }), query: (v) => ({ domain: v }), empty: () => _t('找不到這個網站的文章') }
   };
   function subviewUrl(kind, value, backTab) {
     const v = String(value || '').trim();
@@ -196,13 +198,13 @@
     const v = m[2].trim();
     if (!v) return null;
     return {
-      id: m[1] + ':' + v, label: v, title: k.title + v, query: k.query(v), empty: k.empty,
+      id: m[1] + ':' + v, label: v, title: k.title(v), query: k.query(v), empty: k.empty(),
       showLocation: true, subview: true, hidden: true, noCache: true, perDocMenu: true
     };
   }
 
   // 資料夾顯示名稱（搜尋結果與 Progress 分頁的卡片標籤、toast）
-  const LOCATION_LABEL = { new: 'Inbox', later: 'Later', shortlist: 'Later', archive: 'Archive', trash: '垃圾桶' };
+  const LOCATION_LABEL = { new: 'Inbox', later: 'Later', shortlist: 'Later', archive: 'Archive', get trash() { return _t('垃圾桶'); } };
   function locationLabel(loc) { return LOCATION_LABEL[loc] || ''; }
   // Readwise 的 Later 分頁同樣可以移回 Inbox（Jimmy 2026-11-24「Later 文章右鍵沒有送回 Inbox」）
   FEED_TABS.readwise[1].inbox = 'remove';
@@ -759,7 +761,6 @@
   // 都問這支：不是頂層頁面就不載入任何內容。正常開啟（分頁、跳板轉址、iOS App 的
   // jread-app://）都是頂層頁面，不受影響。讀 top 丟例外也當成被嵌入。
   // 單一資料源：reader-article.js 與 reader-feed.js 都委派這支，不各自判斷。
-  const EMBEDDED_TEXT = '無法在內嵌框架中開啟';
   function isEmbeddedFrame(win) {
     try {
       return !!win && win.top !== win.self;
@@ -773,22 +774,28 @@
   // 只換顯示文字。使用者不能自己建這兩個名字（不分大小寫、去頭尾空白）：手動加 jshared 會讓「標籤＝分享中」
   // 的對應失真，加「已分享文章」會跟特殊標籤的顯示撞名。資訊面板、清單標籤篩選、批次加標籤三處共用這組
   const SHARED_TAG = 'jshared';
-  const SHARED_TAG_LABEL = '已分享文章';
-  const RESERVED_TAG_TEXT = '「' + SHARED_TAG + '」「' + SHARED_TAG_LABEL + '」是系統保留的標籤名稱';
+  // v3.16.0：顯示名稱依介面語言（英文 Shared articles），保留名稱兩種語言都擋
+  const SHARED_TAG_LABEL_ZH = '已分享文章'; // i18n-ignore：比對用的保留名稱（繁中原名）
+  const sharedTagLabel = () => _t('已分享文章');
+  const reservedTagText = () => _t('「{tag}」「{label}」是系統保留的標籤名稱', { tag: SHARED_TAG, label: sharedTagLabel() });
   function isSharedTag(name) {
     return String(name == null ? '' : name).trim().toLowerCase() === SHARED_TAG;
   }
   function tagLabel(name) {
-    return isSharedTag(name) ? SHARED_TAG_LABEL : String(name == null ? '' : name);
+    return isSharedTag(name) ? sharedTagLabel() : String(name == null ? '' : name);
   }
   function isReservedTagName(name) {
     const n = String(name == null ? '' : name).trim();
-    return isSharedTag(n) || n === SHARED_TAG_LABEL;
+    return isSharedTag(n) || n === SHARED_TAG_LABEL_ZH || n === sharedTagLabel();
   }
 
   const api = {
-    isEmbeddedFrame, EMBEDDED_TEXT,
-    SHARED_TAG, SHARED_TAG_LABEL, RESERVED_TAG_TEXT, isSharedTag, tagLabel, isReservedTagName,
+    isEmbeddedFrame,
+    // v3.16.0：介面文字用 getter，讀的當下依介面語言
+    get EMBEDDED_TEXT() { return _t('無法在內嵌框架中開啟'); },
+    get SHARED_TAG_LABEL() { return sharedTagLabel(); },
+    get RESERVED_TAG_TEXT() { return reservedTagText(); },
+    SHARED_TAG, isSharedTag, tagLabel, isReservedTagName,
     FEED_KEY, HIGHLIGHT_KEY, LOCAL_CACHE_KEYS, DB_NAME, ARTICLE_BUDGET, IDB_TIMEOUT_MS,
     FEED_TABS, isTabArchivable,
     accountKey, slimDoc, feedDoc, formatDay, locationLabel, themeColorsOf, pageThemeColors, sourceUrlOf, openSourceUrl, hostOf, ACTION_DONE, trashKeepDays, TRASH_KEEP_DAYS_FALLBACK, subviewUrl, subviewTab, FEED_FIELDS, setFeedNotice, takeFeedNotice, FEED_NOTICE_KEY, byteSize, withTimeout,

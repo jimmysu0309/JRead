@@ -30,6 +30,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   var HOST_ID = '__jread-image-viewer';
   var MIN_SIDE = 100;          // 任一邊小於此值不觸發（頭像、圖示）
   var FADE_MS = 150;
@@ -510,7 +512,7 @@
     host.id = HOST_ID;
     host.setAttribute('role', 'dialog');
     host.setAttribute('aria-modal', 'true');
-    host.setAttribute('aria-label', '圖片預覽');
+    host.setAttribute('aria-label', _t('圖片預覽'));
     host.style.cssText = [
       'all: initial',
       'position: fixed',

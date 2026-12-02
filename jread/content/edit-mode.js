@@ -26,6 +26,8 @@
 (function () {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const NS = window.__JRead;
   if (!NS) return;
   if (NS.editMode) return; // 重複注入保險
@@ -228,14 +230,18 @@
         .done:hover { background: #2c5282; }
       </style>
       <div class="toolbar">
-        <span class="hint">點擊有虛線框的雜訊段落即可移除</span>
-        <button class="undo" type="button" disabled>復原</button>
-        <button class="done" type="button">完成</button>
+        <span class="hint"></span>
+        <button class="undo" type="button" disabled></button>
+        <button class="done" type="button"></button>
       </div>
     `;
     hint = shadow.querySelector('.hint');
     undoBtn = shadow.querySelector('.undo');
     doneBtn = shadow.querySelector('.done');
+    // v3.16.0：文字改由程式填（_t），模板只留結構
+    hint.textContent = _t('點擊有虛線框的雜訊段落即可移除');
+    undoBtn.textContent = _t('復原');
+    doneBtn.textContent = _t('完成');
     undoBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); undo(); });
     doneBtn.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); exit(); });
     // 掛 documentElement（<html>）而非 body——閱讀模式中 cleaner 的 dynamic-
@@ -255,8 +261,8 @@
     const n = editStack.length;
     undoBtn.disabled = n === 0;
     hint.textContent = n === 0
-      ? '點擊有虛線框的雜訊段落即可移除'
-      : `已移除 ${n}　誤刪可按「復原」或 Cmd/Ctrl+Z`;
+      ? _t('點擊有虛線框的雜訊段落即可移除')
+      : _t('已移除 {n}　誤刪可按「復原」或 Cmd/Ctrl+Z', { n });
   }
 
   // ---- 互動 -----------------------------------------------------------------

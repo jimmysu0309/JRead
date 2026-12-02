@@ -16,11 +16,14 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   // 圖的像素尺寸（CSS 預覽縮小顯示，輸出用原尺寸）
+  // label 是 getter：介面語言在載入後才確定，用到時才查
   const RATIOS = {
-    landscape: { w: 1600, h: 900, label: '橫式' },
-    portrait: { w: 1080, h: 1350, label: '直式' },
-    square: { w: 1080, h: 1080, label: '方形' }
+    landscape: { w: 1600, h: 900, get label() { return _t('橫式'); } },
+    portrait: { w: 1080, h: 1350, get label() { return _t('直式'); } },
+    square: { w: 1080, h: 1080, get label() { return _t('方形'); } }
   };
   // v3.6.1：不讓使用者選字體，沿用 JRead 目前的顯示字型（Jimmy 2026-11-26）——父頁把主文的 computed font-family
   // 與 @font-face 規則交進來（data.fontStack / data.fontFaceCss）。沒交就用這組
@@ -28,7 +31,7 @@
   // 兩種樣式。bg / quote 給 canvas 用的描述（漸層方向以圖寬高的比例表示），swatch 給選擇鈕的 CSS
   const STYLES = {
     gradientText: {
-      label: '漸層字',
+      get label() { return _t('漸層字'); },
       bg: { type: 'solid', color: '#ffffff' },
       quote: { type: 'gradient', from: [0, 0], to: [1, 1], stops: [[0, '#e2703a'], [0.55, '#c13584'], [1, '#8a2be2']] },
       meta: '#6b7280',
@@ -36,7 +39,7 @@
       swatch: 'linear-gradient(135deg, #e2703a, #c13584 55%, #8a2be2)'
     },
     gradientBg: {
-      label: '漸層底',
+      get label() { return _t('漸層底'); },
       bg: { type: 'gradient', from: [0, 1], to: [1, 0], stops: [[0, '#93402a'], [0.5, '#5b3a63'], [1, '#33478f']] },
       quote: { type: 'solid', color: '#ffffff' },
       meta: 'rgba(255, 255, 255, 0.72)',
@@ -354,7 +357,7 @@
 
   function fileName(title, index) {
     const base = String(title || 'JRead').replace(/[\\/:*?"<>|\s]+/g, ' ').trim().slice(0, 40) || 'JRead';
-    return base + ' 圖卡' + (index > 0 ? ' ' + (index + 1) : '') + '.png';
+    return _t('{title} 圖卡', { title: base }) + (index > 0 ? ' ' + (index + 1) : '') + '.png';
   }
 
   // ---- UI（在 textshot.html 這個 iframe 文件裡）----------------------------------
@@ -435,7 +438,7 @@
       a.click();
       a.remove();
       win.setTimeout(() => win.URL.revokeObjectURL(url), 4000);
-      return { ok: true, message: '已下載圖片' };
+      return { ok: true, message: _t('已下載圖片') };
     };
     const defaultShare = async (blob, n) => {
       const nav = win.navigator;
@@ -449,9 +452,9 @@
       // 不支援分享檔案（多數桌面瀏覽器）：複製圖片到剪貼簿
       const CI = win.ClipboardItem;
       if (CI && nav && nav.clipboard && typeof nav.clipboard.write === 'function') {
-        try { await nav.clipboard.write([new CI({ 'image/png': blob })]); return { ok: true, message: '已複製圖片，可直接貼上' }; } catch (_) { /* */ }
+        try { await nav.clipboard.write([new CI({ 'image/png': blob })]); return { ok: true, message: _t('已複製圖片，可直接貼上') }; } catch (_) { /* */ }
       }
-      return { ok: false, message: '這個瀏覽器不支援分享圖片，請改用「儲存圖片」' };
+      return { ok: false, message: _t('這個瀏覽器不支援分享圖片，請改用「儲存圖片」') };
     };
     const act = async (fn, fallback) => {
       if (busy) return;
@@ -461,7 +464,7 @@
         const r = await Promise.resolve((fn || fallback)(blob, name()));
         if (r && r.message && !r.silent) setStatus(r.message);
       } catch (e) {
-        setStatus('圖片產生失敗');
+        setStatus(_t('圖片產生失敗'));
       } finally {
         busy = false;
       }

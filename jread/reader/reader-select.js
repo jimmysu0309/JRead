@@ -19,6 +19,7 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderSelect 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const BAR_CLASS = 'jr-select-bar';
   // 完成提示文字的正本在 reader-cache ACTION_DONE
@@ -26,9 +27,9 @@
     (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-cache.js') : null);
   const DONE = (RC_MOD && RC_MOD.ACTION_DONE) || {};
   const MOVES = [
-    { location: 'archive', label: '封存', done: DONE.archive },
-    { location: 'later', label: 'Later', done: DONE.later },
-    { location: 'new', label: 'Inbox', done: DONE.inbox }
+    { location: 'archive', get label() { return _t('封存'); }, get done() { return DONE.archive; } },
+    { location: 'later', label: 'Later', get done() { return DONE.later; } },
+    { location: 'new', label: 'Inbox', get done() { return DONE.inbox; } }
   ];
   const DIALOG = () => global.__JReadReaderDialog ||
     (typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-dialog.js') : null);
@@ -52,7 +53,7 @@
     function paint() {
       for (const c of cards()) c.classList.toggle('is-picked', picked.has(cardId(c)));
       if (!bar) return;
-      bar.querySelector('.jr-select-count').textContent = '已選 ' + picked.size + ' 篇';
+      bar.querySelector('.jr-select-count').textContent = _t('已選 {n} 篇', { n: picked.size });
       for (const b of bar.querySelectorAll('button[data-act]')) b.disabled = busy || (!picked.size && b.getAttribute('data-act') !== 'all' && b.getAttribute('data-act') !== 'cancel');
     }
 
@@ -72,24 +73,24 @@
       bar = doc.createElement('div');
       bar.className = BAR_CLASS;
       bar.setAttribute('role', 'toolbar');
-      bar.setAttribute('aria-label', '多選動作');
+      bar.setAttribute('aria-label', _t('多選動作'));
       const count = doc.createElement('span');
       count.className = 'jr-select-count';
       bar.appendChild(count);
-      bar.appendChild(btn('全選', 'all'));
+      bar.appendChild(btn(_t('全選'), 'all'));
       if (view.kind === 'trash') {
-        bar.appendChild(btn('還原', 'restore'));
-        bar.appendChild(btn('永久刪除', 'purge', 'is-danger'));
+        bar.appendChild(btn(_t('還原'), 'restore'));
+        bar.appendChild(btn(_t('永久刪除'), 'purge', 'is-danger'));
       } else {
         for (const m of MOVES) {
           if (view.kind === 'tab' && view.location === m.location) continue;
           bar.appendChild(btn(m.label, 'move:' + m.location));
         }
-        bar.appendChild(btn('加標籤', 'tag'));
-        bar.appendChild(btn('刪除', 'trash', 'is-danger'));
+        bar.appendChild(btn(_t('加標籤'), 'tag'));
+        bar.appendChild(btn(_t('刪除'), 'trash', 'is-danger'));
       }
       const x = btn('✕', 'cancel', 'jr-select-close');
-      x.setAttribute('aria-label', '離開多選');
+      x.setAttribute('aria-label', _t('離開多選'));
       bar.appendChild(x);
       bar.addEventListener('click', (e) => {
         const b = e.target && e.target.closest && e.target.closest('button[data-act]');
@@ -151,13 +152,13 @@
         const input = doc.createElement('input');
         input.type = 'text';
         input.className = 'jr-select-tag';
-        input.placeholder = '標籤名稱';
-        input.setAttribute('aria-label', '要加的標籤');
+        input.placeholder = _t('標籤名稱');
+        input.setAttribute('aria-label', _t('要加的標籤'));
         input.maxLength = 100;
         const ok = doc.createElement('button');
         ok.type = 'submit';
         ok.className = 'jr-select-btn';
-        ok.textContent = '加上';
+        ok.textContent = _t('加上');
         row.appendChild(input);
         row.appendChild(ok);
         bar.appendChild(row);
@@ -209,7 +210,7 @@
         if (!tag || !active || !picked.size) return;
         ids = Array.from(picked);
         req = { action: 'tag', tag };
-        done = '已加上標籤「' + tag + '」';
+        done = _t('已加上標籤「{tag}」', { tag });
       } else if (act === 'trash' || act === 'purge') {
         // 文案與單篇刪除共用 reader-dialog.trashConfirmText（原本這裡有第三份，審核 A-7）
         const text = D && typeof D.trashConfirmText === 'function' ? D.trashConfirmText(act, null, ids.length, typeof o.keepDays === 'function' ? o.keepDays() : undefined) : null;
@@ -231,11 +232,11 @@
       busy = false;
       if (!r || !r.ok) {
         paint();
-        if (typeof o.toast === 'function') o.toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '批次處理' }) : '批次處理失敗', 'error');
+        if (typeof o.toast === 'function') o.toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('批次處理') }) : _t('批次處理失敗'), 'error');
         return;
       }
       const n = r.data && typeof r.data.updated === 'number' ? r.data.updated : ids.length;
-      if (typeof o.toast === 'function') o.toast(done + '（' + n + ' 篇）', 'success');
+      if (typeof o.toast === 'function') o.toast(_t('{done}（{n} 篇）', { done, n }), 'success');
       if (typeof o.invalidate === 'function') { try { await o.invalidate(ids, req); } catch (_) {} }
       exit();
       if (typeof o.refresh === 'function') o.refresh();

@@ -19,48 +19,50 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderShortcuts 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const HOST_ID = '__jread-shortcuts-host';
   // jsdom spec（module 環境）用；頁面上走 global.__JReadReaderCache
   const RC_MOD = typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-cache.js') : null;
 
+  // v3.16.0：label 用 getter，畫說明時才依介面語言取字（本檔也是 content script，載入當下語言可能還沒讀到）
   // page：'feed' | 'article'。when(ctx)：ctx＝{ page, library, highlights, archivable, readOnly, canExit }
   const SHORTCUTS = [
-    { page: 'feed', keys: ['/'], label: '搜尋文章', when: (c) => c.library },
-    { page: 'feed', keys: ['Esc'], label: '離開搜尋結果、收起工具列', when: (c) => c.library },
-    { page: 'feed', keys: ['J', 'K'], label: '下一篇、上一篇' },
-    { page: 'feed', keys: ['Enter'], label: '打開選到的文章' },
-    { page: 'feed', keys: ['A'], label: '封存選到的文章' },
-    { page: 'feed', keys: ['L'], label: '加入 Later（Instapaper：加星）' },
-    { page: 'feed', keys: ['V'], label: '在新分頁開啟原始網址' },
-    { page: 'feed', keys: ['D'], label: '刪除選到的文章（移到垃圾桶，再按一次 D 確認）', when: (c) => c.library },
-    { page: 'feed', keys: ['X'], label: '多選：勾選 / 取消選到的文章（Shift+點卡片也可以）', when: (c) => c.library },
-    { page: 'article', keys: ['Space'], label: '往下一個畫面（翻頁模式：下一頁）' },
-    { page: 'article', keys: ['Shift', 'Space'], label: '往上一個畫面（翻頁模式：上一頁）' },
-    { page: 'article', keys: ['←', '→'], label: '翻頁模式：上一頁、下一頁' },
-    { page: 'article', keys: ['Home', 'End'], label: '翻頁模式：第一頁、最後一頁' },
+    { page: 'feed', keys: ['/'], get label() { return _t('搜尋文章'); }, when: (c) => c.library },
+    { page: 'feed', keys: ['Esc'], get label() { return _t('離開搜尋結果、收起工具列'); }, when: (c) => c.library },
+    { page: 'feed', keys: ['J', 'K'], get label() { return _t('下一篇、上一篇'); } },
+    { page: 'feed', keys: ['Enter'], get label() { return _t('打開選到的文章'); } },
+    { page: 'feed', keys: ['A'], get label() { return _t('封存選到的文章'); } },
+    { page: 'feed', keys: ['L'], get label() { return _t('加入 Later（Instapaper：加星）'); } },
+    { page: 'feed', keys: ['V'], get label() { return _t('在新分頁開啟原始網址'); } },
+    { page: 'feed', keys: ['D'], get label() { return _t('刪除選到的文章（移到垃圾桶，再按一次 D 確認）'); }, when: (c) => c.library },
+    { page: 'feed', keys: ['X'], get label() { return _t('多選：勾選 / 取消選到的文章（Shift+點卡片也可以）'); }, when: (c) => c.library },
+    { page: 'article', keys: ['Space'], get label() { return _t('往下一個畫面（翻頁模式：下一頁）'); } },
+    { page: 'article', keys: ['Shift', 'Space'], get label() { return _t('往上一個畫面（翻頁模式：上一頁）'); } },
+    { page: 'article', keys: ['←', '→'], get label() { return _t('翻頁模式：上一頁、下一頁'); } },
+    { page: 'article', keys: ['Home', 'End'], get label() { return _t('翻頁模式：第一頁、最後一頁'); } },
     // v3.11.3：Article View 一律是預設鍵（不載 custom-shortcuts；網頁版 / App 由 main.js dispatchHostedCommand 接）
-    { page: 'article', keys: (c) => [commandKey(Object.assign({}, c, { customShortcuts: null }), 'toggle-paged-mode')], label: '切換翻頁模式' },
+    { page: 'article', keys: (c) => [commandKey(Object.assign({}, c, { customShortcuts: null }), 'toggle-paged-mode')], get label() { return _t('切換翻頁模式'); } },
     // v3.11.3：搜尋內文（reader-find.js）。搜尋列裡 Enter 下一個、Shift+Enter 上一個、Esc 關閉
-    { page: 'article', keys: ['F', '/'], label: '搜尋內文（Enter 下一個、Shift+Enter 上一個）' },
-    { page: 'article', keys: ['H'], label: '把選取的文字畫成重點', when: (c) => c.highlights && !c.readOnly },
-    { page: 'article', keys: ['A'], label: '封存這篇', when: (c) => c.archivable && !c.readOnly },
-    { page: 'article', keys: ['V'], label: '在新分頁開啟原始網址' },
-    { page: 'article', keys: ['I'], label: '文章資訊（來源、標籤、資料夾）', when: (c) => c.library && !c.readOnly },
-    { page: 'article', keys: ['L'], label: '編輯標籤', when: (c) => c.library && !c.readOnly },
-    { page: 'article', keys: ['D'], label: '刪除這篇（移到垃圾桶，再按一次 D 確認）', when: (c) => c.library && !c.readOnly },
-    { page: 'article', keys: ['E'], label: '編輯文章（修正翻譯等文字；Esc 取消、⌘S 儲存）', when: (c) => c.library && !c.readOnly },
-    { page: 'article', keys: ['Esc'], label: '回到文章列表', when: (c) => c.canExit },
+    { page: 'article', keys: ['F', '/'], get label() { return _t('搜尋內文（Enter 下一個、Shift+Enter 上一個）'); } },
+    { page: 'article', keys: ['H'], get label() { return _t('把選取的文字畫成重點'); }, when: (c) => c.highlights && !c.readOnly },
+    { page: 'article', keys: ['A'], get label() { return _t('封存這篇'); }, when: (c) => c.archivable && !c.readOnly },
+    { page: 'article', keys: ['V'], get label() { return _t('在新分頁開啟原始網址'); } },
+    { page: 'article', keys: ['I'], get label() { return _t('文章資訊（來源、標籤、資料夾）'); }, when: (c) => c.library && !c.readOnly },
+    { page: 'article', keys: ['L'], get label() { return _t('編輯標籤'); }, when: (c) => c.library && !c.readOnly },
+    { page: 'article', keys: ['D'], get label() { return _t('刪除這篇（移到垃圾桶，再按一次 D 確認）'); }, when: (c) => c.library && !c.readOnly },
+    { page: 'article', keys: ['E'], get label() { return _t('編輯文章（修正翻譯等文字；Esc 取消、⌘S 儲存）'); }, when: (c) => c.library && !c.readOnly },
+    { page: 'article', keys: ['Esc'], get label() { return _t('回到文章列表'); }, when: (c) => c.canExit },
     // v3.7.0 一般網站（擴充 content script，閱讀模式中）。keys 是函式＝依使用者設定算出（commandKey）
-    { page: 'site', keys: (c) => [commandKey(c, 'toggle-reader-mode')], label: '進入 / 退出閱讀模式' },
-    { page: 'site', keys: (c) => [commandKey(c, 'send-to-readwise')], label: '送到稍後閱讀服務' },
-    { page: 'site', keys: (c) => [commandKey(c, 'toggle-paged-mode')], label: '切換翻頁模式' },
-    { page: 'site', keys: ['Space'], label: '往下一個畫面（翻頁模式：下一頁）' },
-    { page: 'site', keys: ['Shift', 'Space'], label: '往上一個畫面（翻頁模式：上一頁）' },
-    { page: 'site', keys: ['←', '→'], label: '翻頁模式：上一頁、下一頁' },
-    { page: 'site', keys: ['Home', 'End'], label: '翻頁模式：第一頁、最後一頁' },
-    { page: 'site', keys: ['Esc'], label: '退出閱讀模式' },
-    { page: null, keys: ['?'], label: '顯示 / 關閉這份說明' }
+    { page: 'site', keys: (c) => [commandKey(c, 'toggle-reader-mode')], get label() { return _t('進入 / 退出閱讀模式'); } },
+    { page: 'site', keys: (c) => [commandKey(c, 'send-to-readwise')], get label() { return _t('送到稍後閱讀服務'); } },
+    { page: 'site', keys: (c) => [commandKey(c, 'toggle-paged-mode')], get label() { return _t('切換翻頁模式'); } },
+    { page: 'site', keys: ['Space'], get label() { return _t('往下一個畫面（翻頁模式：下一頁）'); } },
+    { page: 'site', keys: ['Shift', 'Space'], get label() { return _t('往上一個畫面（翻頁模式：上一頁）'); } },
+    { page: 'site', keys: ['←', '→'], get label() { return _t('翻頁模式：上一頁、下一頁'); } },
+    { page: 'site', keys: ['Home', 'End'], get label() { return _t('翻頁模式：第一頁、最後一頁'); } },
+    { page: 'site', keys: ['Esc'], get label() { return _t('退出閱讀模式'); } },
+    { page: null, keys: ['?'], get label() { return _t('顯示 / 關閉這份說明'); } }
   ];
 
   // v3.7.0：指令目前的按鍵（自訂優先，否則 manifest 預設；shortcut-utils.js 的 format / MANIFEST_DEFAULTS）
@@ -156,9 +158,9 @@
       const card = doc.createElement('div');
       card.className = 'card';
       card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', '快速鍵');
+      card.setAttribute('aria-label', _t('快速鍵'));
       const h = doc.createElement('h2');
-      h.textContent = '快速鍵';
+      h.textContent = _t('快速鍵');
       card.appendChild(h);
       for (const s of itemsFor(ctx)) {
         const row = doc.createElement('div');
@@ -179,7 +181,7 @@
       }
       const foot = doc.createElement('div');
       foot.className = 'foot';
-      foot.textContent = '在輸入框裡打字時，這些按鍵不會觸發';
+      foot.textContent = _t('在輸入框裡打字時，這些按鍵不會觸發');
       card.appendChild(foot);
       backdrop.appendChild(card);
       shadow.appendChild(backdrop);

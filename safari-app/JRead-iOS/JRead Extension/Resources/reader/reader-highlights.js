@@ -37,6 +37,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const HL_ATTR = 'data-jread-hl';
   const CACHE_KEY = 'readerHighlightCache';
   // v3.12.0：3＝每筆重點多存畫重點時間、每篇多存文章資訊（meta），給文章重點頁（reader-hl-page.js）用。
@@ -654,11 +656,12 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
     .btn[aria-busy="true"] { opacity: 0.6; cursor: progress; }
   `;
 
-  const LABEL_CREATE = '畫重點';
+  // 按鈕字樣用到時才查（_t），介面語言在載入後才確定
+  const LABEL_CREATE = () => _t('畫重點');
   // v3.6.0：點既有重點時，「刪除重點」左邊多一顆（ctx.onTextshot 有給才出現）
-  const LABEL_SHOT = '圖卡';
+  const LABEL_SHOT = () => _t('圖卡');
   const SHOT_GAP = 8;
-  const LABEL_DELETE = '刪除重點';
+  const LABEL_DELETE = () => _t('刪除重點');
   const GAP = 10;
 
   // 觸控裝置（iOS / iPadOS / Android）建立重點時，系統會在選取範圍正上方或正下方
@@ -674,9 +677,9 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
   }
 
   function errorMessage(r, action, PC) {
-    if (r && r.error === 'NOT_FOUND') return '這段文字在 Readwise 的原文裡找不到，無法畫重點';
+    if (r && r.error === 'NOT_FOUND') return _t('這段文字在 Readwise 的原文裡找不到，無法畫重點');
     if (PC && typeof PC.serviceErrorMessage === 'function') return PC.serviceErrorMessage(r, { action });
-    return action + '失敗';
+    return _t('{action}失敗', { action });
   }
 
   // 主流程。ctx：{ doc, win, bodyEl, docId, token, base?, PC, NS, storage, now? }
@@ -716,7 +719,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       shot = doc.createElement('button');
       shot.className = 'btn shot';
       shot.type = 'button';
-      shot.textContent = LABEL_SHOT;
+      shot.textContent = LABEL_SHOT();
       shadow.appendChild(shot);
     }
     if (NS && typeof NS.injectShadowCss === 'function') NS.injectShadowCss(shadow, BTN_CSS);
@@ -817,7 +820,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
 
     function show(nextMode) {
       mode = nextMode;
-      btn.textContent = nextMode === 'delete' ? LABEL_DELETE : LABEL_CREATE;
+      btn.textContent = nextMode === 'delete' ? LABEL_DELETE() : LABEL_CREATE();
       btn.classList.toggle('danger', nextMode === 'delete');
       btn.classList.add('show');
       // v3.6.1：畫重點（create）時也顯示「圖卡」＝畫重點＋開圖卡（Jimmy 2026-11-26「功能二合一」）
@@ -899,7 +902,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       }
       busy = false;
       btn.removeAttribute('aria-busy');
-      if (!r || !r.ok) { toast(errorMessage(r, '畫重點', PC)); flushPendingReconcile(); return null; }
+      if (!r || !r.ok) { toast(errorMessage(r, _t('畫重點'), PC)); flushPendingReconcile(); return null; }
       // range 是 live Range：await 期間背景同步若切開了 text node，它會跟著調整
       wrapSegments(segmentsInRange(bodyEl, range), r.id);
       try { const sel = doc.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) {}
@@ -923,7 +926,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       }
       busy = false;
       btn.removeAttribute('aria-busy');
-      if (!r || !r.ok) { toast(errorMessage(r, '刪除重點', PC)); flushPendingReconcile(); return; }
+      if (!r || !r.ok) { toast(errorMessage(r, _t('刪除重點'), PC)); flushPendingReconcile(); return; }
       hide();
       unwrapHighlight(bodyEl, id);
       cache = cacheRemove(cache || emptyCache(account), docId, id, now());

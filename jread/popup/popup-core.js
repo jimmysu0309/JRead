@@ -5,6 +5,9 @@
 (function () {
   'use strict';
 
+  // v3.16.0：介面多語系（lib/i18n.js；沒載入時退回繁中）
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   // MV3 content_scripts 只自動注入「新載入的分頁」。extension 安裝/重新載入
   // 前已開著的分頁必須主動注入。**順序與完整清單必須與 manifest.json 的
   // content_scripts[0].js 完全一致**——test/regression/popup-inject-retry.spec.js
@@ -14,6 +17,8 @@
   const CONTENT_SCRIPT_FILES = [
     // v1.8.0：除錯記錄（lib/logger.js）必須第一個載入——後面每支模組都可能寫 log
     'lib/logger.js',
+    // v3.16.0：介面多語系（_t() 的字典與語言判定），排在任何會產生介面字串的模組之前
+    'lib/i18n.js',
     'content/namespace.js',
     'content/home-launcher.js',
     'content/orion-detect.js',
@@ -143,10 +148,10 @@
    */
   function toggleFailureMessage(opts) {
     const o = opts || {};
-    if (!o.injectable) return '此頁面無法啟動閱讀模式';
+    if (!o.injectable) return _t('此頁面無法啟動閱讀模式');
     return o.touch
-      ? '無法連線到此頁面，請改用三指手勢切換或重新整理頁面'
-      : '無法連線到此頁面，請重新整理頁面後再試';
+      ? _t('無法連線到此頁面，請改用三指手勢切換或重新整理頁面')
+      : _t('無法連線到此頁面，請重新整理頁面後再試');
   }
 
   // ---- Readwise Reader integration（v0.7.33）-----------------------------
@@ -292,7 +297,7 @@
 
   function buildReadwisePayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text } = {}) {
     if (!url || typeof url !== 'string') {
-      throw new Error('buildReadwisePayload: url 必填');
+      throw new Error('buildReadwisePayload: url 必填'); // i18n-ignore：開發者錯誤
     }
     const body = { url };
     if (html && typeof html === 'string') body.html = html;
@@ -353,7 +358,7 @@
       if (!body.author) {
         let host = '';
         try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
-        body.author = host || '未知作者';
+        body.author = host || '未知作者'; // i18n-ignore：送進 Readwise 的文章資料，不是介面字
       }
       if (!body.title) body.title = url;
     }
@@ -710,7 +715,8 @@
     gemini: { label: 'Gemini', defaultModel: GEMINI_MODEL, keyField: 'geminiApiKey', modelField: 'geminiModel' },
     claude: { label: 'Claude', defaultModel: 'claude-haiku-5-5', keyField: 'claudeApiKey', modelField: 'claudeModel' },
     openai: { label: 'OpenAI', defaultModel: 'gpt-6-luna', keyField: 'openaiApiKey', modelField: 'openaiModel' },
-    compatible: { label: 'OpenAI 相容', defaultModel: '', keyField: 'compatApiKey', modelField: 'compatModel' }
+    // label 用 getter：介面語言可能在模組載入後才定
+    compatible: { get label() { return _t('OpenAI 相容'); }, defaultModel: '', keyField: 'compatApiKey', modelField: 'compatModel' }
   };
   const AI_PROVIDER_IDS = Object.keys(AI_PROVIDERS);
   const CLAUDE_API_BASE = 'https://api.anthropic.com/v1';
@@ -982,7 +988,7 @@
   const JREADER_SAVE_SOURCE = 'jread-extension';
   function buildJReaderPayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text } = {}) {
     if (!url || typeof url !== 'string') {
-      throw new Error('buildJReaderPayload: url 必填');
+      throw new Error('buildJReaderPayload: url 必填'); // i18n-ignore：開發者錯誤
     }
     const body = { url };
     const str = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -2120,12 +2126,13 @@
   // 之後最長 85s 畫面全靜默才突然冒結果——正是「失敗沒提示」同一個體感。同 id 的
   // toast 被取代即重新計時，所以 SAVE_PROGRESS_TOAST_MS 的不變式是「> 單一階段的
   // 最長等待」而非「> 整條流程」——每個階段（摘要 / 送出 / 重送）開始都回報一次
+  // v3.16.0：值改 getter——介面語言在模組載入後才從 storage 讀到，用到時才翻
   const SAVE_PROGRESS = {
-    sending: '送出中…',
-    sendingLarge: '送出中…（內容較大，需要久一點）',
-    summarizing: '產生摘要中…',
-    retryingTimeout: '送出沒回音，改送精簡版…',
-    retryingLarge: '內容過大，改送精簡版…'
+    get sending() { return _t('送出中…'); },
+    get sendingLarge() { return _t('送出中…（內容較大，需要久一點）'); },
+    get summarizing() { return _t('產生摘要中…'); },
+    get retryingTimeout() { return _t('送出沒回音，改送精簡版…'); },
+    get retryingLarge() { return _t('內容過大，改送精簡版…'); }
   };
   const SAVE_PROGRESS_TOAST_ID = 'jread-save';
   // 進度 toast 的顯示上限必須覆蓋**單一階段**的最長等待（> SAVE_FETCH_TIMEOUT_MS；
@@ -2146,32 +2153,33 @@
     const label = o.serviceLabel || 'Readwise Reader';
     if (result && result.ok) {
       return {
-        message: (o.existsOn200 && result.status === 200) ? `已存在於 ${label}` : `已送到 ${label}`,
+        message: (o.existsOn200 && result.status === 200) ? _t('已存在於 {label}', { label }) : _t('已送到 {label}', { label }),
         kind: 'success'
       };
     }
     if (result && result.error === 'NO_CREDENTIALS') {
-      return { message: `尚未設定 ${label} 憑證，請到${o.credsPlace || '設定頁'}填入`, kind: 'error' };
+      // credsPlace 由呼叫端傳繁中原文，這裡才翻（已翻過的英文查不到鍵、原樣保留）
+      return { message: _t('尚未設定 {label} 憑證，請到{place}填入', { label, place: o.credsPlace ? _t(o.credsPlace) : _t('設定頁') }), kind: 'error' };
     }
     if (result && result.error === 'CONFIG') {
-      return { message: `此版本未內建 ${label} 金鑰`, kind: 'error' };
+      return { message: _t('此版本未內建 {label} 金鑰', { label }), kind: 'error' };
     }
     if (result && result.error === 'AUTH') {
-      return { message: `${label} 憑證無效或已過期`, kind: 'error' };
+      return { message: _t('{label} 憑證無效或已過期', { label }), kind: 'error' };
     }
     if (isTimeoutResult(result)) {
       // v1.8.0：與 NETWORK 分開——逾時是「送出去了但對方沒回音」，使用者該做的是
       // 再試一次，不是去檢查網路
-      return { message: `${label} 沒有回應，請再試一次`, kind: 'error' };
+      return { message: _t('{label} 沒有回應，請再試一次', { label }), kind: 'error' };
     }
     if (result && result.error === 'NETWORK') {
-      return { message: '網路錯誤，請稍後再試', kind: 'error' };
+      return { message: _t('網路錯誤，請稍後再試'), kind: 'error' };
     }
     // generic 分支帶上 error code（INVALID_PAYLOAD / HTTP 碼）方便真機回報看出失敗層次
-    const detail = result && result.status ? `（HTTP ${result.status}）`
-                 : result && result.error ? `（${result.error}）` : '';
-    const reason = result && result.detail ? `：${result.detail}` : '';
-    return { message: `送出失敗${detail}${reason}`, kind: 'error' };
+    const detail = result && result.status ? _t('（HTTP {status}）', { status: result.status })
+                 : result && result.error ? _t('（{error}）', { error: result.error }) : '';
+    const reason = result && result.detail ? _t('：{detail}', { detail: result.detail }) : '';
+    return { message: _t('送出失敗{detail}{reason}', { detail, reason }), kind: 'error' };
   }
 
   // 2026-10-07 review F-10：讀入端（JReader feed 封存 / 文章載入）錯誤碼 → 文案的
@@ -2194,17 +2202,21 @@
   function isDeviceOffline() {
     try { return typeof navigator !== 'undefined' && navigator.onLine === false; } catch (_) { return false; }
   }
+  // v3.16.0：action 由呼叫端傳繁中動詞（'載入' / '封存'…），這裡才翻——呼叫端先包過 _t 也沒關係
+  //（英文查不到鍵、原樣保留）。英文句型把動作放在 couldn't 後面，字首轉小寫（按鈕用字可能是大寫）
   function serviceErrorMessage(result, opts) {
-    const action = (opts && opts.action) || '載入';
-    if (result && (result.error === 'AUTH' || result.error === 'NO_CREDENTIALS')) return '登入憑證無效或已過期';
-    if (result && result.error === 'CONFIG') return `此版本未內建 Instapaper 金鑰，無法${action}`;
-    if (isTimeoutResult(result)) return `伺服器沒有回應，${action}失敗，請再試一次`;
+    let action = (opts && opts.action) ? _t(opts.action) : _t('載入');
+    const I = globalThis.__JReadI18n;
+    if (I && I.isEn() && /^[A-Z][a-z]/.test(action)) action = action.charAt(0).toLowerCase() + action.slice(1);
+    if (result && (result.error === 'AUTH' || result.error === 'NO_CREDENTIALS')) return _t('登入憑證無效或已過期');
+    if (result && result.error === 'CONFIG') return _t('此版本未內建 Instapaper 金鑰，無法{action}', { action });
+    if (isTimeoutResult(result)) return _t('伺服器沒有回應，{action}失敗，請再試一次', { action });
     if (result && result.error === 'NETWORK') {
-      return isDeviceOffline() ? `沒有網路連線，${action}失敗` : `連不上伺服器，${action}失敗，請稍後再試`;
+      return isDeviceOffline() ? _t('沒有網路連線，{action}失敗', { action }) : _t('連不上伺服器，{action}失敗，請稍後再試', { action });
     }
-    if (result && result.error === 'RATE_LIMIT') return `${(opts && opts.service === 'jreader') ? 'JReader' : 'Readwise'} 請求太頻繁，${action}失敗，請稍候一分鐘再試`;
-    const detail = result && result.status ? `（HTTP ${result.status}）` : '';
-    return `${action}失敗${detail}`;
+    if (result && result.error === 'RATE_LIMIT') return _t('{service} 請求太頻繁，{action}失敗，請稍候一分鐘再試', { service: (opts && opts.service === 'jreader') ? 'JReader' : 'Readwise', action });
+    const detail = result && result.status ? _t('（HTTP {status}）', { status: result.status }) : '';
+    return _t('{action}失敗{detail}', { action, detail });
   }
 
   // v1.7.79：送出一篇的完整流程（憑證解析 → 選用 AI 摘要 → 送出 → 結果訊息）
@@ -2258,7 +2270,7 @@
     const toast = saveResultToast(result, toastOpts);
     // v3.13.1：摘要沒產生時在結果提示後面說原因（原本靜默照送，OpenAI 額度不足 / 逾時使用者完全看不出來）
     if (summaryFail && result && result.ok && toast && toast.message) {
-      toast.message += '（摘要沒產生：' + aiErrorBrief(summaryFail, ai.label) + '）';
+      toast.message += _t('（摘要沒產生：{reason}）', { reason: aiErrorBrief(summaryFail, ai.label) });
     }
     return { result, toast, service, label };
   }
@@ -2267,17 +2279,17 @@
   function aiErrorBrief(error, label) {
     const who = label || 'AI';
     switch (error) {
-      case 'AUTH': return who + ' API key 無效';
-      case 'QUOTA': return who + ' 額度不足，請到 ' + who + ' 後台儲值';
-      case 'RATE_LIMIT': return who + ' 使用量暫時到上限';
-      case 'MODEL': return who + ' 找不到這個模型，請檢查模型名稱';
-      case 'TIMEOUT': return who + ' 太久沒回應';
-      case 'NETWORK': return '連不上 ' + who;
-      case 'EMPTY': return who + ' 沒有回傳內容';
-      case 'REFUSED': return who + ' 拒絕回答';
-      case 'NO_KEY': return '還沒有 AI API key';
-      case 'CONFIG': return 'OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱';
-      default: return who + ' 回應錯誤';
+      case 'AUTH': return _t('{who} API key 無效', { who });
+      case 'QUOTA': return _t('{who} 額度不足，請到 {who} 後台儲值', { who });
+      case 'RATE_LIMIT': return _t('{who} 使用量暫時到上限', { who });
+      case 'MODEL': return _t('{who} 找不到這個模型，請檢查模型名稱', { who });
+      case 'TIMEOUT': return _t('{who} 太久沒回應', { who });
+      case 'NETWORK': return _t('連不上 {who}', { who });
+      case 'EMPTY': return _t('{who} 沒有回傳內容', { who });
+      case 'REFUSED': return _t('{who} 拒絕回答', { who });
+      case 'NO_KEY': return _t('還沒有 AI API key');
+      case 'CONFIG': return _t('OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱');
+      default: return _t('{who} 回應錯誤', { who });
     }
   }
 

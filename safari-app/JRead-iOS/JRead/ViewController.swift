@@ -235,6 +235,13 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         if let src = ExtensionResourceSchemeHandler.shimSource {
             ucc.addUserScript(WKUserScript(source: src, injectionTime: .atDocumentStart, forMainFrameOnly: false))
         }
+        // v3.16.0 介面多語系：說明頁 Main.html（file://，不載 JRead 模組）的英文寫在各元素的 data-en，
+        // 介面語言是英文時換上。語言判定與分享面板同一份（AppSyncStore.uiLanguage）
+        if AppSyncStore.uiLanguage() == "en" {
+            let js = "if (location.protocol === 'file:') { document.documentElement.lang = 'en'; "
+                + "document.querySelectorAll('[data-en]').forEach(function (el) { el.textContent = el.getAttribute('data-en'); }); }"
+            ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        }
     }
 
     // MARK: - 下拉更新（v2.2.13）

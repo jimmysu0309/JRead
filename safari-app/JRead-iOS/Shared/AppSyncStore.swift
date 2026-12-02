@@ -53,6 +53,25 @@ enum AppSyncStore {
 
     static func nowMs() -> Double { Date().timeIntervalSince1970 * 1000 }
 
+    /// v3.16.0 介面語言（原生畫面用：App 的說明頁、分享面板）。規則與 jread/lib/i18n.js 相同：
+    /// 鏡像裡的 uiLanguage（擴充設定頁「介面語言」）是 'zh-TW' / 'en' 就照用；'auto' 或沒設過 →
+    /// 系統第一個偏好語言是中文系（zh-*）用繁中、其他用英文（Jimmy 2026-12-02 裁定）
+    static func resolveUILanguage(pref: String?, preferred: [String]) -> String {
+        if pref == "zh-TW" || pref == "en" { return pref! }
+        let first = (preferred.first ?? "").lowercased()
+        return first.hasPrefix("zh") ? "zh-TW" : "en"
+    }
+
+    static func uiLanguage() -> String {
+        var pref: String?
+        if let entry = load()["uiLanguage"], entry["del"] as? Bool != true,
+           let vj = entry["vj"] as? String, let data = vj.data(using: .utf8),
+           let v = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? String {
+            pref = v
+        }
+        return resolveUILanguage(pref: pref, preferred: Locale.preferredLanguages)
+    }
+
     /// incoming 逐鍵過 acceptedTs，收下的才寫入；回傳合併後的全量。
     @discardableResult
     static func merge(_ incoming: [String: Any]) -> [String: [String: Any]] {

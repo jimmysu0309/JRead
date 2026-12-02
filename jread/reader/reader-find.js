@@ -29,6 +29,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const RC_MOD = typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-cache.js') : null;
 
   const HOST_ID = '__jread-find-host';
@@ -317,8 +319,8 @@
       ico.appendChild(svg(doc, 'search'));
       input = doc.createElement('input');
       input.type = 'search';
-      input.placeholder = '搜尋內文';
-      input.setAttribute('aria-label', '搜尋內文');
+      input.placeholder = _t('搜尋內文');
+      input.setAttribute('aria-label', _t('搜尋內文'));
       input.setAttribute('enterkeyhint', 'search');
       input.autocomplete = 'off';
       input.spellcheck = false;
@@ -340,9 +342,9 @@
       countEl = doc.createElement('span');
       countEl.className = 'count';
       countEl.setAttribute('aria-live', 'polite');
-      prevBtn = mkBtn('up', '上一個（Shift+Enter）', () => step(-1));
-      nextBtn = mkBtn('down', '下一個（Enter）', () => step(1));
-      const closeBtn = mkBtn('close', '關閉（Esc）', () => close());
+      prevBtn = mkBtn('up', _t('上一個（Shift+Enter）'), () => step(-1));
+      nextBtn = mkBtn('down', _t('下一個（Enter）'), () => step(1));
+      const closeBtn = mkBtn('close', _t('關閉（Esc）'), () => close());
       bar.append(ico, input, countEl, prevBtn, nextBtn, closeBtn);
       shadow.appendChild(bar);
       doc.documentElement.appendChild(hostEl);

@@ -186,6 +186,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // detect / clean / style / paged 這類高頻分類。開啟後全分類都記並印 console，
     // 供偏好設定頁「除錯記錄」逐筆檢視（見 lib/logger.js 檔頭的記錄策略）
     debugLog: false,
+    // v3.16.0：介面語言（Jimmy 2026-12-02「app 和 UI 改為多語言適用，先導入繁中和英文」）。
+    // 'auto'＝跟隨瀏覽器 / 系統第一個偏好語言（中文系→繁中、其他→英文）；'zh-TW' / 'en'＝手動指定。
+    // 判定與字典在 lib/i18n.js（它自己讀這個鍵、跟著 storage.onChanged 變）
+    uiLanguage: 'auto',
     // v0.7.227：翻頁模式（電子書式水平翻頁）。預設 false = 垂直卷動。
     pagedMode: false,
     // v3.5.3：JRead 閱讀頁（文章頁）的圓鈕（齒輪、文章資訊、回到列表）滑鼠一動就浮現、停 2 秒收起
@@ -845,6 +849,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   const HOST_BRIDGE_SYNC_KEYS = Object.freeze([
     'theme', 'fontSize', 'titleFontSize', 'contentWidth', 'fontFamily', 'latinSerif', 'latinSans',
     'fontWeight', 'lineHeight', 'paragraphSpacing', 'textJustify', 'pangu',
+    'uiLanguage',
     'pagedMode', 'mouseRevealButtons', 'readerSummaryOpen', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'spaceScrollRatio', 'idleCursorHide', 'progressBarStyle',
     'positionMemoryDays', 'syncScrollOnExit',
     'floatingIcon', 'floatingIconOpacity', 'floatingIconSize', 'floatingIconPos',

@@ -368,7 +368,7 @@
       if (!headers['content-type']) headers['content-type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
       body = body.toString();
     } else if (body !== undefined && body !== null && typeof body !== 'string') {
-      return Promise.reject(new TypeError('JReader App：不支援的 fetch body 型別'));
+      return Promise.reject(new TypeError('JReader App：不支援的 fetch body 型別')); // i18n-ignore：開發者錯誤，不給使用者看
     }
     const method = String(opts.method || (req && req.method) || 'GET').toUpperCase();
     const p = call({ op: 'fetch', url: abs.href, method, headers, body: body == null ? null : body }).then((r) => {
@@ -710,13 +710,15 @@
       r.readAsDataURL(blob);
     });
   }
+  // v3.16.0 介面多語系：晚綁定的 _t（lib/i18n.js 由頁面載入，比本替身晚；呼叫時才查）
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
   function shareImage(blob, name, mode) {
     return blobToBase64(blob)
       .then((b64) => call({ op: 'shareImage', b64, name: String(name || 'JRead.png'), mode: mode === 'save' ? 'save' : 'share' }))
       .then((r) => (r && r.ok === false
-        ? { ok: false, message: r.denied ? '沒有加入相簿的權限，請到「設定」允許 JRead 加入照片' : '圖片處理失敗' }
-        : { ok: true, message: mode === 'save' ? '已存到相簿' : '', silent: mode !== 'save' }))
-      .catch(() => ({ ok: false, message: '圖片處理失敗' }));
+        ? { ok: false, message: r.denied ? _t('沒有加入相簿的權限，請到「設定」允許 JRead 加入照片') : _t('圖片處理失敗') }
+        : { ok: true, message: mode === 'save' ? _t('已存到相簿') : '', silent: mode !== 'save' }))
+      .catch(() => ({ ok: false, message: _t('圖片處理失敗') }));
   }
 
   // ---- 文字檔分享（v3.12.0 文章重點匯出）------------------------------------------

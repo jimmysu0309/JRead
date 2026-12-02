@@ -1,0 +1,17 @@
+{
+  "extDescription": {
+    "message": "Reader mode: hide ads, sidebars and pop-ups in one click and read the article in a clean layout"
+  },
+  "cmdToggleReaderMode": {
+    "message": "Toggle reader mode"
+  },
+  "cmdSendToReadwise": {
+    "message": "Send to read-later service (Readwise / Instapaper; turns on reader mode if needed)"
+  },
+  "cmdToggleYoutubeBorderless": {
+    "message": "Toggle YouTube borderless mode"
+  },
+  "cmdTogglePagedMode": {
+    "message": "Toggle page mode (enters reader mode in page mode if it isn't on)"
+  }
+}

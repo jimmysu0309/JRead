@@ -5,6 +5,8 @@
 (function () {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const NS = window.__JRead;
   if (!NS) return;
 
@@ -472,7 +474,7 @@
     if (!NS.xThread) return false;
     const container = NS.xThread.enter();
     if (!container) {
-      if (!silent) showToast('此頁無法偵測主推文', 'error');
+      if (!silent) showToast(_t('此頁無法偵測主推文'), 'error');
       return false;
     }
     const settings = await getSettings();
@@ -504,7 +506,7 @@
     }
     const container = NS.fbPost.enter();
     if (!container) {
-      if (!silent) showToast('此頁無法偵測主貼文', 'error');
+      if (!silent) showToast(_t('此頁無法偵測主貼文'), 'error');
       return false;
     }
     const settings = await getSettings();
@@ -585,11 +587,11 @@
     } catch (err) {
       console.warn('[JRead] detector.detect() 失敗，清理半套 artifacts：', err);
       try { exitReaderModeImpl(); } catch (_) { /* 清理失敗：console 已有訊號 */ }
-      if (!silent) showToast('此頁無法偵測主文', 'error');
+      if (!silent) showToast(_t('此頁無法偵測主文'), 'error');
       return false;
     }
     if (!result) {
-      if (!silent) showToast('此頁無法偵測主文', 'error');
+      if (!silent) showToast(_t('此頁無法偵測主文'), 'error');
       return false;
     }
     // v0.8.36：detect 成功後的 enter pipeline 整段包 try/catch。舊行為：cleaner
@@ -614,7 +616,7 @@
     } catch (err) {
       console.warn('[JRead] 進入閱讀模式失敗，還原半套狀態：', err);
       try { exitReaderModeImpl(); } catch (_) { /* 還原失敗：console 已有訊號 */ }
-      if (!silent) showToast('此頁無法啟用閱讀模式', 'error');
+      if (!silent) showToast(_t('此頁無法啟用閱讀模式'), 'error');
       return false;
     }
   }
@@ -1715,7 +1717,7 @@
     // popup 收到就關掉，結果看頁面 toast。點下當刻先彈「送出中…」（同懸浮按鈕 sendToService）
     if (command === 'send-to-service') {
       const P = (typeof window !== 'undefined' && window.__JReadPopup) || null;
-      showToast(P ? P.SAVE_PROGRESS.sending : '送出中…', 'info', {
+      showToast(P ? P.SAVE_PROGRESS.sending : _t('送出中…'), 'info', {
         id: P ? P.SAVE_PROGRESS_TOAST_ID : 'jread-save',
         duration: P ? P.SAVE_PROGRESS_TOAST_MS : 15000
       });
@@ -1745,7 +1747,7 @@
   // 本身與其他裝置不受影響），自訂時照舊寫 storage.sync。
   async function togglePagedMode() {
     if (NS.state.cinemaActive) {
-      showToast('影院模式不支援翻頁模式', 'error');
+      showToast(_t('影院模式不支援翻頁模式'), 'error');
       return { ok: false };
     }
     const settings = await getSettings();
@@ -1758,7 +1760,7 @@
     }
     const next = !current;
     await writePagedMode(next);
-    showToast(next ? '翻頁模式已開啟' : '翻頁模式已關閉', 'info');
+    showToast(next ? _t('翻頁模式已開啟') : _t('翻頁模式已關閉'), 'info');
     return { ok: true, pagedMode: next };
   }
 
@@ -1868,7 +1870,7 @@
     logSave('觸發送出（content 直送軌）', { url: location.href.slice(0, 200) });
     if (!P) {
       logSave('popup-core 模組未載入', {}, 'error');
-      showResult('送出失敗：模組未載入', 'error');
+      showResult(_t('送出失敗：模組未載入'), 'error');
       return;
     }
 
@@ -1886,7 +1888,7 @@
       // v2.6.0：各服務憑證欄位讀 popup-core SERVICE_SETTINGS_DEFAULTS 單一資料源（含 jreader）
       settings = await browser.storage.sync.get(P.saveSettingsQuery()); // v3.13.0：含摘要的 AI 供應商設定
     } catch (_e) {
-      showResult('無法讀取設定，請稍後再試', 'error');
+      showResult(_t('無法讀取設定，請稍後再試'), 'error');
       return;
     }
 
@@ -1903,7 +1905,7 @@
     if (!extracted || !extracted.ok) {
       logSave('抽取失敗', { reason: extracted && extracted.reason, elapsedMs: since() }, 'error');
       showResult(extracted && extracted.reason === 'NOT_APPLICABLE_IN_CINEMA'
-        ? '影院模式無法送出' : '閱讀模式未啟動', 'error');
+        ? _t('影院模式無法送出') : _t('閱讀模式未啟動'), 'error');
       return;
     }
 
@@ -1940,7 +1942,7 @@
     } catch (err) {
       const reason = String((err && err.message) || err || '').slice(0, 60);
       logSave('送出流程拋出例外', { reason, elapsedMs: since() }, 'error');
-      showResult(`送出失敗（${reason || '內部錯誤'}）`, 'error');
+      showResult(_t('送出失敗（{reason}）', { reason: reason || _t('內部錯誤') }), 'error');
       return;
     }
     logSave('送出結果', {

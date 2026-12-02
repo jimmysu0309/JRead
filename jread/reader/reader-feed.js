@@ -10,6 +10,7 @@
 // 跑——jsdom require 時不誤觸副作用。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const MAX_ITEMS = 10;
   // v3.4.8：App 離線預載存下的清單卡片縮圖（Map 文章 id → { url, blob }，reader-cache getThumbs）。
@@ -48,9 +49,9 @@
   // 完成提示文字的正本在 reader-cache ACTION_DONE（清單、搜尋結果、多選、文章資訊面板共用）
   const DONE = (RC_MOD && RC_MOD.ACTION_DONE) || {};
   const TRASH_ACTIONS = {
-    trash: { fn: 'trashJReaderDocument', action: '刪除', done: DONE.trash },
-    restore: { fn: 'restoreJReaderDocument', action: '還原', done: DONE.restore },
-    purge: { fn: 'purgeJReaderDocument', action: '永久刪除', done: DONE.purge }
+    trash: { fn: 'trashJReaderDocument', get action() { return _t('刪除'); }, get done() { return DONE.trash; } },
+    restore: { fn: 'restoreJReaderDocument', get action() { return _t('還原'); }, get done() { return DONE.restore; } },
+    purge: { fn: 'purgeJReaderDocument', get action() { return _t('永久刪除'); }, get done() { return DONE.purge; } }
   };
   // 確認文案的正本在 reader-dialog.js（文章資訊面板也用）
   const DIALOG_MOD = global.__JReadReaderDialog ||
@@ -60,15 +61,15 @@
   }
 
   // v3.1.0：Later / 封存區的「移回 Inbox」（FEED_TABS 的 inbox 欄位）
-  const INBOX_TEXT = { swipe: 'Inbox', menu: '移回 Inbox', done: DONE.inbox };
+  const INBOX_TEXT = { swipe: 'Inbox', get menu() { return _t('移回 Inbox'); }, get done() { return DONE.inbox; } };
 
   // v2.4.0：「稍後讀」動作的文字，per-service。Instapaper 沒有 Later，右滑改加星
   //（Jimmy 2026-11-07 裁定）。swipe＝滑動時底下露出的標籤、menu＝右鍵選單項、done＝
   // 'keep' 分頁成功後的 toast
   const LATER_TEXT = {
-    readwise:   { swipe: 'Later', menu: '加入 Later', done: DONE.later },
-    jreader:    { swipe: 'Later', menu: '加入 Later', done: DONE.later },
-    instapaper: { swipe: '加星',  menu: '加星',       done: '已加星' }
+    readwise:   { swipe: 'Later', get menu() { return _t('加入 Later'); }, get done() { return DONE.later; } },
+    jreader:    { swipe: 'Later', get menu() { return _t('加入 Later'); }, get done() { return DONE.later; } },
+    instapaper: { get swipe() { return _t('加星'); }, get menu() { return _t('加星'); }, get done() { return _t('已加星'); } }
   };
 
   // 卡片副標：作者 · 來源（空欄略過，無前後贅分隔）。v1.0.24 起不顯示字數
@@ -89,10 +90,10 @@
   // mode 'saved'：一律顯示存入日期（搜尋依「最新 / 最舊」排序時，排序依據是存入日期，卡片要對得上）
   function formatCardDate(doc, mode) {
     const saved = formatDay(doc && (doc.saved_at || doc.created_at));
-    if (mode === 'saved' && saved) return '存入 ' + saved;
+    if (mode === 'saved' && saved) return _t('存入 {date}', { date: saved });
     const pub = formatDay(doc && doc.published_date);
     if (pub) return pub;
-    return saved ? '存入 ' + saved : '';
+    return saved ? _t('存入 {date}', { date: saved }) : '';
   }
 
   // v1.6.0：把卡片的最小 metadata（title/author/site_name/published_date/source_url）
@@ -154,7 +155,7 @@
       left.textContent = caps.right === 'later' ? text.swipe : (caps.right === 'inbox' ? INBOX_TEXT.swipe : '');
       const right = document.createElement('span');
       right.className = 'jr-swipe-label jr-swipe-archive';
-      right.textContent = caps.archive ? '封存' : '';
+      right.textContent = caps.archive ? _t('封存') : '';
       bg.appendChild(left);
       bg.appendChild(right);
       card.appendChild(bg);
@@ -194,7 +195,7 @@
     body.className = 'jr-card-body';
     const h2 = document.createElement('h2');
     h2.className = 'jr-card-title';
-    h2.textContent = doc.title || '（無標題）';
+    h2.textContent = doc.title || _t('（無標題）');
     // v3.1.0：副標＝作者 · 網站 · 日期。日期另放一個不截斷的 span，作者網站太長時截的是前段
     const meta = document.createElement('div');
     meta.className = 'jr-card-meta';
@@ -464,16 +465,16 @@
     const RCM = global.__JReadReaderCache;
     const win = card.ownerDocument && card.ownerDocument.defaultView;
     const hasSource = !!(doc && RCM && typeof RCM.sourceUrlOf === 'function' && RCM.sourceUrlOf(doc));
-    if (hasSource) items.push({ kind: 'source', label: '開啟原始網址' });
-    if (infoHook && doc && doc.id != null) items.push({ kind: 'info', label: '文章資訊' });
+    if (hasSource) items.push({ kind: 'source', label: _t('開啟原始網址') });
+    if (infoHook && doc && doc.id != null) items.push({ kind: 'info', label: _t('文章資訊') });
     if (caps.later) items.push({ kind: 'later', label: laterText.menu });
     if (caps.inbox) items.push({ kind: 'inbox', label: INBOX_TEXT.menu });
-    if (caps.archive) items.push({ kind: 'archive', label: '封存' });
-    if (caps.restore) items.push({ kind: 'restore', label: '還原' });
-    if (markReadHook && !caps.restore && markReadHook.can(doc)) items.push({ kind: 'markread', label: '設為已閱讀' });
-    if (selectHook) items.push({ kind: 'select', label: '選取' });
-    if (caps.trash) items.push({ kind: 'trash', label: '刪除', danger: true });
-    if (caps.purge) items.push({ kind: 'purge', label: '永久刪除', danger: true });
+    if (caps.archive) items.push({ kind: 'archive', label: _t('封存') });
+    if (caps.restore) items.push({ kind: 'restore', label: _t('還原') });
+    if (markReadHook && !caps.restore && markReadHook.can(doc)) items.push({ kind: 'markread', label: _t('設為已閱讀') });
+    if (selectHook) items.push({ kind: 'select', label: _t('選取') });
+    if (caps.trash) items.push({ kind: 'trash', label: _t('刪除'), danger: true });
+    if (caps.purge) items.push({ kind: 'purge', label: _t('永久刪除'), danger: true });
     if (!items.length) return; // 沒動作的分頁保留瀏覽器原生選單（開新分頁 / 複製連結）
     const pick = (kind) => {
       if (kind === 'source') { RCM.openSourceUrl(win, doc); return undefined; }
@@ -600,7 +601,7 @@
 
   // 樂觀封存（actionCard 的封存特例；deps.archiveFn）
   function archiveCard(card, id, deps) {
-    return actionCard(card, id, Object.assign({}, deps, { actionFn: deps.archiveFn, action: '封存', remove: true }));
+    return actionCard(card, id, Object.assign({}, deps, { actionFn: deps.archiveFn, action: _t('封存'), remove: true }));
   }
 
   // 2026-10-07 review F-10：錯誤碼 → 文案的單一資料源在 popup-core
@@ -609,9 +610,9 @@
   // 缺席（理論上不會：reader.html 先載）時退回最低限度的 generic 字串，不另帶碼表。
   function archiveErrorMessage(result, action) {
     const PC = global.__JReadPopup;
-    const act = action || '封存';
+    const act = action || _t('封存');
     if (PC && typeof PC.serviceErrorMessage === 'function') return PC.serviceErrorMessage(result, { action: act });
-    return `${act}失敗`;
+    return _t('{action}失敗', { action: act });
   }
 
   // v2.2.10：reader.html?tab=<id> 指定初始分頁（文章頁退出帶回來的來源分頁）。
@@ -769,8 +770,9 @@
       const m = doc && doc.getElementById('jr-msg');
       if (m) {
         m.hidden = false;
-        m.textContent = 'Reader 初始化失敗（缺少：' +
-          [!browser && 'browser', !(browser && browser.storage) && 'storage', !PC && 'popup-core'].filter(Boolean).join(' / ') + '）';
+        m.textContent = _t('Reader 初始化失敗（缺少：{list}）', {
+          list: [!browser && 'browser', !(browser && browser.storage) && 'storage', !PC && 'popup-core'].filter(Boolean).join(' / ')
+        });
       }
       return;
     }
@@ -842,18 +844,17 @@
         // 實際可行的動作，並每 3 秒重讀鏡像：憑證一到 shim onForeground 就整頁重載
         // （Split View / 台前調度切 Safari 不一定觸發 App 的回前景通知，不能只靠它）
         if (NS && typeof NS.isAppRuntime === 'function' && NS.isAppRuntime()) {
-          span.textContent = '還沒收到 Safari 擴充的設定：請到 Safari 開任一網頁讓 JRead 同步，回到這裡就會自動載入'
-            + '（若 Safari 擴充也還沒填憑證，請先到擴充功能的進階設定填入）';
+          span.textContent = _t('還沒收到 Safari 擴充的設定：請到 Safari 開任一網頁讓 JRead 同步，回到這裡就會自動載入（若 Safari 擴充也還沒填憑證，請先到擴充功能的進階設定填入）');
           showMsg(span, true);
           const app = global.__jreadApp;
           if (app && typeof app.onForeground === 'function') setInterval(() => { app.onForeground(); }, 3000);
           return;
         }
         span.textContent = service === 'instapaper'
-          ? '尚未連結 Instapaper 帳號，請到擴充功能的進階設定連結後再開啟 Reader'
+          ? _t('尚未連結 Instapaper 帳號，請到擴充功能的進階設定連結後再開啟 Reader')
           : service === 'jreader'
-            ? '尚未設定 JReader 網址與 token，請到擴充功能的進階設定填入後再開啟 Reader'
-            : '尚未設定 Readwise token，請到擴充功能的進階設定填入後再開啟 Reader';
+            ? _t('尚未設定 JReader 網址與 token，請到擴充功能的進階設定填入後再開啟 Reader')
+            : _t('尚未設定 Readwise token，請到擴充功能的進階設定填入後再開啟 Reader');
         showMsg(span, true);
         return;
       }
@@ -888,7 +889,7 @@
       // 垃圾桶保留天數（最近畫出的清單裡文件帶的 trash_keep_days；舊版 JReader 沒有時 30）。
       // 垃圾桶說明、刪除確認文案（含多選）讀它
       let keepDays = (RC && RC.TRASH_KEEP_DAYS_FALLBACK) || 30;
-      const trashNoteText = () => '放超過 ' + keepDays + ' 天的文章會自動永久刪除';
+      const trashNoteText = () => _t('放超過 {days} 天的文章會自動永久刪除', { days: keepDays });
       const EXCEPT_PREFIX = '*except:';
       // LEFT_FOR_PREFIX + 目的地資料夾＝「搬到那個資料夾了」：只在依資料夾篩選、而且是別的資料夾的分頁藏
       //（Inbox / Later）；目的地分頁、以及不看資料夾的分頁（Progress、JRead 標籤、同作者 / 同網域）照常顯示。
@@ -941,7 +942,7 @@
       let hideArchive = false;
       try { hideArchive = global.localStorage.getItem(HIDE_ARCHIVE_KEY) === '1'; } catch (_) { hideArchive = false; }
       const archiveHiddenIn = (cfg) => !!(cfg && cfg.archiveToggle && hideArchive);
-      const emptyText = (cfg) => (archiveHiddenIn(cfg) ? cfg.empty + '（已隱藏封存的文章，長按 ' + cfg.label + ' 可顯示）' : cfg.empty);
+      const emptyText = (cfg) => (archiveHiddenIn(cfg) ? _t('{empty}（已隱藏封存的文章，長按 {tab} 可顯示）', { empty: cfg.empty, tab: cfg.label }) : cfg.empty);
 
       // v2.5.5：畫面上這份清單的來源（未過濾的整份 docs＋分頁設定＋當下的分頁世代）。
       // 動作失敗晚到時用它原地重畫（見 onAction 的 .then）
@@ -1018,7 +1019,7 @@
                 : isInbox
                   ? ({ id }) => PC.inboxDocument({ service, creds, id })
                   : ({ id }) => PC.laterDocument({ service, creds, id }),
-            action: trashKind ? trashKind.action : isArchive ? '封存' : text.menu,
+            action: trashKind ? trashKind.action : isArchive ? _t('封存') : text.menu,
             remove,
             successToast: trashKind ? trashKind.done : isArchive ? null : text.done,
             toastOnRemove: !!trashKind,
@@ -1063,7 +1064,7 @@
         moreBtn = doc.createElement('button');
         moreBtn.type = 'button';
         moreBtn.className = 'jr-more';
-        moreBtn.textContent = '載入更多';
+        moreBtn.textContent = _t('載入更多');
         moreBtn.hidden = true;
         listEl.parentNode.insertBefore(moreBtn, listEl.nextSibling);
         moreBtn.addEventListener('click', () => loadMore());
@@ -1087,7 +1088,7 @@
         const TO = { archive: 'archive', inbox: 'new', later: 'later' };
         attachContextMenu(card, caps, laterText, async (kind) => {
           if (kind === 'trash' && !(await confirmTrashAction('trash', d))) return;
-          const label = kind === 'trash' ? '刪除' : kind === 'archive' ? '封存' : kind === 'inbox' ? INBOX_TEXT.menu : laterText.menu;
+          const label = kind === 'trash' ? _t('刪除') : kind === 'archive' ? _t('封存') : kind === 'inbox' ? INBOX_TEXT.menu : laterText.menu;
           const done = kind === 'trash' ? DONE.trash : kind === 'archive' ? DONE.archive : kind === 'inbox' ? INBOX_TEXT.done : laterText.done;
           card.classList.add('is-busy');
           let r;
@@ -1118,7 +1119,7 @@
       let subCount = null; // 目前子清單的總篇數（伺服器 count；刪除一篇就減一）
       function renderHeadCount() {
         if (!headCount) return;
-        headCount.textContent = typeof subCount === 'number' ? subCount + ' 篇' : '';
+        headCount.textContent = typeof subCount === 'number' ? _t('{n} 篇', { n: subCount }) : '';
       }
       let emptyBtn = null;
       // 「← 返回」回去的分頁：最後一個看過的一般分頁；直接從文章資訊面板進子清單時用網址的 back
@@ -1145,7 +1146,7 @@
       if (hasHighlights && footEl) {
         hlLink = doc.createElement('a');
         hlLink.className = 'jr-trash-link jr-hl-link';
-        hlLink.textContent = '文章重點';
+        hlLink.textContent = _t('文章重點');
         hlLink.href = 'reader.html?tab=' + HP.TAB_ID;
         hlLink.addEventListener('click', () => {
           const t = currentTab || initialTab;
@@ -1157,7 +1158,7 @@
         trashLink = doc.createElement('button');
         trashLink.type = 'button';
         trashLink.className = 'jr-trash-link';
-        trashLink.textContent = '垃圾桶';
+        trashLink.textContent = _t('垃圾桶');
         footEl.appendChild(trashLink);
         trashLink.addEventListener('click', () => selectTab(trashTab));
         trashHead = doc.createElement('div');
@@ -1166,11 +1167,11 @@
         const back = doc.createElement('button');
         back.type = 'button';
         back.className = 'jr-trash-back';
-        back.textContent = '← 返回';
+        back.textContent = _t('← 返回');
         back.addEventListener('click', () => selectTab(lastNormalTab || tabs[0]));
         const title = doc.createElement('span');
         title.className = 'jr-trash-title';
-        title.textContent = '垃圾桶';
+        title.textContent = _t('垃圾桶');
         headTitle = title;
         // v3.1.0：同作者 / 同網域清單的總篇數（Jimmy 2026-11-24「加上文章數量」），標題後面、淡色
         headCount = doc.createElement('span');
@@ -1179,16 +1180,16 @@
         emptyBtn = empty;
         empty.type = 'button';
         empty.className = 'jr-trash-empty';
-        empty.textContent = '清空垃圾桶';
+        empty.textContent = _t('清空垃圾桶');
         empty.addEventListener('click', async () => {
           const n = shown && shown.cfg === trashTab && !paging.cursor ? (shown.all || []).length : 0;
-          if (!n && shown && shown.cfg === trashTab && !paging.cursor) { toast('垃圾桶是空的', 'info'); return; }
+          if (!n && shown && shown.cfg === trashTab && !paging.cursor) { toast(_t('垃圾桶是空的'), 'info'); return; }
           if (!(await confirmTrashAction('empty', null, n))) return;
           let r;
           try { r = await PC.emptyJReaderTrash({ token: creds.token, base: creds.base }); } catch (_) { r = null; }
-          if (!r || !r.ok) { toast(archiveErrorMessage(r, '清空垃圾桶'), 'error'); return; }
+          if (!r || !r.ok) { toast(archiveErrorMessage(r, _t('清空垃圾桶')), 'error'); return; }
           if (RC) RC.writeFeed(local, account, listKeyFor(trashTab), [], MAX_ITEMS);
-          toast('已清空垃圾桶', 'success');
+          toast(_t('已清空垃圾桶'), 'success');
           loadList(trashTab);
         });
         trashHead.appendChild(back);
@@ -1230,7 +1231,7 @@
         const hasBuffered = shown && shownTotal > paging.limit;
         moreBtn.hidden = !(hasBuffered || paging.cursor);
         moreBtn.disabled = paging.loading;
-        moreBtn.textContent = paging.loading ? '載入中…' : '載入更多';
+        moreBtn.textContent = paging.loading ? _t('載入中…') : _t('載入更多');
       }
       async function loadMore() {
         if (!shown || paging.loading) return;
@@ -1249,7 +1250,7 @@
           if (gen !== loadGen) return; // 已切分頁 / 重新載入
           if (!r || !r.ok) {
             paging.limit -= MORE_STEP;
-            toast(archiveErrorMessage(r, '載入更多'), 'error');
+            toast(archiveErrorMessage(r, _t('載入更多')), 'error');
             updateMore(visible);
             return;
           }
@@ -1311,7 +1312,7 @@
         updateTrashUi(cfg);
         let freshArrived = false;
         let cachedSig = null;  // 非 null = 畫面上是快取版本
-        if (!refresh) showMsg('載入中…', false);
+        if (!refresh) showMsg(_t('載入中…'), false);
 
         // 子清單（同作者 / 同網域）不進快取：每個作者一把 key 會一直累積
         const useCache = !!RC && !cfg.noCache;
@@ -1353,7 +1354,7 @@
           if (gen !== loadGen) return; // 已切到別的分頁——過期回應丟棄
           freshArrived = true;
           if (!r || !r.ok) {
-            fail(archiveErrorMessage(r, '更新清單'), archiveErrorMessage(r, '載入'));
+            fail(archiveErrorMessage(r, _t('更新清單')), archiveErrorMessage(r, _t('載入')));
             return;
           }
           // v3.1.0：整頁（最多 100 篇）留著給「載入更多」，快取與「沒變不重畫」的比對只看第一屏
@@ -1380,8 +1381,8 @@
           freshArrived = true;
           // list fetch reject（iOS 偶發）：surface 出來，不要卡在「載入中…」
           const detail = String(err && err.message || err);
-          if (offline()) { fail('沒有網路連線，更新清單失敗', '沒有網路連線，載入失敗'); return; }
-          fail('更新清單失敗：' + detail, '載入失敗：' + detail);
+          if (offline()) { fail(_t('沒有網路連線，更新清單失敗'), _t('沒有網路連線，載入失敗')); return; }
+          fail(_t('更新清單失敗：{detail}', { detail }), _t('載入失敗：{detail}', { detail }));
         });
       }
 
@@ -1392,13 +1393,13 @@
         hideArchive = !hideArchive;
         try { global.localStorage.setItem(HIDE_ARCHIVE_KEY, hideArchive ? '1' : '0'); } catch (_) { /* 私密模式：只在這頁有效 */ }
         btn.classList.toggle('is-filtered', hideArchive);
-        toast(tab.label + '：' + (hideArchive ? '已隱藏封存的文章' : '顯示封存的文章'), 'info');
+        toast(hideArchive ? _t('{tab}：已隱藏封存的文章', { tab: tab.label }) : _t('{tab}：顯示封存的文章', { tab: tab.label }), 'info');
         const onIt = currentTab === tab && !(lib && lib.isSearching());
         if (onIt && shown && shown.cfg === tab) showDocs(shown.all, tab);
         else selectTab(tab);
       }
       function attachArchiveToggle(btn, tab) {
-        btn.title = '長按：顯示或隱藏封存的文章';
+        btn.title = _t('長按：顯示或隱藏封存的文章');
         btn.classList.toggle('is-filtered', hideArchive);
         let lp = null;
         let firedAt = 0;
@@ -1584,7 +1585,7 @@
             let r;
             try { r = await PC.updateReadingProgress({ service, creds, id: String(d.id), progress: 1 }); } catch (_) { r = null; }
             if (card) card.classList.remove('is-busy');
-            if (!r || !r.ok) { toast(archiveErrorMessage(r, '設為已閱讀'), 'error'); return; }
+            if (!r || !r.ok) { toast(archiveErrorMessage(r, _t('設為已閱讀')), 'error'); return; }
             d.reading_progress = 1;
             if (RC) { try { await RC.removeFromFeed(local, account, d.id); } catch (_) {} }
             toast(DONE.read, 'success');
@@ -1672,7 +1673,7 @@
       // 搜尋中下拉＝重跑這次搜尋，不能把搜尋結果換成分頁清單（2026-11-24 審核 A-1）
       api.refreshCurrent = () => (lib && lib.isSearching() ? lib.refreshSearch() : loadList(currentTab, { refresh: true }));
     }).catch((err) => {
-      showMsg('讀取設定失敗：' + String(err && err.message || err), true);
+      showMsg(_t('讀取設定失敗：{detail}', { detail: String(err && err.message || err) }), true);
     });
   }
 

@@ -11,6 +11,7 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderLibrary 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const SEARCH_DEBOUNCE_MS = 250;
   const SEARCH_PAGE = 20;
@@ -21,15 +22,16 @@
   const KB_MIN_PX = 80; // visual viewport 比 layout viewport 矮超過這麼多才算螢幕鍵盤（iPhone 鍵盤至少 200px 以上；
   // 接實體鍵盤時 iOS 只留一條浮動列，模擬器量到差 68px，不算鍵盤、底部墊高照舊）
   // 搜尋結果排序（Jimmy 2026-11-24「加入 相關/最新/最舊」）。最新 / 最舊＝存入日期（JReader sort 參數）
-  const SORTS = [{ id: 'relevance', label: '相關' }, { id: 'newest', label: '最新' }, { id: 'oldest', label: '最舊' }];
+  // v3.16.0：label 用 getter，畫工具列時才依介面語言取字
+  const SORTS = [{ id: 'relevance', get label() { return _t('相關'); } }, { id: 'newest', get label() { return _t('最新'); } }, { id: 'oldest', get label() { return _t('最舊'); } }];
   const LAST_SORT_KEY = 'jread:lastSearchSort';
   // v3.14.0：最新 / 最舊依哪個日期（Jimmy 2026-12-02「搜尋排序的時間可選存入或文章日期」，選了「另加一組存入／發布切換」）。
   // 伺服器 sort＝newest / oldest（存入）或 published_newest / published_oldest（發布；沒發布日期的排最後）。
   // 選擇是長期偏好、記在 localStorage（離開搜尋不重設，同文章重點頁的排序）
-  const BASES = [{ id: 'saved', label: '存入' }, { id: 'published', label: '發布' }];
+  const BASES = [{ id: 'saved', get label() { return _t('存入'); } }, { id: 'published', get label() { return _t('發布'); } }];
   const DATE_BASIS_KEY = 'jread:searchDateBasis';
   // 資料夾篩選（Jimmy 2026-11-24「搜尋請加入資料夾 filter」）：''＝全部。伺服器 /api/v1/search?location=
-  const FOLDERS = [{ id: '', label: '全部' }, { id: 'new', label: 'Inbox' }, { id: 'later', label: 'Later' }, { id: 'archive', label: 'Archive' }];
+  const FOLDERS = [{ id: '', get label() { return _t('全部'); } }, { id: 'new', label: 'Inbox' }, { id: 'later', label: 'Later' }, { id: 'archive', label: 'Archive' }];
   const LAST_FOLDER_KEY = 'jread:lastSearchFolder';
   // 搜尋時套用中的標籤（v3.2.3，Jimmy 2026-11-25「標籤和文字搜尋要能同時存在」）：從文章頁退回 tab=search 時一起叫回
   const LAST_TAG_KEY = 'jread:lastSearchTag';
@@ -98,7 +100,7 @@
       if (doc.snippet_source === 'highlight') {
         const tag = document.createElement('span');
         tag.className = 'jr-snippet-hl';
-        tag.textContent = '重點';
+        tag.textContent = _t('重點');
         sn.appendChild(tag);
       }
       sn.appendChild(highlightTerms(doc.snippet, terms, document));
@@ -129,7 +131,7 @@
     h2.textContent = hostOf(url);
     const meta = document.createElement('div');
     meta.className = 'jr-card-meta';
-    meta.textContent = '正在抓取內文…';
+    meta.textContent = _t('正在抓取內文…');
     body.appendChild(h2);
     body.appendChild(meta);
     link.appendChild(thumb);
@@ -149,14 +151,14 @@
       a.href = url;
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
-      a.textContent = '開原網頁';
+      a.textContent = _t('開原網頁');
       meta.appendChild(a);
     }
     if (!card.querySelector('.jr-pending-close')) {
       const x = document.createElement('button');
       x.type = 'button';
       x.className = 'jr-pending-close';
-      x.setAttribute('aria-label', '關閉');
+      x.setAttribute('aria-label', _t('關閉'));
       x.textContent = '×';
       x.addEventListener('click', () => onDismiss());
       card.appendChild(x);
@@ -195,29 +197,29 @@
     const bar = el(document, 'div', 'jr-tools');
     const search = el(document, 'input', 'jr-search');
     search.type = 'search';
-    search.placeholder = '搜尋文章';
-    search.setAttribute('aria-label', '搜尋文章');
+    search.placeholder = _t('搜尋文章');
+    search.setAttribute('aria-label', _t('搜尋文章'));
     search.autocomplete = 'off';
     search.enterKeyHint = 'search';
     const add = el(document, 'button', 'jr-tool-btn jr-tool-add', '＋');
     add.type = 'button';
-    add.title = '貼網址存文章';
-    add.setAttribute('aria-label', '貼網址存文章');
+    add.title = _t('貼網址存文章');
+    add.setAttribute('aria-label', _t('貼網址存文章'));
     add.setAttribute('aria-expanded', 'false');
     // v3.8.0：AI 搜尋切換鈕（有 Gemini key、用 token 連 JReader 時才出現，attach 判斷）
     const ai = el(document, 'button', 'jr-tool-btn jr-tool-ai', 'AI');
     ai.type = 'button';
     ai.hidden = true;
-    ai.title = 'AI 搜尋：用一句話描述想找的文章';
-    ai.setAttribute('aria-label', 'AI 搜尋');
+    ai.title = _t('AI 搜尋：用一句話描述想找的文章');
+    ai.setAttribute('aria-label', _t('AI 搜尋'));
     ai.setAttribute('aria-pressed', 'false');
-    const tags = el(document, 'button', 'jr-tool-btn jr-tool-tags', '標籤');
+    const tags = el(document, 'button', 'jr-tool-btn jr-tool-tags', _t('標籤'));
     tags.type = 'button';
     tags.setAttribute('aria-haspopup', 'menu');
     // 收起鈕：平常只有右下角的搜尋圓鈕（Jimmy 2026-11-24 選 B：「不想要平常就出現固定的工具列」）
     const close = el(document, 'button', 'jr-tool-btn jr-tool-close', '×');
     close.type = 'button';
-    close.setAttribute('aria-label', '收起工具列');
+    close.setAttribute('aria-label', _t('收起工具列'));
     bar.appendChild(search);
     bar.appendChild(ai);
     bar.appendChild(add);
@@ -230,10 +232,10 @@
     addRow.noValidate = true;
     const url = el(document, 'input', 'jr-addrow-url');
     url.type = 'url';
-    url.placeholder = '貼上文章網址';
-    url.setAttribute('aria-label', '文章網址');
+    url.placeholder = _t('貼上文章網址');
+    url.setAttribute('aria-label', _t('文章網址'));
     url.autocomplete = 'off';
-    const submit = el(document, 'button', 'jr-tool-btn jr-addrow-submit', '儲存');
+    const submit = el(document, 'button', 'jr-tool-btn jr-addrow-submit', _t('儲存'));
     submit.type = 'submit';
     addRow.appendChild(url);
     addRow.appendChild(submit);
@@ -244,17 +246,17 @@
     const history = el(document, 'div', 'jr-history');
     history.hidden = true;
     history.setAttribute('role', 'listbox');
-    history.setAttribute('aria-label', '搜尋歷史');
+    history.setAttribute('aria-label', _t('搜尋歷史'));
     // 搜尋結果上方：左邊資料夾篩選、右邊排序三段切換，下一行「找到 N 篇」（窄畫面排序會折到下一行）
     const searchHead = el(document, 'div', 'jr-search-head');
     searchHead.hidden = true;
     const searchCount = el(document, 'span', 'jr-search-count');
     // 搜尋語法的淡色提示（Jimmy 2026-11-24 搜尋加 OR / 排除），跟「找到 N 篇」同一行、靠右
     const searchMeta = el(document, 'div', 'jr-search-meta');
-    const searchHint = el(document, 'span', 'jr-search-hint', '空白＝都要有　OR＝其中之一　-詞＝排除　"整句"');
+    const searchHint = el(document, 'span', 'jr-search-hint', _t('空白＝都要有　OR＝其中之一　-詞＝排除　"整句"'));
     const folderBar = el(document, 'div', 'jr-sort jr-folder');
     folderBar.setAttribute('role', 'radiogroup');
-    folderBar.setAttribute('aria-label', '資料夾');
+    folderBar.setAttribute('aria-label', _t('資料夾'));
     for (const f of FOLDERS) {
       const b = el(document, 'button', 'jr-folder-btn', f.label);
       b.type = 'button';
@@ -266,7 +268,7 @@
     const sortGroup = el(document, 'div', 'jr-sort-group');
     const sortBar = el(document, 'div', 'jr-sort');
     sortBar.setAttribute('role', 'radiogroup');
-    sortBar.setAttribute('aria-label', '排序');
+    sortBar.setAttribute('aria-label', _t('排序'));
     for (const s of SORTS) {
       const b = el(document, 'button', 'jr-sort-btn', s.label);
       b.type = 'button';
@@ -276,13 +278,13 @@
     }
     const basisBar = el(document, 'div', 'jr-sort jr-basis');
     basisBar.setAttribute('role', 'radiogroup');
-    basisBar.setAttribute('aria-label', '依哪個日期排');
+    basisBar.setAttribute('aria-label', _t('依哪個日期排'));
     for (const x of BASES) {
       const b = el(document, 'button', 'jr-basis-btn', x.label);
       b.type = 'button';
       b.setAttribute('role', 'radio');
       b.setAttribute('data-basis', x.id);
-      b.title = x.id === 'saved' ? '依存入日期排' : '依文章的發布日期排（沒有發布日期的排在最後）';
+      b.title = x.id === 'saved' ? _t('依存入日期排') : _t('依文章的發布日期排（沒有發布日期的排在最後）');
       basisBar.appendChild(b);
     }
     sortGroup.appendChild(sortBar);
@@ -303,8 +305,8 @@
     // 右下角的搜尋圓鈕（收起狀態唯一看得到的東西）。放大鏡用線條 SVG，不用 emoji（各平台一致）
     const fab = el(document, 'button', 'jr-fab');
     fab.type = 'button';
-    fab.title = '搜尋、貼網址、標籤（/）';
-    fab.setAttribute('aria-label', '開啟搜尋與工具列');
+    fab.title = _t('搜尋、貼網址、標籤（/）');
+    fab.setAttribute('aria-label', _t('開啟搜尋與工具列'));
     fab.setAttribute('aria-expanded', 'false');
     const NSVG = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(NSVG, 'svg');
@@ -587,7 +589,7 @@
       renderFolder();
       runSearch(current.q, false);
     });
-    function setCount(n) { ui.searchCount.textContent = n ? '找到 ' + n + ' 篇' : ''; }
+    function setCount(n) { ui.searchCount.textContent = n ? _t('找到 {n} 篇', { n }) : ''; }
 
     // 結果卡片＋右鍵選單。搬資料夾：換成新卡片（資料夾標籤更新）；刪除或搬出目前篩選的資料夾：拿掉卡片，
     // 篇數與下一頁的 offset 跟著減一（伺服器那邊這篇已不在這組結果裡）
@@ -616,9 +618,12 @@
     }
     function emptySearchText(q) {
       const f = FOLDERS.find((x) => x.id === folder);
-      if (!hasSearchable(q)) return (folder && f ? f.label + ' 裡' : '') + '沒有標記「' + tagLabelOf(activeTag) + '」的文章';
-      const scope = [folder && f ? f.label : '', activeTag ? '# ' + tagLabelOf(activeTag) : ''].filter(Boolean).join('、');
-      return (scope ? scope + ' 裡' : '') + '找不到含有「' + q + '」的文章';
+      if (!hasSearchable(q)) {
+        return folder && f ? _t('{scope} 裡沒有標記「{tag}」的文章', { scope: f.label, tag: tagLabelOf(activeTag) })
+          : _t('沒有標記「{tag}」的文章', { tag: tagLabelOf(activeTag) });
+      }
+      const scope = [folder && f ? f.label : '', activeTag ? '# ' + tagLabelOf(activeTag) : ''].filter(Boolean).join(_t('、'));
+      return scope ? _t('{scope} 裡找不到含有「{q}」的文章', { scope, q }) : _t('找不到含有「{q}」的文章', { q });
     }
 
     // v3.8.1：搜尋 / AI 畫面的網址帶 tab（replaceState，不多一筆瀏覽紀錄）。從結果點進文章後按瀏覽器「上一頁」
@@ -668,7 +673,7 @@
           const from = typeof env.currentTabId === 'function' ? env.currentTabId() : null;
           if (session && from) session.setItem(SEARCH_FROM_KEY, from);
         } catch (_) {}
-        if (!env.listEl.children.length) env.showMsg('搜尋中…', false);
+        if (!env.listEl.children.length) env.showMsg(_t('搜尋中…'), false);
       }
       const offset = more ? current.offset : 0;
       const r = await PC.searchJReader(Object.assign({ q, sort: apiSort(), location: folder || undefined, tag: activeTag || undefined, limit: SEARCH_PAGE, offset }, rw));
@@ -678,7 +683,7 @@
         if (r && r.status === 400 && r.code === 'INVALID_QUERY' && !more && !hasSearchable(q)) {
           env.listEl.textContent = '';
           ui.searchHead.hidden = true;
-          env.showMsg('JReader 伺服器還不支援只用標籤瀏覽，請先更新伺服器', true);
+          env.showMsg(_t('JReader 伺服器還不支援只用標籤瀏覽，請先更新伺服器'), true);
           return;
         }
         // INVALID_QUERY＝沒有要找的詞（例如只打了「-iPhone」）：不是錯誤，提示怎麼用。其他 400（例如 INVALID_SORT）
@@ -686,10 +691,10 @@
         if (r && r.status === 400 && r.code === 'INVALID_QUERY' && !more) {
           env.listEl.textContent = '';
           ui.searchHead.hidden = true;
-          env.showMsg('只有排除的詞沒辦法搜尋，請再加一個要找的詞，例如「Apple -iPhone」', false);
+          env.showMsg(_t('只有排除的詞沒辦法搜尋，請再加一個要找的詞，例如「Apple -iPhone」'), false);
           return;
         }
-        const msg = PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '搜尋' }) : '搜尋失敗';
+        const msg = PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('搜尋') }) : _t('搜尋失敗');
         // 第一頁就失敗：清掉畫面上上一份清單（分頁或前一個查詢的結果），不然 J / K / E 會作用在
         // 跟這次搜尋無關的舊卡片上（2026-11-24 審核 A-5）。載入更多失敗只跳 toast，已載入的結果留著
         if (!more) {
@@ -810,7 +815,7 @@
         now: () => Date.now()
       });
       if (res.status === 'ready') { dismiss(); return res; }
-      settlePendingCard(card, url, res.status === 'failed' ? '抓不到內文' : '仍在處理，稍後重新整理', dismiss);
+      settlePendingCard(card, url, res.status === 'failed' ? _t('抓不到內文') : _t('仍在處理，稍後重新整理'), dismiss);
       return res;
     }
 
@@ -826,15 +831,15 @@
     async function submitUrl(raw) {
       // v3.4.0：沒寫協定自動補 https://（popup-core.withDefaultScheme 單一資料源）
       const url = typeof PC.withDefaultScheme === 'function' ? PC.withDefaultScheme(raw) : String(raw || '').trim();
-      if (!looksLikeWebUrl(url)) { env.toast('請貼上文章網址', 'error'); return null; }
+      if (!looksLikeWebUrl(url)) { env.toast(_t('請貼上文章網址'), 'error'); return null; }
       ui.submit.disabled = true;
       let r;
       try { r = await PC.saveUrlToJReader(Object.assign({ url }, rw)); } catch (_) { r = null; }
       ui.submit.disabled = false;
       if (!r || !r.ok) {
         const code = r && r.detail;
-        env.toast(code === 'INVALID_URL' ? '網址格式不對'
-          : (PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '儲存' }) : '儲存失敗'), 'error');
+        env.toast(code === 'INVALID_URL' ? _t('網址格式不對')
+          : (PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('儲存') }) : _t('儲存失敗')), 'error');
         return r;
       }
       setAddOpen(false);
@@ -842,7 +847,7 @@
       const data = r.data || {};
       if (data.existed) {
         const loc = locationLabel(data.location);
-        env.toast('這篇已經存過了' + (loc ? '（在 ' + loc + '）' : ''), 'info');
+        env.toast(loc ? _t('這篇已經存過了（在 {folder}）', { folder: loc }) : _t('這篇已經存過了'), 'info');
         return r;
       }
       if (searching) { ui.search.value = ''; exitSearch(false); }
@@ -874,7 +879,7 @@
       chip.appendChild(el(doc, 'span', 'jr-chip-label', '# ' + tagLabelOf(activeTag)));   // v3.5.2：jshared 顯示「已分享文章」
       const x = el(doc, 'button', 'jr-chip-x', '×');
       x.type = 'button';
-      x.setAttribute('aria-label', '取消標籤篩選');
+      x.setAttribute('aria-label', _t('取消標籤篩選'));
       x.addEventListener('click', () => setTag(null));
       chip.appendChild(x);
       ui.filter.appendChild(chip);
@@ -916,10 +921,10 @@
       box.setAttribute('role', 'menu');
       const filterInput = el(doc, 'input', 'jr-tagmenu-filter');
       filterInput.type = 'search';
-      filterInput.placeholder = '找標籤';
-      filterInput.setAttribute('aria-label', '找標籤');
+      filterInput.placeholder = _t('找標籤');
+      filterInput.setAttribute('aria-label', _t('找標籤'));
       const list = el(doc, 'div', 'jr-tagmenu-list');
-      list.appendChild(el(doc, 'div', 'jr-tagmenu-empty', '載入中…'));
+      list.appendChild(el(doc, 'div', 'jr-tagmenu-empty', _t('載入中…')));
       box.appendChild(filterInput);
       box.appendChild(list);
       // 工具列在底部：選單往上開（貼在按鈕上緣之上）
@@ -952,7 +957,7 @@
         // v3.5.2：jshared 顯示「已分享文章」，找標籤時兩個名字都比對
         const shown = tags.filter((t) => !f || String(t.name).toLowerCase().includes(f) || tagLabelOf(t.name).toLowerCase().includes(f));
         if (!shown.length) {
-          list.appendChild(el(doc, 'div', 'jr-tagmenu-empty', r && r.ok ? (tags.length ? '沒有符合的標籤' : '還沒有任何標籤') : '標籤載入失敗'));
+          list.appendChild(el(doc, 'div', 'jr-tagmenu-empty', r && r.ok ? (tags.length ? _t('沒有符合的標籤') : _t('還沒有任何標籤')) : _t('標籤載入失敗')));
           return;
         }
         for (const t of shown) {
@@ -1013,7 +1018,7 @@
     const AI_TAB = AI ? AI.AI_TAB : 'ai';
     const AI_STATE_KEY = AI ? AI.STATE_KEY : 'jread:aiThread';
     const SEARCH_PLACEHOLDER = ui.search.placeholder;
-    const AI_PLACEHOLDER = '問 AI 找文章';
+    const AI_PLACEHOLDER = _t('問 AI 找文章');
     let aiMode = false;
     let aiConfig = null; // 設定頁的 AI 設定（PC.resolveAiConfig 結果；網頁版 null）
     let aiThread = null; // { turns: [turn], history: 那一家 AI 的對話格式, historyProvider, metaById }
@@ -1082,7 +1087,7 @@
       env.listEl.textContent = '';
       const turns = aiThread ? aiThread.turns : [];
       if (!turns.length) {
-        env.showMsg('用一句話描述想找的文章，AI 會搜尋你的書庫，並說明每一篇為什麼列入', false);
+        env.showMsg(_t('用一句話描述想找的文章，AI 會搜尋你的書庫，並說明每一篇為什麼列入'), false);
         return;
       }
       env.hideMsg();
@@ -1131,7 +1136,7 @@
       ui.ai.hidden = !aiMode && !aiAvailable();
       ui.tags.hidden = aiMode; // AI 自己決定怎麼篩，標籤篩選不套
       ui.search.placeholder = aiMode ? AI_PLACEHOLDER : SEARCH_PLACEHOLDER;
-      ui.search.setAttribute('aria-label', aiMode ? 'AI 搜尋' : '搜尋文章');
+      ui.search.setAttribute('aria-label', aiMode ? _t('AI 搜尋') : _t('搜尋文章'));
       ui.search.enterKeyHint = aiMode ? 'send' : 'search';
     }
     ui.ai.addEventListener('click', () => {
@@ -1233,13 +1238,13 @@
         b.addEventListener('click', () => pickHistory(kind, it.q));
         const x = el(doc, 'button', 'jr-history-x', '×');
         x.type = 'button';
-        x.setAttribute('aria-label', '從搜尋歷史移除 ' + it.q);
+        x.setAttribute('aria-label', _t('從搜尋歷史移除 {q}', { q: it.q }));
         x.addEventListener('click', () => removeHistory(kind, it.q));
         row.appendChild(b);
         row.appendChild(x);
         ui.history.appendChild(row);
       }
-      const clear = el(doc, 'button', 'jr-history-clear', '清除搜尋歷史');
+      const clear = el(doc, 'button', 'jr-history-clear', _t('清除搜尋歷史'));
       clear.type = 'button';
       clear.addEventListener('click', () => clearHistory(kind));
       ui.history.appendChild(clear);

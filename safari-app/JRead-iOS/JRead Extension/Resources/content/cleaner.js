@@ -1,5 +1,6 @@
 // JRead — 雜訊隱藏
 // 規則來源：SPEC.md「雜訊隱藏規則」章節。
+// i18n-ignore-file：本檔的中文全是比對網頁用的關鍵字（訂閱、作者、發佈日期…），不是介面文字，不翻譯
 // 所有規則皆為 DOM / CSS 結構特徵通則，不綁站點 hostname 或特定 class。
 // 站點特判一律放 site-overrides/，不得混入此檔。
 (function () {

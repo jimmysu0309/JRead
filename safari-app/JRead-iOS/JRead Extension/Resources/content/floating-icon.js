@@ -55,6 +55,8 @@
 (function () {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   const NS = window.__JRead;
   if (!NS) return;
   if (window !== window.top) return;     // 只在主 frame 放一顆
@@ -339,19 +341,27 @@
   NS.injectShadowCss(shadow, CSS);
   btn = shadow.getElementById('fab');
   menuEl = shadow.getElementById('menu');
+  // v3.16.0：按鈕的 title / aria-label 在語言變更時重設（content script 的語言偏好是 storage 非同步讀回的，
+  // 載入當下可能還是瀏覽器預設語言）。圓鈕（makeCornerFab）也登記進這裡
+  const relabelFns = [];
+  function relabelAll() { for (const fn of relabelFns) { try { fn(); } catch (_e) {} } }
   if (SITE_FAB) {
     btn.classList.add('gear', 'site');
     btn.setAttribute('aria-label', 'JRead');
-    btn.title = 'JRead：點一下切換閱讀模式，長按開選單';
+    relabelFns.push(() => { btn.title = _t('JRead：點一下切換閱讀模式，長按開選單'); });
   }
   if (GEAR) {
     btn.classList.add('gear');
-    btn.setAttribute('aria-label', '選單');
     btn.setAttribute('aria-haspopup', 'menu');
     btn.setAttribute('aria-expanded', 'false');
-    btn.title = '選單';
+    relabelFns.push(() => {
+      btn.setAttribute('aria-label', _t('選單'));
+      btn.title = _t('選單');
+    });
     if (!FEED_PAGE) btn.classList.add('solid');
   }
+  relabelAll();
+  try { if (globalThis.__JReadI18n) globalThis.__JReadI18n.onChange(relabelAll); } catch (_e) {}
   // v3.5.1：網頁版文章頁（非公開分享頁）把「文章資訊」從選單搬到右上角圓鈕；v3.5.2 App 也搬（右下角）
   const ARTICLE_GEAR = GEAR && PAGE_KIND === 'article';
   const APP_PAGE = !!(NS.isAppRuntime && NS.isAppRuntime());
@@ -378,12 +388,17 @@
     const I = window.__JReadImmersive;
     if (I && I.instance && typeof I.instance.setMouseReveal === 'function') I.instance.setMouseReveal(mouseRevealPref());
   }
+  // label / title 是回傳字串的函式（語言變更時重算，見 relabelFns）
   function makeCornerFab(cls, label, title, onClick) {
     const b = document.createElement('button');
     b.className = 'fab gear solid ' + cls;
     b.type = 'button';
-    b.setAttribute('aria-label', label);
-    b.title = title;
+    const relabel = () => {
+      b.setAttribute('aria-label', label());
+      b.title = title();
+    };
+    relabel();
+    relabelFns.push(relabel);
     b.addEventListener('click', (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -394,13 +409,13 @@
     return b;
   }
   const infoBtn = INFO_FAB
-    ? makeCornerFab('info-fab', '文章資訊', '文章資訊', () => { if (typeof NS.onReaderInfo === 'function') NS.onReaderInfo(); })
+    ? makeCornerFab('info-fab', () => _t('文章資訊'), () => _t('文章資訊'), () => { if (typeof NS.onReaderInfo === 'function') NS.onReaderInfo(); })
     : null;
   const backBtn = BACK_FAB
-    ? makeCornerFab('back-fab', '回到文章列表', '回到文章列表（Esc）', () => backToFeed())
+    ? makeCornerFab('back-fab', () => _t('回到文章列表'), () => _t('回到文章列表（Esc）'), () => backToFeed())
     : null;
   const findBtn = FIND_FAB
-    ? makeCornerFab('find-fab', '搜尋內文', '搜尋內文（F）', () => { if (typeof NS.onReaderFind === 'function') NS.onReaderFind(); })
+    ? makeCornerFab('find-fab', () => _t('搜尋內文'), () => _t('搜尋內文（F）'), () => { if (typeof NS.onReaderFind === 'function') NS.onReaderFind(); })
     : null;
   // 文章資訊面板、退出 hook 都是 reader-article 載入文章後才掛（NS.onReaderInfo / onReaderExit）；圓鈕平常
   // 被沉浸閱讀藏著，每次畫面切換（jread:chrome）與開選單時對一次
@@ -506,7 +521,7 @@
           const patch = { pagedMode: next };
           const write = PROFILES ? PROFILES.writeLayout(patch) : browser.storage.sync.set(patch);
           return write.then(() => {
-            if (NS.toast) NS.toast.show('分頁模式：' + (next ? '開' : '關'), { kind: 'info' });
+            if (NS.toast) NS.toast.show(next ? _t('分頁模式：開') : _t('分頁模式：關'), { kind: 'info' });
           });
         });
       }).catch(() => {});
@@ -547,7 +562,7 @@
   function sendToService() {
     const P = (typeof window !== 'undefined' && window.__JReadPopup) || null;
     if (NS.toast) {
-      NS.toast.show(P ? P.SAVE_PROGRESS.sending : '送出中…', {
+      NS.toast.show(P ? P.SAVE_PROGRESS.sending : _t('送出中…'), {
         kind: 'info',
         id: P ? P.SAVE_PROGRESS_TOAST_ID : 'jread-save',
         duration: P ? P.SAVE_PROGRESS_TOAST_MS : 15000
@@ -632,10 +647,10 @@
   function infoMenuItems() {
     const items = [];
     if (typeof NS.onReaderInfo === 'function' && !INFO_FAB) {   // v3.5.1：網頁版在右上角圓鈕
-      items.push({ id: 'info', icon: 'info', label: '文章資訊', action: () => { try { NS.onReaderInfo(); } catch (_e) {} } });
+      items.push({ id: 'info', icon: 'info', label: _t('文章資訊'), action: () => { try { NS.onReaderInfo(); } catch (_e) {} } });
     }
     if (typeof NS.onReaderRefetch === 'function') {
-      items.push({ id: 'refetch', icon: 'refresh', label: '重新抓取文章', action: () => { try { NS.onReaderRefetch(); } catch (_e) {} } });
+      items.push({ id: 'refetch', icon: 'refresh', label: _t('重新抓取文章'), action: () => { try { NS.onReaderRefetch(); } catch (_e) {} } });
     }
     return items;
   }
@@ -651,16 +666,16 @@
       // v3.3.0：「回到文章列表」排第一，與 App 一致
       const items = [];
       if (!(NS.state && NS.state.readerNoExit)) {
-        items.push({ id: 'reader', icon: 'list', label: '回到文章列表', action: backToFeed });
+        items.push({ id: 'reader', icon: 'list', label: _t('回到文章列表'), action: backToFeed });
       }
-      items.push({ id: 'paged', icon: 'book', label: '切換分頁模式', action: togglePaged });
+      items.push({ id: 'paged', icon: 'book', label: _t('切換分頁模式'), action: togglePaged });
       return items.concat(infoMenuItems(), profileMenuItems());
     }
     return [
-      { id: 'save', icon: 'send', label: '送到 ' + serviceLabelText, action: sendToService },
-      { id: 'paged', icon: 'book', label: '切換分頁模式', action: togglePaged },
+      { id: 'save', icon: 'send', label: _t('送到 {service}', { service: serviceLabelText }), action: sendToService },
+      { id: 'paged', icon: 'book', label: _t('切換分頁模式'), action: togglePaged },
       // v3.1.0：JReader 使用者不列（改用網頁版，popup-core.supportsExtensionReader）
-      ...(extensionReader ? [{ id: 'reader', icon: 'list', label: '進入 Reader', action: openReader }] : [])
+      ...(extensionReader ? [{ id: 'reader', icon: 'list', label: _t('進入 Reader'), action: openReader }] : [])
     ].concat(infoMenuItems(), profileMenuItems());
   }
 
@@ -697,7 +712,7 @@
     return profilesCache.map((p) => ({
       id: 'profile:' + p.name,
       icon: p.name === active ? 'check' : 'layers',
-      label: '設定檔：' + p.name,
+      label: _t('設定檔：{name}', { name: p.name }),
       action: () => applyProfile(p.name)
     }));
   }
@@ -707,13 +722,13 @@
       browser.storage.sync.get({ profiles: [] }).then((s) => {
         const p = PROFILES.find(s && s.profiles, name);
         if (!p) {
-          if (NS.toast) NS.toast.show('找不到設定檔：' + name, { kind: 'error' });
+          if (NS.toast) NS.toast.show(_t('找不到設定檔：{name}', { name }), { kind: 'error' });
           return;
         }
         const state = {};
         state[PROFILES.STATE_KEY] = { name: p.name, draft: {} };
         return browser.storage.local.set(state).then(() => {
-          if (NS.toast) NS.toast.show('設定檔：' + p.name, { kind: 'info' });
+          if (NS.toast) NS.toast.show(_t('設定檔：{name}', { name: p.name }), { kind: 'info' });
         });
       }).catch(() => {});
     } catch (_e) {}
@@ -761,8 +776,8 @@
   // 動態建構 YouTube 選單列（標籤依目前 active 狀態切「啟動 / 關閉」前綴）
   function youtubeMenuItems() {
     return [
-      { id: 'yt-cinema', icon: 'screen', label: (cinemaIsOn() ? '關閉' : '啟動') + '影院模式', action: toggleYtCinema },
-      { id: 'yt-borderless', icon: 'expand', label: (borderlessIsOn() ? '關閉' : '啟動') + '無邊模式', action: toggleYtBorderless }
+      { id: 'yt-cinema', icon: 'screen', label: cinemaIsOn() ? _t('關閉影院模式') : _t('啟動影院模式'), action: toggleYtCinema },
+      { id: 'yt-borderless', icon: 'expand', label: borderlessIsOn() ? _t('關閉無邊模式') : _t('啟動無邊模式'), action: toggleYtBorderless }
     ];
   }
 
@@ -953,19 +968,19 @@
     sheet.className = 'sheet';
     sheet.setAttribute('role', 'dialog');
     sheet.setAttribute('aria-modal', 'true');
-    sheet.setAttribute('aria-label', '設定');
+    sheet.setAttribute('aria-label', _t('設定'));
     const bar = document.createElement('div');
     bar.className = 'bar';
-    bar.textContent = '設定';
+    bar.textContent = _t('設定');
     const done = document.createElement('button');
     done.className = 'done';
     done.type = 'button';
-    done.textContent = '完成';
+    done.textContent = _t('完成');
     done.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); closeSettingsSheet(); });
     bar.appendChild(done);
     const frame = document.createElement('iframe');
     frame.className = 'frame';
-    frame.setAttribute('title', '設定');
+    frame.setAttribute('title', _t('設定'));
     frame.src = url;
     sheet.appendChild(bar);
     sheet.appendChild(frame);
@@ -1286,7 +1301,7 @@
     fIco.appendChild(buildIcon('sliders'));
     const fLabel = document.createElement('span');
     fLabel.className = 'label';
-    fLabel.textContent = '功能選單';
+    fLabel.textContent = _t('功能選單');
     featureItem.appendChild(fIco);
     featureItem.appendChild(fLabel);
     featureItem.addEventListener('click', (e) => {
@@ -1309,7 +1324,7 @@
       sIco.appendChild(buildIcon('gear'));
       const sLabel = document.createElement('span');
       sLabel.className = 'label';
-      sLabel.textContent = '設定';
+      sLabel.textContent = _t('設定');
       sItem.appendChild(sIco);
       sItem.appendChild(sLabel);
       sItem.addEventListener('click', (e) => {
@@ -1332,7 +1347,7 @@
       dIco.appendChild(buildIcon('dashboard'));
       const dLabel = document.createElement('span');
       dLabel.className = 'label';
-      dLabel.textContent = 'JReader 總覽';
+      dLabel.textContent = _t('JReader 總覽');
       dItem.appendChild(dIco);
       dItem.appendChild(dLabel);
       dItem.addEventListener('click', (e) => {

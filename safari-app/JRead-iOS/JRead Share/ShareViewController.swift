@@ -27,15 +27,15 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
     /// preprocess.js / content script 回報的失敗原因 → 卡片文字（UI 文字段末不加句號，硬規則 7）
     static func failureMessage(reason: String, detail: String? = nil) -> String {
         switch reason {
-        case "NO_JREAD": return "這個網頁沒有執行 JRead，請在 Safari 允許 JRead 存取此網站後重新整理再試"
-        case "TIMEOUT": return "讀取頁面內容逾時，請再試一次"
-        case "BUSY": return "上一次分享還在處理，請稍後再試"
-        case "NOT_APPLICABLE_IN_CINEMA": return "影院模式無法送出"
-        case "NO_ARTICLE", "NOT_ACTIVE": return "此頁無法偵測主文，無法送出"
-        case "NO_INPUT": return "沒有收到網頁內容，請從 Safari 分享"
+        case "NO_JREAD": return L10n.t("這個網頁沒有執行 JRead，請在 Safari 允許 JRead 存取此網站後重新整理再試")
+        case "TIMEOUT": return L10n.t("讀取頁面內容逾時，請再試一次")
+        case "BUSY": return L10n.t("上一次分享還在處理，請稍後再試")
+        case "NOT_APPLICABLE_IN_CINEMA": return L10n.t("影院模式無法送出")
+        case "NO_ARTICLE", "NOT_ACTIVE": return L10n.t("此頁無法偵測主文，無法送出")
+        case "NO_INPUT": return L10n.t("沒有收到網頁內容，請從 Safari 分享")
         default:
-            if let detail, !detail.isEmpty { return "讀取頁面內容失敗（\(detail)）" }
-            return "讀取頁面內容失敗"
+            if let detail, !detail.isEmpty { return L10n.t("讀取頁面內容失敗（{detail}）", ["detail": detail]) }
+            return L10n.t("讀取頁面內容失敗")
         }
     }
 
@@ -65,7 +65,7 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
         label.font = .preferredFont(forTextStyle: .body)
         label.textColor = .label
 
-        closeButton.setTitle("關閉", for: .normal)
+        closeButton.setTitle(L10n.t("關閉"), for: .normal)
         closeButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
         closeButton.isHidden = true
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
@@ -88,7 +88,7 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
             stack.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -20)
         ])
 
-        showProgress("讀取頁面內容…")
+        showProgress(L10n.t("讀取頁面內容…"))
         loadInput()
     }
 
@@ -203,7 +203,7 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
     // MARK: - 2. 看不見的送出頁
 
     private func startSend() {
-        showProgress("送出中…")
+        showProgress(L10n.t("送出中…"))
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(schemeHandler, forURLScheme: JReadHostBridge.scheme)
         let ucc = config.userContentController
@@ -241,20 +241,20 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
             case .success(let value):
                 let obj = value as? [String: Any]
                 let ok = (obj?["ok"] as? Bool) == true
-                let message = (obj?["message"] as? String) ?? (ok ? "已送出" : "送出失敗")
+                let message = (obj?["message"] as? String) ?? (ok ? L10n.t("已送出") : L10n.t("送出失敗"))
                 self.finish(ok: ok, message: message)
             case .failure(let error):
-                self.finish(ok: false, message: "送出失敗（\(error.localizedDescription)）")
+                self.finish(ok: false, message: L10n.t("送出失敗（{detail}）", ["detail": error.localizedDescription]))
             }
         }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        finish(ok: false, message: "送出失敗（\(error.localizedDescription)）")
+        finish(ok: false, message: L10n.t("送出失敗（{detail}）", ["detail": error.localizedDescription]))
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        finish(ok: false, message: "送出失敗（\(error.localizedDescription)）")
+        finish(ok: false, message: L10n.t("送出失敗（{detail}）", ["detail": error.localizedDescription]))
     }
 
     // MARK: - 3. bridge
@@ -277,5 +277,37 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
         guard JReadHostBridge.isTrusted(message), let body = message.body as? [String: Any],
               (body["type"] as? String) == "progress", let text = body["text"] as? String, !text.isEmpty else { return }
         showProgress(text)
+    }
+}
+
+// MARK: - 介面多語系（v3.16.0）
+//
+// 與 JRead 網頁端（jread/lib/i18n.js）同一套規則：繁中字串本身是鍵、英文查表，查不到退回繁中。
+// 語言判定在 AppSyncStore.uiLanguage()（App Group 鏡像的 uiLanguage＋系統語言，與 App 說明頁共用）。
+// 原生字串只有分享面板用到，字典放這裡、不另開共用檔
+enum L10n {
+    static let en: [String: String] = [
+        "這個網頁沒有執行 JRead，請在 Safari 允許 JRead 存取此網站後重新整理再試": "JRead isn't running on this page. Allow JRead to access this website in Safari, then reload and try again",
+        "讀取頁面內容逾時，請再試一次": "Reading the page timed out. Please try again",
+        "上一次分享還在處理，請稍後再試": "The previous share is still in progress. Please try again later",
+        "影院模式無法送出": "Can't send in cinema mode",
+        "此頁無法偵測主文，無法送出": "Couldn't find the article on this page, so it can't be sent",
+        "沒有收到網頁內容，請從 Safari 分享": "No page content received. Share from Safari",
+        "讀取頁面內容失敗（{detail}）": "Couldn't read the page ({detail})",
+        "讀取頁面內容失敗": "Couldn't read the page",
+        "關閉": "Close",
+        "讀取頁面內容…": "Reading page…",
+        "送出中…": "Sending…",
+        "已送出": "Sent",
+        "送出失敗": "Couldn't send",
+        "送出失敗（{detail}）": "Couldn't send ({detail})"
+    ]
+
+    static let lang: String = AppSyncStore.uiLanguage()
+
+    static func t(_ zh: String, _ params: [String: String] = [:]) -> String {
+        var s = (lang == "en" ? en[zh] : nil) ?? zh
+        for (k, v) in params { s = s.replacingOccurrences(of: "{\(k)}", with: v) }
+        return s
     }
 }

@@ -18,10 +18,15 @@ if (typeof importScripts === 'function') {
   try { importScripts('/lib/instapaper-keys.js'); } catch (_) { /* 無金鑰檔 */ }
   importScripts('/lib/instapaper.js');
   importScripts('/lib/logger.js');
+  // v3.16.0：介面多語系——toast / 錯誤訊息走 _t()（popup-core 的送出訊息也是）
+  importScripts('/lib/i18n.js');
   importScripts('/popup/popup-core.js');
   importScripts('/content/settings-defaults.js');
   importScripts('/lib/app-sync.js');
 }
+
+// v3.16.0：介面多語系（lib/i18n.js；沒載入時退回繁中）。toast 文字在這裡翻好再送去 content
+function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
 // ---- 除錯記錄（v1.8.0）--------------------------------------------------
 // lib/logger.js 的開關來自 settings.debugLog（storage.sync）。SW 隨時可能被終止
@@ -742,9 +747,10 @@ async function sendToReadwiseFromCommand(tabId) {
       reason, stage: err && err.jreadStage, elapsedMs: Date.now() - startedAt
     }, 'error');
     const { SAVE_PROGRESS_TOAST_ID } = self.__JReadPopup || {};
+    // jreadStage 在 raceTimeout 呼叫處已用 _t 翻好
     const message = (err && err.jreadStage)
-      ? `送出失敗（${err.jreadStage}逾時）`
-      : `送出失敗（${reason || '內部錯誤'}）`;
+      ? _t('送出失敗（{stage}逾時）', { stage: err.jreadStage })
+      : _t('送出失敗（{reason}）', { reason: reason || _t('內部錯誤') });
     browser.tabs.sendMessage(tabId, {
       type: 'SHOW_TOAST',
       payload: { message, kind: 'error', id: SAVE_PROGRESS_TOAST_ID || 'jread-save' }
@@ -783,7 +789,7 @@ async function runSendToServiceFlow(tabId, startedAt) {
   // 1. 確認 reader mode 啟動；未啟動則先 toggle
   let state;
   try {
-    state = await raceTimeout(sendMessage(tabId, { type: 'GET_READER_STATE' }), MSG_TIMEOUT_MS.state, '狀態查詢');
+    state = await raceTimeout(sendMessage(tabId, { type: 'GET_READER_STATE' }), MSG_TIMEOUT_MS.state, _t('狀態查詢'));
   } catch {
     // content script 未注入（chrome:// / Web Store 等）→ 嘗試 inject + toggle
     state = null;
@@ -822,7 +828,7 @@ async function runSendToServiceFlow(tabId, startedAt) {
     for (let waited = 0; waited < 4000; waited += 200) {
       await new Promise(r => setTimeout(r, 200));
       try {
-        const s = await raceTimeout(sendMessage(tabId, { type: 'GET_READER_STATE' }), MSG_TIMEOUT_MS.state, '狀態查詢');
+        const s = await raceTimeout(sendMessage(tabId, { type: 'GET_READER_STATE' }), MSG_TIMEOUT_MS.state, _t('狀態查詢'));
         if (s && s.active) break;
       } catch { /* content script 尚未就緒——繼續輪詢 */ }
     }
@@ -841,25 +847,25 @@ async function runSendToServiceFlow(tabId, startedAt) {
     settings = await browser.storage.sync.get(self.__JReadPopup.saveSettingsQuery());
   } catch {
     logSave('讀取設定失敗', { elapsedMs: since() }, 'error');
-    showToast('無法讀取設定，請稍後再試', 'error');
+    showToast(_t('無法讀取設定，請稍後再試'), 'error');
     return;
   }
 
   // 2. 抽 reader card payload
   let extracted;
   try {
-    extracted = await raceTimeout(sendMessage(tabId, { type: 'EXTRACT_READER_HTML', service: settings.storageService }), MSG_TIMEOUT_MS.extract, '內容抽取');
+    extracted = await raceTimeout(sendMessage(tabId, { type: 'EXTRACT_READER_HTML', service: settings.storageService }), MSG_TIMEOUT_MS.extract, _t('內容抽取'));
   } catch (err) {
     logSave('抽取訊息往返失敗', {
       timeout: !!(err && err.jreadStage), reason: String((err && err.message) || err).slice(0, 60),
       elapsedMs: since()
     }, 'error');
-    showToast(err && err.jreadStage ? '無法取得頁面內容（逾時）' : '無法取得頁面內容', 'error');
+    showToast(err && err.jreadStage ? _t('無法取得頁面內容（逾時）') : _t('無法取得頁面內容'), 'error');
     return;
   }
   if (!extracted || !extracted.ok) {
     logSave('抽取失敗', { reason: extracted && extracted.reason, elapsedMs: since() }, 'error');
-    showToast('閱讀模式未啟動', 'error');
+    showToast(_t('閱讀模式未啟動'), 'error');
     return;
   }
   {

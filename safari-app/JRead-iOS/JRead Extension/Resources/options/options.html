@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-jread-i18n>
 <head>
   <meta charset="UTF-8">
   <!-- v0.7.223：無 viewport meta 時 iOS 用 980px 預設 layout viewport
@@ -890,15 +890,27 @@
   </nav>
 
   <section class="tab-panel" id="panel-reading" data-tab-panel="reading" role="tabpanel" aria-labelledby="tab-reading">
+    <!-- v3.16.0：介面語言（Jimmy 2026-12-02：跟隨系統＋可手動改）。值＝settings.uiLanguage（auto / zh-TW / en），
+         判定與重載在 lib/i18n.js。兩個語言名稱本身不翻 -->
+    <div class="field">
+      <label for="uiLanguage">介面語言</label>
+      <span class="desc">預設跟隨瀏覽器或系統語言：中文顯示繁體中文，其他語言顯示英文</span>
+      <select id="uiLanguage">
+        <option value="auto">自動（跟隨系統）</option>
+        <option value="zh-TW" lang="zh-Hant" data-i18n-ignore>繁體中文</option>
+        <option value="en" lang="en" data-i18n-ignore>English</option>
+      </select>
+    </div>
+
     <div class="field">
       <label for="positionMemoryDays">閱讀位置記憶</label>
-      <span class="desc">離開閱讀模式時記住閱讀位置，再進入閱讀模式自動回到上次位置。預設記憶 <strong>3 天</strong>、最長 <strong>7 天</strong>；<strong>0 = 停用</strong></span>
+      <span class="desc" data-i18n>離開閱讀模式時記住閱讀位置，再進入閱讀模式自動回到上次位置。預設記憶 <strong>3 天</strong>、最長 <strong>7 天</strong>；<strong>0 = 停用</strong></span>
       <input type="number" id="positionMemoryDays" min="0" max="7" step="1">
     </div>
 
     <div class="field">
       <label>閱讀進度條樣式</label>
-      <span class="desc">閱讀模式頂端那條進度指示。它疊在捲動的內容上，底下可能是任何顏色的圖片或區塊，所以純色細線在同色系背景上會看不見。<strong>漸層</strong>（預設）條子自身同時含亮青與深靛，任何底色最多吃掉一端；<strong>細線</strong>是 v1.7.52 以前的純色樣式；<strong>描邊</strong>加一圈深淺雙色輪廓，深底靠白邊、淺底靠黑邊；<strong>描邊＋軌道</strong>連未讀段也有底色；<strong>加高</strong>加厚到 5px 並加投影。翻頁模式沒有頂端進度條，看的是底部頁碼</span>
+      <span class="desc" data-i18n>閱讀模式頂端那條進度指示。它疊在捲動的內容上，底下可能是任何顏色的圖片或區塊，所以純色細線在同色系背景上會看不見。<strong>漸層</strong>（預設）條子自身同時含亮青與深靛，任何底色最多吃掉一端；<strong>細線</strong>是 v1.7.52 以前的純色樣式；<strong>描邊</strong>加一圈深淺雙色輪廓，深底靠白邊、淺底靠黑邊；<strong>描邊＋軌道</strong>連未讀段也有底色；<strong>加高</strong>加厚到 5px 並加投影。翻頁模式沒有頂端進度條，看的是底部頁碼</span>
       <div class="size-options" id="progressBarStyle" role="radiogroup" aria-label="閱讀進度條樣式">
         <label><input type="radio" name="progressBarStyle" value="gradient"><span>漸層</span></label>
         <label><input type="radio" name="progressBarStyle" value="hairline"><span>細線</span></label>
@@ -933,12 +945,12 @@
       <input type="checkbox" id="editModeEnabled">
       <label for="editModeEnabled">
         編輯模式
-        <span class="desc">工具列圖示選單顯示「移除雜訊」按鈕，手動點掉 cleaner 漏網的雜訊段落（誤刪按 <strong>Cmd/Ctrl+Z</strong>，重整即復原）。關閉則隱藏該按鈕</span>
+        <span class="desc" data-i18n>工具列圖示選單顯示「移除雜訊」按鈕，手動點掉 cleaner 漏網的雜訊段落（誤刪按 <strong>Cmd/Ctrl+Z</strong>，重整即復原）。關閉則隱藏該按鈕</span>
       </label>
     </div>
 
     <h2 class="section-heading" data-app-hide>自動啟動網域</h2>
-    <p class="section-desc" data-app-hide>
+    <p class="section-desc" data-app-hide data-i18n>
       符合以下網域時，頁面載入即自動進入閱讀模式。<strong>一行一個網域</strong>。<code>abc.com</code> 會涵蓋 <code>www.abc.com</code> 與所有子網域；<code>www.abc.com</code> 只匹配 <code>www.abc.com</code> 本身（不含 <code>123.abc.com</code>）。也可在工具列圖示選單用「此網域自動啟動」開關快速加入目前網域
     </p>
     <textarea data-app-hide id="autoEnableDomains" spellcheck="false" autocomplete="off" placeholder="abc.com&#10;news.example.org"></textarea>
@@ -956,7 +968,7 @@
 
     <div class="field" data-app-hide>
       <label for="spaceScrollRatio">按 space 鍵行為設定</label>
-      <span class="desc">捲動閱讀模式時，按 <strong>space</strong> 鍵每次前進一個段落（<strong>shift+space</strong> 回上一段），畫面中段落超過此處比例即平滑捲回螢幕頂端。預設 <strong>50%</strong>，<strong>0 = 停用</strong>（整頁捲動）</span>
+      <span class="desc" data-i18n>捲動閱讀模式時，按 <strong>space</strong> 鍵每次前進一個段落（<strong>shift+space</strong> 回上一段），畫面中段落超過此處比例即平滑捲回螢幕頂端。預設 <strong>50%</strong>，<strong>0 = 停用</strong>（整頁捲動）</span>
       <input type="number" id="spaceScrollRatio" min="0" max="90" step="5">
     </div>
 
@@ -964,7 +976,7 @@
       <input type="checkbox" id="idleCursorHide">
       <label for="idleCursorHide">
         滑鼠閒置時隱藏游標
-        <span class="desc">閱讀模式下滑鼠停著不動 <strong>2 秒</strong>後隱藏游標，移動或點擊立刻回來。捲動不算移動，所以用滾輪或 space 鍵讀時游標會一直隱藏；觸控裝置沒有游標，此設定不影響</span>
+        <span class="desc" data-i18n>閱讀模式下滑鼠停著不動 <strong>2 秒</strong>後隱藏游標，移動或點擊立刻回來。捲動不算移動，所以用滾輪或 space 鍵讀時游標會一直隱藏；觸控裝置沒有游標，此設定不影響</span>
       </label>
     </div>
 
@@ -973,20 +985,20 @@
       <input type="checkbox" id="mouseRevealButtons">
       <label for="mouseRevealButtons">
         滑鼠移動浮現按鈕
-        <span class="desc">Reader 與 JReader 網頁版讀文章時，滑鼠一動就顯示齒輪、文章資訊、回到列表這些按鈕，停 <strong>2 秒</strong>收起。關閉時點一下畫面才顯示；觸控裝置不影響</span>
+        <span class="desc" data-i18n>Reader 與 JReader 網頁版讀文章時，滑鼠一動就顯示齒輪、文章資訊、回到列表這些按鈕，停 <strong>2 秒</strong>收起。關閉時點一下畫面才顯示；觸控裝置不影響</span>
       </label>
     </div>
 
     <h2 class="section-heading" data-app-hide>快速鍵</h2>
-    <p class="section-desc intro-desktop" data-app-hide>
+    <p class="section-desc intro-desktop" data-app-hide data-i18n>
       點欄位後直接按下想要的組合鍵（需包含 <strong>⌥ Option</strong> 或 <strong>⌃ Control</strong>，按 <strong>ESC</strong> 取消錄製）。自訂鍵由 JRead 在頁面內攔截；內建預設鍵仍然有效；位址列輸入中時自訂鍵收不到按鍵（預設鍵不受此限）
     </p>
-    <p class="section-desc intro-safari" data-app-hide>
+    <p class="section-desc intro-safari" data-app-hide data-i18n>
       點欄位後直接按下想要的組合鍵（Safari 需用 <strong>⌃ Control</strong> 組合，按 <strong>ESC</strong> 取消錄製）。<strong>⌥ Option／⌘ Command 組合會被 Safari 系統層攔截、傳不到網頁</strong>，自訂鍵一定要含 ⌃ Control。<strong>iOS / iPadOS 沒有瀏覽器層快速鍵設定，外接鍵盤請在這裡自訂。</strong>內建預設鍵仍然有效
     </p>
     <div class="field" data-app-hide>
       <label>切換純閱讀模式</label>
-      <span class="desc">內建預設 <strong>⌥R</strong></span>
+      <span class="desc" data-i18n>內建預設 <strong>⌥R</strong></span>
       <div class="shortcut-controls">
         <button type="button" class="shortcut-recorder" id="sc-toggle-reader-mode" data-command="toggle-reader-mode"></button>
         <button type="button" class="shortcut-clear" id="sc-clear-toggle-reader-mode" data-command="toggle-reader-mode" title="還原預設">✕</button>
@@ -994,7 +1006,7 @@
     </div>
     <div class="field" data-app-hide>
       <label>送到稍後閱讀服務</label>
-      <span class="desc">送到你選的稍後閱讀服務（Readwise / Instapaper）。內建預設 <strong>⌥⇧R</strong></span>
+      <span class="desc" data-i18n>送到你選的稍後閱讀服務（Readwise / Instapaper）。內建預設 <strong>⌥⇧R</strong></span>
       <div class="shortcut-controls">
         <button type="button" class="shortcut-recorder" id="sc-send-to-readwise" data-command="send-to-readwise"></button>
         <button type="button" class="shortcut-clear" id="sc-clear-send-to-readwise" data-command="send-to-readwise" title="還原預設">✕</button>
@@ -1002,7 +1014,7 @@
     </div>
     <div class="field" data-app-hide>
       <label>切換 YouTube 無邊模式</label>
-      <span class="desc">內建預設 <strong>⌥Y</strong></span>
+      <span class="desc" data-i18n>內建預設 <strong>⌥Y</strong></span>
       <div class="shortcut-controls">
         <button type="button" class="shortcut-recorder" id="sc-toggle-youtube-borderless" data-command="toggle-youtube-borderless"></button>
         <button type="button" class="shortcut-clear" id="sc-clear-toggle-youtube-borderless" data-command="toggle-youtube-borderless" title="還原預設">✕</button>
@@ -1010,7 +1022,7 @@
     </div>
     <div class="field" data-app-hide>
       <label>切換翻頁模式</label>
-      <span class="desc">閱讀模式未啟動時會直接以翻頁模式進入。內建預設 <strong>⌥P</strong></span>
+      <span class="desc" data-i18n>閱讀模式未啟動時會直接以翻頁模式進入。內建預設 <strong>⌥P</strong></span>
       <div class="shortcut-controls">
         <button type="button" class="shortcut-recorder" id="sc-toggle-paged-mode" data-command="toggle-paged-mode"></button>
         <button type="button" class="shortcut-clear" id="sc-clear-toggle-paged-mode" data-command="toggle-paged-mode" title="還原預設">✕</button>
@@ -1028,7 +1040,7 @@
         <input type="checkbox" id="floatingIcon">
         <label for="floatingIcon">
           懸浮按鈕
-          <span class="desc">左下角常駐的 J 按鈕：<strong>點一下</strong>切換閱讀模式、<strong>長按</strong>開選單，按住拖動可沿左緣上下移動</span>
+          <span class="desc" data-i18n>左下角常駐的 J 按鈕：<strong>點一下</strong>切換閱讀模式、<strong>長按</strong>開選單，按住拖動可沿左緣上下移動</span>
         </label>
       </div>
 
@@ -1105,7 +1117,7 @@
            v3.7.1：從「閱讀」搬到這裡、只在儲存服務是 JReader 時顯示（Jimmy 2026-11-26；只有 JReader 文章列表有這些卡片） -->
       <div class="field">
         <label for="feedFontScale">文章列表字級</label>
-        <span class="desc">JReader 文章列表卡片的標題、資訊列、摘要一起縮放。預設 <strong>100%</strong>，範圍 80–150%；字型跟著閱讀模式的中文字型</span>
+        <span class="desc" data-i18n>JReader 文章列表卡片的標題、資訊列、摘要一起縮放。預設 <strong>100%</strong>，範圍 80–150%；字型跟著閱讀模式的中文字型</span>
         <input type="number" id="feedFontScale" min="80" max="150" step="10">
       </div>
 
@@ -1133,7 +1145,7 @@
       <!-- Readwise 憑證（storageService=readwise 時顯示） -->
       <div class="field" data-service-block="readwise">
         <label for="readwiseToken">Readwise Access Token</label>
-        <span class="desc">空白 = 不啟用。Token 從 <a href="https://readwise.io/access_token" target="_blank" rel="noopener">readwise.io/access_token</a> 取得</span>
+        <span class="desc" data-i18n>空白 = 不啟用。Token 從 <a href="https://readwise.io/access_token" target="_blank" rel="noopener">readwise.io/access_token</a> 取得</span>
         <div class="readwise-token-control">
           <div class="readwise-token-row">
             <input type="password" id="readwiseToken" autocomplete="off" spellcheck="false" placeholder="貼上 token">
@@ -1177,7 +1189,7 @@
         <input type="checkbox" id="readwiseSummary">
         <label for="readwiseSummary">
           送出時自動產生摘要
-          <span class="desc">送出時用下方選的 AI 先產生<strong>文章摘要</strong>一起送到你選的稍後閱讀服務。需填入該 AI 的 API key 才會生效；產生失敗時照常送出</span>
+          <span class="desc" data-i18n>送出時用下方選的 AI 先產生<strong>文章摘要</strong>一起送到你選的稍後閱讀服務。需填入該 AI 的 API key 才會生效；產生失敗時照常送出</span>
         </label>
       </div>
       <!-- v3.13.0：AI 供應商（摘要與 JReader AI 搜尋共用）。四家各存一把 key 與模型名，切換只換顯示哪一組 -->
@@ -1203,7 +1215,7 @@
           <span class="token-test-result" data-ai-test-result="gemini"></span>
         </div>
         <label for="geminiModel" style="margin-top:12px">模型</label>
-        <span class="desc">空白＝用預設的 <strong>gemini-flash-lite-latest</strong>；新模型推出時直接貼上模型名稱</span>
+        <span class="desc" data-i18n>空白＝用預設的 <strong>gemini-flash-lite-latest</strong>；新模型推出時直接貼上模型名稱</span>
         <input type="text" id="geminiModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="gemini-flash-lite-latest">
       </div>
       <div class="field" data-ai-block="claude" hidden>
@@ -1217,7 +1229,7 @@
           <span class="token-test-result" data-ai-test-result="claude"></span>
         </div>
         <label for="claudeModel" style="margin-top:12px">模型</label>
-        <span class="desc">空白＝用預設的 <strong>claude-haiku-5-5</strong>；新模型推出時直接貼上模型名稱</span>
+        <span class="desc" data-i18n>空白＝用預設的 <strong>claude-haiku-5-5</strong>；新模型推出時直接貼上模型名稱</span>
         <input type="text" id="claudeModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="claude-haiku-5-5">
       </div>
       <div class="field" data-ai-block="openai" hidden>
@@ -1231,7 +1243,7 @@
           <span class="token-test-result" data-ai-test-result="openai"></span>
         </div>
         <label for="openaiModel" style="margin-top:12px">模型</label>
-        <span class="desc">空白＝用預設的 <strong>gpt-6-luna</strong>；新模型推出時直接貼上模型名稱</span>
+        <span class="desc" data-i18n>空白＝用預設的 <strong>gpt-6-luna</strong>；新模型推出時直接貼上模型名稱</span>
         <input type="text" id="openaiModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="gpt-6-luna">
       </div>
       <div class="field" data-ai-block="compatible" hidden>
@@ -1249,7 +1261,7 @@
           <span class="token-test-result" data-ai-test-result="compatible"></span>
         </div>
         <label for="compatModel" style="margin-top:12px">模型</label>
-        <span class="desc"><strong>必填</strong>，填服務商提供的模型名稱，例如 deepseek-chat</span>
+        <span class="desc" data-i18n><strong>必填</strong>，填服務商提供的模型名稱，例如 deepseek-chat</span>
         <input type="text" id="compatModel" class="ai-model-input" autocomplete="off" spellcheck="false" placeholder="模型名稱">
       </div>
     </div>
@@ -1338,7 +1350,7 @@
 
   <section class="tab-panel" id="panel-about" data-tab-panel="about" role="tabpanel" aria-labelledby="tab-about" hidden>
     <h2 class="section-heading" data-app-hide>YouTube 模式</h2>
-    <p class="section-desc" data-app-hide>
+    <p class="section-desc" data-app-hide data-i18n>
       在 YouTube 影片頁開啟 JRead 視窗時，除了一般的「切換閱讀模式」按鈕之外，還會多出兩種觀影專用模式。請依場景擇一使用，<strong>啟動後按 <code>ESC</code> 即可退出</strong>。影院模式跟一般閱讀模式共用 <code>Alt+R</code> 快速鍵——在 YouTube 影片頁按下會自動切到影院模式；無邊模式內建預設鍵 <code>Alt+Y</code>，也可在「操作」分頁的「快速鍵」區自訂（Chrome 亦可到 <code>chrome://extensions/shortcuts</code> 設瀏覽器層快速鍵）
     </p>
 
@@ -1354,16 +1366,17 @@
 
     <section class="license">
       <h2 class="section-heading">授權資訊</h2>
-      <p>JRead 採用 <strong>Elastic License 2.0 (ELv2)</strong> 授權</p>
-      <p>你可以自由查看原始碼、學習、修改、自己使用，但<strong>不能把 JRead（或改寫版本）包成服務拿去賣</strong></p>
-      <p class="note">完整條款請見擴充功能目錄內的 LICENSE 檔案，或參閱 <a href="https://www.elastic.co/licensing/elastic-license" target="_blank" rel="noopener">Elastic License 2.0 官方全文</a></p>
-      <p class="author">作者：Jimmy Su　・　Twitter (X)：<a href="https://x.com/jimmy_su" target="_blank" rel="noopener">@jimmy_su</a></p>
+      <p data-i18n>JRead 採用 <strong>Elastic License 2.0 (ELv2)</strong> 授權</p>
+      <p data-i18n>你可以自由查看原始碼、學習、修改、自己使用，但<strong>不能把 JRead（或改寫版本）包成服務拿去賣</strong></p>
+      <p class="note" data-i18n>完整條款請見擴充功能目錄內的 LICENSE 檔案，或參閱 <a href="https://www.elastic.co/licensing/elastic-license" target="_blank" rel="noopener">Elastic License 2.0 官方全文</a></p>
+      <p class="author" data-i18n>作者：Jimmy Su　・　Twitter (X)：<a href="https://x.com/jimmy_su" target="_blank" rel="noopener">@jimmy_su</a></p>
     </section>
   </section>
 
   <p class="footer-easter-egg">No coding skills were harmed in the making of this shit.</p>
   </div>
 
+  <script src="../lib/i18n.js"></script>
   <script src="../content/settings-defaults.js"></script>
   <script src="../content/domain-match.js"></script>
   <script src="../content/shortcut-utils.js"></script>

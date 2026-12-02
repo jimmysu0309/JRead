@@ -5,6 +5,9 @@
 // 頁面設定直接寫入 browser.storage.sync，content script 透過
 // browser.storage.onChanged 即時套用（不需要額外訊息協定）。
 
+// v3.16.0：介面多語系（lib/i18n.js；沒載入時退回繁中）。靜態文字由 i18n.js 自動換，這裡只管 JS 寫入的字
+function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
 const versionEl = document.getElementById('version');
 const statusEl = document.getElementById('status');
 const toggleBtn = document.getElementById('toggle-btn');
@@ -215,14 +218,14 @@ browser.storage.sync.get({ customShortcuts: DEFAULT_SETTINGS.customShortcuts }).
   // 條件一致）的主 toggle 通道是 3 指輕點、不是鍵盤——footer 提示改顯示
   // 手勢，優先於自訂鍵 / browser 指派（觸控恆可用，外接鍵盤未必在）。
   if (PLATFORM.supportsThreeFingerTap(navigator.maxTouchPoints)) {
-    shortcutEl.textContent = '三指輕點：切換純閱讀';
+    shortcutEl.textContent = _t('三指輕點：切換純閱讀');
     return;
   }
   const SCU = window.__JReadShortcuts;
   const table = SCU.sanitizeTable(v && v.customShortcuts);
   const custom = table['toggle-reader-mode'];
   if (custom) {
-    shortcutEl.textContent = `快速鍵：${SCU.format(custom)}`;
+    shortcutEl.textContent = _t('快速鍵：{key}', { key: SCU.format(custom) });
     return;
   }
   // v0.8.164：browser.commands.getAll 原生 Promise（reject → 隱藏整列）。
@@ -231,8 +234,8 @@ browser.storage.sync.get({ customShortcuts: DEFAULT_SETTINGS.customShortcuts }).
       const cmd = (commands || []).find(c => c.name === 'toggle-reader-mode');
       const shortcut = cmd && cmd.shortcut;
       shortcutEl.textContent = shortcut
-        ? `快速鍵：${shortcut}`
-        : '快速鍵未設定——可在進階設定錄製';
+        ? _t('快速鍵：{key}', { key: shortcut })
+        : _t('快速鍵未設定——可在進階設定錄製');
     }).catch(() => { shortcutEl.hidden = true; });
   } else {
     shortcutEl.hidden = true;
@@ -339,7 +342,7 @@ function render(settings) {
       // 不可自訂：顯示跟隨中文字型的狀態（系統預設 / 等寬）
       latinFontSelect.disabled = true;
       const followOpt = latinFontSelect.querySelector('option[value="__follow"]');
-      if (followOpt) followOpt.textContent = ff === FONT_STACKS.mono ? '等寬' : '系統預設';
+      if (followOpt) followOpt.textContent = ff === FONT_STACKS.mono ? _t('等寬') : _t('系統預設');
       latinFontSelect.value = '__follow';
     }
     // value 對不到 option（外部寫入怪值）時 fall back 顯示「自動」
@@ -774,7 +777,7 @@ function renderProfiles(settings) {
       // 那列仍在——選它 = 放棄調整、回到已儲存的那組
       const mod = document.createElement('option');
       mod.value = PROFILE_MODIFIED;
-      mod.textContent = p.name + '（已修改）';
+      mod.textContent = _t('{name}（已修改）', { name: p.name });
       profileSelect.appendChild(mod);
     }
     const opt = document.createElement('option');
@@ -786,18 +789,18 @@ function renderProfiles(settings) {
   if (profileSelect.value === '') profileSelect.value = PROFILE_CUSTOM;
   if (profileDeleteBtn) {
     profileDeleteBtn.disabled = !st.profile;
-    profileDeleteBtn.textContent = '刪除';
+    profileDeleteBtn.textContent = _t('刪除');
   }
   if (profileSaveBtn) {
     // 有未存回的調整 → 「更新」（一鍵存回原設定檔）；其餘 → 「儲存」（命名存新的一組）
     const full = !st.modified && list.length >= PROFILES.MAX;
     profileSaveBtn.disabled = full;
-    profileSaveBtn.textContent = st.modified ? '更新' : '儲存';
+    profileSaveBtn.textContent = st.modified ? _t('更新') : _t('儲存');
     profileSaveBtn.title = full
-      ? '最多 ' + PROFILES.MAX + ' 組，請先刪除一組'
+      ? _t('最多 {max} 組，請先刪除一組', { max: PROFILES.MAX })
       : st.modified
-        ? '用目前的調整更新「' + st.name + '」'
-        : '把目前這組版面設定存成新的設定檔';
+        ? _t('用目前的調整更新「{name}」', { name: st.name })
+        : _t('把目前這組版面設定存成新的設定檔');
   }
 }
 
@@ -805,7 +808,7 @@ function exitProfileDeleteConfirm() {
   if (profileDeleteConfirmTimer) { clearTimeout(profileDeleteConfirmTimer); profileDeleteConfirmTimer = null; }
   if (profileDeleteBtn && profileDeleteBtn.classList.contains('confirming')) {
     profileDeleteBtn.classList.remove('confirming');
-    profileDeleteBtn.textContent = '刪除';
+    profileDeleteBtn.textContent = _t('刪除');
   }
 }
 
@@ -821,10 +824,10 @@ function beginProfileNaming() {
   profileSelect.hidden = true;
   profileNameInput.hidden = false;
   profileNameInput.value = '';
-  profileSaveBtn.textContent = '確定';
-  profileSaveBtn.title = '以這個名稱儲存';
+  profileSaveBtn.textContent = _t('確定');
+  profileSaveBtn.title = _t('以這個名稱儲存');
   profileDeleteBtn.disabled = false;
-  profileDeleteBtn.textContent = '取消';
+  profileDeleteBtn.textContent = _t('取消');
   profileNameInput.focus();
 }
 
@@ -876,7 +879,7 @@ if (PROFILES && profileSelect && profileSaveBtn && profileDeleteBtn && profileNa
     if (!st.profile) return;
     if (!profileDeleteBtn.classList.contains('confirming')) {
       profileDeleteBtn.classList.add('confirming');
-      profileDeleteBtn.textContent = '確定？';
+      profileDeleteBtn.textContent = _t('確定？');
       profileDeleteConfirmTimer = setTimeout(exitProfileDeleteConfirm, 3000);
       return;
     }
@@ -929,7 +932,7 @@ async function getActiveTabId() {
 toggleBtn.addEventListener('click', async () => {
   const tabId = await getActiveTabId();
   if (typeof tabId !== 'number') {
-    statusEl.textContent = '無法取得當前分頁';
+    statusEl.textContent = _t('無法取得當前分頁');
     statusEl.hidden = false;
     return;
   }
@@ -1117,8 +1120,8 @@ async function updateSendButtonLabel() {
   try {
     const service = await getStorageService();
     const label = window.__JReadPopup.serviceLabel(service);
-    readwiseBtn.textContent = '送到 ' + label;
-    readwiseBtn.title = '把當前 reader card 內容送到 ' + label;
+    readwiseBtn.textContent = _t('送到 {label}', { label });
+    readwiseBtn.title = _t('把當前 reader card 內容送到 {label}', { label });
   } catch (_) { /* 讀取失敗保留 HTML 預設文字 */ }
 }
 
@@ -1162,7 +1165,7 @@ async function refreshPopupForActiveTab() {
   const tabId = await getActiveTabId();
   if (typeof tabId !== 'number') {
     // 無有效分頁 = 沒有可啟動的閱讀模式，toggle 文字回到「啟動」態（off）。
-    toggleBtn.textContent = '啟動閱讀模式';
+    toggleBtn.textContent = _t('啟動閱讀模式');
     readwiseBtn.hidden = true;
     editBtn.hidden = true;
     borderlessBtn.hidden = true;
@@ -1192,9 +1195,9 @@ async function refreshPopupForActiveTab() {
     const readerHostPage = !!(res && res.readerHostPage);
     if (readerHostPage) {
       if (siteMode === 'youtube-cinema') {
-        toggleBtn.textContent = cinemaActive ? '退出影院模式' : '啟動影院模式';
+        toggleBtn.textContent = cinemaActive ? _t('退出影院模式') : _t('啟動影院模式');
       } else {
-        toggleBtn.textContent = active ? '退出閱讀模式' : '啟動閱讀模式';
+        toggleBtn.textContent = active ? _t('退出閱讀模式') : _t('啟動閱讀模式');
       }
       readerBtn.hidden = true;
       readwiseBtn.hidden = true;
@@ -1207,15 +1210,15 @@ async function refreshPopupForActiveTab() {
     //（已啟動 → 「退出閱讀模式」、未啟動 → 「啟動閱讀模式」），與影院模式按鈕
     // 同一套狀態化詞彙——使用者一眼看出按下去會進還是出。
     if (siteMode === 'youtube-cinema') {
-      toggleBtn.textContent = cinemaActive ? '退出影院模式' : '啟動影院模式';
+      toggleBtn.textContent = cinemaActive ? _t('退出影院模式') : _t('啟動影院模式');
     } else {
-      toggleBtn.textContent = active ? '退出閱讀模式' : '啟動閱讀模式';
+      toggleBtn.textContent = active ? _t('退出閱讀模式') : _t('啟動閱讀模式');
     }
     // v0.7.134：無邊模式按鈕——YouTube watch 頁才露出（與 cinema 完全獨立、
     // 兩者可同時 toggle）。按鈕文字依 borderless 自己的 active 狀態切換。
     if (siteMode === 'youtube-cinema') {
       borderlessBtn.hidden = false;
-      borderlessBtn.textContent = borderlessActive ? '退出無邊模式' : '啟動無邊模式';
+      borderlessBtn.textContent = borderlessActive ? _t('退出無邊模式') : _t('啟動無邊模式');
     } else {
       borderlessBtn.hidden = true;
     }
@@ -1224,7 +1227,7 @@ async function refreshPopupForActiveTab() {
     // 已啟動「完成編輯」。v0.8.109：另受 options editModeEnabled 開關 gate。
     if (active && !cinemaActive && await isEditModeEnabled()) {
       editBtn.hidden = false;
-      editBtn.textContent = editModeActive ? '完成編輯' : '編輯模式：移除雜訊';
+      editBtn.textContent = editModeActive ? _t('完成編輯') : _t('編輯模式：移除雜訊');
     } else {
       editBtn.hidden = true;
     }
@@ -1239,7 +1242,7 @@ async function refreshPopupForActiveTab() {
   } catch (_) {
     // content script 未注入（禁注入頁 / 尚未載入）= reader mode 必為 off，
     // toggle 文字回到「啟動」態（按下去會走 inject fallback 嘗試進入）。
-    toggleBtn.textContent = '啟動閱讀模式';
+    toggleBtn.textContent = _t('啟動閱讀模式');
     // v3.4.9：http(s) 頁（只是 content script 還沒注入）照樣露出送出鈕，按下去重注入後送
     readerActiveForSend = false;
     readwiseBtn.hidden = !(await getActiveTabUrlInfo()) || !(await hasActiveServiceCredentials());
@@ -1289,7 +1292,7 @@ async function sendCurrentPageFromPopup() {
   const P = window.__JReadPopup;
   const tabId = await getActiveTabId();
   if (typeof tabId !== 'number') {
-    setReadwiseStatus('無法取得當前分頁', 'err');
+    setReadwiseStatus(_t('無法取得當前分頁'), 'err');
     return;
   }
 
@@ -1306,7 +1309,7 @@ async function sendCurrentPageFromPopup() {
       executeScript: (opts) => browser.scripting.executeScript(opts)
     });
     if (!r.ok || !(r.res && r.res.ok)) {
-      setReadwiseStatus('無法取得頁面內容（請重新整理頁面）', 'err');
+      setReadwiseStatus(_t('無法取得頁面內容（請重新整理頁面）'), 'err');
       return;
     }
     closePanel();
@@ -1323,11 +1326,11 @@ async function sendCurrentPageFromPopup() {
   } catch (e) {
     // popup 軌不會替使用者進閱讀模式（SW 軌會），content script 沒注入 / 沒回應時
     // 給的提示是「重新啟動閱讀模式」——這句是 popup 前置、不在 saveDocumentFlow 內
-    setReadwiseStatus('無法取得頁面內容（請重新啟動閱讀模式）', 'err');
+    setReadwiseStatus(_t('無法取得頁面內容（請重新啟動閱讀模式）'), 'err');
     return;
   }
   if (!extracted || !extracted.ok) {
-    setReadwiseStatus('閱讀模式未啟動', 'err');
+    setReadwiseStatus(_t('閱讀模式未啟動'), 'err');
     return;
   }
 
@@ -1336,7 +1339,7 @@ async function sendCurrentPageFromPopup() {
   const { toast } = await P.saveDocumentFlow({
     settings: cfg,
     payload: extracted.payload || {},
-    credsPlace: '「進階設定」',
+    credsPlace: '「進階設定」', // i18n-ignore：saveResultToast 內才翻（鍵在 en-popup.json）
     onProgress: (stage) => setReadwiseStatus(P.SAVE_PROGRESS[stage] || P.SAVE_PROGRESS.sending, 'info')
   });
   setReadwiseStatus(toast.message, toast.kind === 'success' ? 'ok' : 'err');
@@ -1351,7 +1354,7 @@ readwiseBtn.addEventListener('click', async () => {
     // saveDocumentFlow 內部已對網路層分類回傳；這裡接的是模組缺席 / payload 建構
     // 這類例外（與 content 直送軌 wrapper 同一條理由）——沒接住就是零提示 + 按鈕卡死
     const reason = String((err && err.message) || err || '').slice(0, 60);
-    setReadwiseStatus(`送出失敗（${reason || '內部錯誤'}）`, 'err');
+    setReadwiseStatus(_t('送出失敗（{reason}）', { reason: reason || _t('內部錯誤') }), 'err');
   } finally {
     readwiseBtn.disabled = false;
   }
@@ -1402,7 +1405,7 @@ async function refreshAutoDomainRow() {
 // 會讓使用者以為已加入、下次進站卻沒 auto-enter。
 function revertAutoDomainCb(wantOn) {
   autoDomainCb.checked = !wantOn;
-  statusEl.textContent = '自動啟動設定儲存失敗，請稍後再試';
+  statusEl.textContent = _t('自動啟動設定儲存失敗，請稍後再試');
   statusEl.hidden = false;
 }
 

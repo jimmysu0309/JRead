@@ -14,6 +14,9 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+  const uiLocale = () => (globalThis.__JReadI18n ? globalThis.__JReadI18n.getLocale() : 'zh-TW');
+
   // jsdom spec（module 環境）用；頁面上走 global.__JReadReaderCache
   const RC_MOD = typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-cache.js') : null;
 
@@ -383,13 +386,13 @@
       if (notesTimer) { win.clearTimeout(notesTimer); notesTimer = null; }
       const value = notesDraft;
       if (value === notesSaved) return;
-      setNotesStatus('儲存中…');
+      setNotesStatus(_t('儲存中…'));
       let r;
       try { r = await PC.setJReaderNotes(Object.assign({ id, notes: value }, rw)); } catch (_) { r = null; }
-      if (!r || !r.ok) { setNotesStatus('儲存失敗，稍後再試'); return; }
+      if (!r || !r.ok) { setNotesStatus(_t('儲存失敗，稍後再試')); return; }
       notesSaved = value;
       if (o.docData) o.docData.notes = value;
-      setNotesStatus(notesDraft === value ? '已儲存' : '');
+      setNotesStatus(notesDraft === value ? _t('已儲存') : '');
     }
     // v3.13.1：「產生摘要／重新產生摘要」（Jimmy 2026-12-01）。JReader 伺服器產生並存進文件（POST /api/v1/documents/<id>/summary，
     // 網頁版沒有本機 key 也能用）；設定頁選的 AI 有 key 就經 header 帶上（同 AI 搜尋）。成功：面板換新摘要、文章頁的
@@ -402,13 +405,13 @@
     const AI_ERRORS = ['AUTH', 'QUOTA', 'RATE_LIMIT', 'MODEL', 'EMPTY', 'REFUSED', 'NO_KEY', 'CONFIG', 'TIMEOUT'];
     function summaryErrorText(r) {
       const e = r && r.error;
-      if (e === 'NO_TEXT') return '產生摘要失敗：這篇沒有內文';
-      if (e === 'NO_KEY') return '產生摘要失敗：還沒有 AI API key，到 JReader 總覽頁或 JRead 設定頁設定';
+      if (e === 'NO_TEXT') return _t('產生摘要失敗：這篇沒有內文');
+      if (e === 'NO_KEY') return _t('產生摘要失敗：還沒有 AI API key，到 JReader 總覽頁或 JRead 設定頁設定');
       if (AI_ERRORS.indexOf(e) !== -1 && typeof PC.aiErrorBrief === 'function') {
         const label = r.provider && typeof PC.aiLabel === 'function' ? PC.aiLabel(r.provider) : 'AI';
-        return '產生摘要失敗：' + PC.aiErrorBrief(e, label);
+        return _t('產生摘要失敗：{reason}', { reason: PC.aiErrorBrief(e, label) });
       }
-      return PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '產生摘要', service: 'jreader' }) : '產生摘要失敗';
+      return PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('產生摘要'), service: 'jreader' }) : _t('產生摘要失敗');
     }
     async function generateSummary() {
       if (summaryBusy) return;
@@ -425,7 +428,7 @@
         if (o.docData) o.docData.summary = r.summary;
         if (typeof o.onSummary === 'function') { try { o.onSummary(r.summary); } catch (_) { /* 頁面沒換到不影響面板 */ } }
         if (typeof o.onChanged === 'function') o.onChanged({ kind: 'summary', doc: Object.assign({}, data) });
-        toast('已產生摘要', 'success');
+        toast(_t('已產生摘要'), 'success');
       } else {
         toast(summaryErrorText(r || { error: 'NETWORK' }), 'error');
       }
@@ -449,8 +452,8 @@
     }
     // 送出前檢查（伺服器也驗；這裡先擋，錯誤訊息標在那一欄）
     const META_ERRORS = {
-      title: '標題不能空白，最多 1000 字', author: '最多 500 字', site_name: '最多 500 字',
-      published_date: '日期格式是 YYYY-MM-DD', image_url: '要是 http:// 或 https:// 開頭的網址', summary: '最多 20000 字'
+      title: _t('標題不能空白，最多 1000 字'), author: _t('最多 500 字'), site_name: _t('最多 500 字'),
+      published_date: _t('日期格式是 YYYY-MM-DD'), image_url: _t('要是 http:// 或 https:// 開頭的網址'), summary: _t('最多 20000 字')
     };
     function metaInvalid(k, v) {
       if (k === 'title') return !v || v.length > 1000;
@@ -513,8 +516,8 @@
       renderMetaBusy();
       if (!r || !r.ok) {
         if (r && r.error === 'INVALID_PAYLOAD' && r.field && META_ERRORS[r.field]) setMetaError(r.field, META_ERRORS[r.field]);
-        else if (r && r.error === 'NOT_FOUND') toast('儲存失敗：找不到這篇，或 JReader 伺服器還沒更新', 'error');
-        else toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r || { error: 'NETWORK' }, { action: '儲存文章資訊', service: 'jreader' }) : '儲存文章資訊失敗', 'error');
+        else if (r && r.error === 'NOT_FOUND') toast(_t('儲存失敗：找不到這篇，或 JReader 伺服器還沒更新'), 'error');
+        else toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r || { error: 'NETWORK' }, { action: _t('儲存文章資訊'), service: 'jreader' }) : _t('儲存文章資訊失敗'), 'error');
         return r;
       }
       // 伺服器回整篇（v3 list 同形）：六個欄位與 updated_at 換新；標籤、資料夾、筆記這些面板自己管的不拿回應蓋
@@ -528,7 +531,7 @@
       metaForm = null;
       metaBase = null;
       render();
-      toast('已更新文章資訊', 'success');
+      toast(_t('已更新文章資訊'), 'success');
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'meta', fields: Object.keys(fields), doc: Object.assign({}, data) });
       if (typeof o.onMeta === 'function') { try { o.onMeta(Object.keys(fields), Object.assign({}, data)); } catch (_) { /* 頁面沒換到不影響面板 */ } }
       return r;
@@ -537,7 +540,7 @@
       if (!metaForm) return;
       for (const b of metaForm.querySelectorAll('button')) b.disabled = metaSaving;
       const save = metaForm.querySelector('[data-meta-act="save"]');
-      if (save) save.textContent = metaSaving ? '儲存中…' : '儲存';
+      if (save) save.textContent = metaSaving ? _t('儲存中…') : _t('儲存');
     }
     function buildMetaForm(v) {
       const form = el(doc, 'div', 'meta-form');
@@ -554,12 +557,12 @@
         lab.appendChild(el(doc, 'span', 'meta-error'));
         form.appendChild(lab);
       };
-      field('title', '標題', 'text');
-      field('author', '作者', 'text', '沒有作者就留空');
-      field('published_date', '發布日期', 'date');
-      field('site_name', '網站名稱', 'text', '沒有就顯示網域');
-      field('image_url', '封面圖網址', 'url', 'https://');
-      field('summary', '摘要', 'textarea', '沒有摘要就留空');
+      field('title', _t('標題'), 'text');
+      field('author', _t('作者'), 'text', _t('沒有作者就留空'));
+      field('published_date', _t('發布日期'), 'date');
+      field('site_name', _t('網站名稱'), 'text', _t('沒有就顯示網域'));
+      field('image_url', _t('封面圖網址'), 'url', 'https://');
+      field('summary', _t('摘要'), 'textarea', _t('沒有摘要就留空'));
       const acts = el(doc, 'div', 'meta-actions');
       const btn = (label, kind, cls, fn) => {
         const b = el(doc, 'button', cls, label);
@@ -568,8 +571,8 @@
         b.addEventListener('click', fn);
         acts.appendChild(b);
       };
-      btn('取消', 'cancel', 'act', cancelMetaEdit);
-      btn('儲存', 'save', 'act primary', () => { saveMeta(); });
+      btn(_t('取消'), 'cancel', 'act', cancelMetaEdit);
+      btn(_t('儲存'), 'save', 'act primary', () => { saveMeta(); });
       form.appendChild(acts);
       return form;
     }
@@ -623,7 +626,7 @@
       try { r = await PC.moveReaderDocument(Object.assign({ id, location: loc }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok) {
         if (!stale()) { data.location = locServer; render(); }
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '移動' }) : '移動失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('移動') }) : _t('移動失敗'), 'error');
         return;
       }
       locServer = loc;
@@ -636,7 +639,7 @@
         RC.noteLocations(RC.accountKey(service, creds), [{ id, location: loc }]);
       }
       if (o.docData) o.docData.location = loc;
-      if (!stale()) toast(doneText(LOCATION_ACTION[loc]) || '已移動', 'success');
+      if (!stale()) toast(doneText(LOCATION_ACTION[loc]) || _t('已移動'), 'success');
       if (typeof o.onChanged === 'function') o.onChanged({ kind: 'move', location: loc, doc: Object.assign({}, data) });
     });
     // v3.8.3：設為已閱讀＝閱讀進度寫成 1（Readwise 相容 PATCH /api/v3/update，與位置記憶寫回同一支 PC.updateReadingProgress）
@@ -650,7 +653,7 @@
       markingRead = false;
       if (!r || !r.ok) {
         if (opened) render();
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '設為已閱讀' }) : '設為已閱讀失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('設為已閱讀') }) : _t('設為已閱讀失敗'), 'error');
         return;
       }
       data.reading_progress = 1;
@@ -678,7 +681,7 @@
       try { r = await PC.setJReaderTags(Object.assign({ id, tags: sending }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok) {
         if (!stale()) { tags = tagsServer; render(); }
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '更新標籤' }) : '更新標籤失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('更新標籤') }) : _t('更新標籤失敗'), 'error');
         return;
       }
       tagsServer = Array.isArray(r.tags) ? r.tags.map(String) : sending;
@@ -702,13 +705,13 @@
     }
     async function shareAction(kind) {
       if (kind === 'copy') {
-        toast((await copyText(String(data.share_url || ''))) ? '已複製分享連結' : '複製失敗，請直接選取網址', (data.share_url ? 'success' : 'error'));
+        toast((await copyText(String(data.share_url || ''))) ? _t('已複製分享連結') : _t('複製失敗，請直接選取網址'), (data.share_url ? 'success' : 'error'));
         return null;
       }
       if (kind === 'stop') {
         const D = o.dialog || global.__JReadReaderDialog;
         const ok = D && typeof D.confirm === 'function' && await D.confirm({
-          title: '停止分享？', message: '已經傳出去的連結會失效。之後再分享會是新的網址', confirmLabel: '停止分享', danger: true
+          title: _t('停止分享？'), message: _t('已經傳出去的連結會失效。之後再分享會是新的網址'), confirmLabel: _t('停止分享'), danger: true
         });
         if (!ok) return null;
       }
@@ -719,16 +722,16 @@
           : await PC.unshareJReaderDocument(Object.assign({ id }, rw));
       } catch (_) { r = null; }
       if (!r || !r.ok) {
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: kind === 'create' ? '分享' : '停止分享' }) : '失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: kind === 'create' ? _t('分享') : _t('停止分享') }) : _t('失敗'), 'error');
         return r;
       }
       data.share_url = kind === 'create' ? (r.data && r.data.url) || null : null;
       if (o.docData) o.docData.share_url = data.share_url;
       render();
       if (kind === 'create' && data.share_url) {
-        toast((await copyText(data.share_url)) ? '已產生並複製分享連結' : '已產生分享連結', 'success');
+        toast((await copyText(data.share_url)) ? _t('已產生並複製分享連結') : _t('已產生分享連結'), 'success');
       } else if (kind === 'stop') {
-        toast('已停止分享', 'success');
+        toast(_t('已停止分享'), 'success');
       }
       return r;
     }
@@ -743,7 +746,7 @@
       let r;
       try { r = await PC[TRASH_FN[kind]](Object.assign({ id }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok) {
-        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: kind === 'restore' ? '還原' : '刪除' }) : '失敗', 'error');
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: kind === 'restore' ? _t('還原') : _t('刪除') }) : _t('失敗'), 'error');
         return r;
       }
       if (kind === 'restore') {
@@ -768,7 +771,7 @@
         let session = o.session;
         if (session === undefined) { try { session = win.sessionStorage; } catch (_) { session = null; } }
         const raw = data.title ? String(data.title) : '';
-        RC.setFeedNotice(session, doneText(kind) + (raw ? '：' + (raw.length > 40 ? raw.slice(0, 40) + '…' : raw) : ''), 'success');
+        RC.setFeedNotice(session, raw ? _t('{done}：{title}', { done: doneText(kind), title: raw.length > 40 ? raw.slice(0, 40) + '…' : raw }) : doneText(kind), 'success');
       }
       close();
       const exit = o.exit || (NS && NS.onReaderExit);
@@ -791,7 +794,7 @@
       backdrop.addEventListener('pointerdown', (e) => { e.preventDefault(); close(); });
       panel = el(doc, 'aside', 'panel');
       panel.setAttribute('role', 'dialog');
-      panel.setAttribute('aria-label', '文章資訊');
+      panel.setAttribute('aria-label', _t('文章資訊'));
       attachSheetTouchDrag(panel);
       shadow.appendChild(backdrop);
       shadow.appendChild(panel);
@@ -839,27 +842,27 @@
         tagChips = el(doc, 'div', 'chips');
         tagBox.appendChild(tagChips);
         tagBox.appendChild(tagInput());
-        tagsRow = row('標籤', tagBox);
+        tagsRow = row(_t('標籤'), tagBox);
       }
-      if (!notesRow) notesRow = row('筆記', notesBox());
+      if (!notesRow) notesRow = row(_t('筆記'), notesBox());
       const grab = el(doc, 'span', 'grab');
       grab.setAttribute('aria-hidden', 'true');
       attachDrag(grab);
       put(grab);
 
       const head = el(doc, 'div', 'head');
-      head.appendChild(el(doc, 'h2', 'title', metaForm ? '編輯文章資訊' : (data.title || '（無標題）')));
+      head.appendChild(el(doc, 'h2', 'title', metaForm ? _t('編輯文章資訊') : (data.title || _t('（無標題）'))));
       // v3.14.0：標題旁「編輯」（垃圾桶裡的不給改；編輯中不列）
       if (!metaForm && canEditMeta()) {
-        const eb = el(doc, 'button', 'linkbtn edit-meta', '編輯');
+        const eb = el(doc, 'button', 'linkbtn edit-meta', _t('編輯'));
         eb.type = 'button';
-        eb.setAttribute('aria-label', '編輯文章資訊');
+        eb.setAttribute('aria-label', _t('編輯文章資訊'));
         eb.addEventListener('click', startMetaEdit);
         head.appendChild(eb);
       }
       const x = el(doc, 'button', 'close', '×');
       x.type = 'button';
-      x.setAttribute('aria-label', '關閉文章資訊');
+      x.setAttribute('aria-label', _t('關閉文章資訊'));
       x.addEventListener('click', close);
       head.appendChild(x);
       put(head);
@@ -871,14 +874,14 @@
       if (data.source_url) {
         const wrap = doc.createDocumentFragment();
         if (host) {
-          wrap.appendChild(pivot(host, 'site', host, '看這個網站的其他文章'));
+          wrap.appendChild(pivot(host, 'site', host, _t('看這個網站的其他文章')));
           wrap.appendChild(el(doc, 'span', 'sep', '　·　'));
         }
         // href 一律經 RC.sourceUrlOf 只收 http(s)（與 V 鍵同一道關；網頁版的 CSP 不保證擋 javascript:，
         // 2026-11-24 審核 B-6）。協定不對就不給連結，網域按鈕照留
         const href = safeHttpUrl(data.source_url);
         if (href) {
-          const a = el(doc, 'a', null, '開啟原文 ↗');
+          const a = el(doc, 'a', null, _t('開啟原文 ↗'));
           a.href = href;
           a.target = '_blank';
           a.rel = 'noopener noreferrer';
@@ -886,23 +889,23 @@
         } else if (wrap.lastChild) {
           wrap.removeChild(wrap.lastChild); // 沒有連結就不留網域後面的分隔點
         }
-        if (wrap.childNodes.length) put(row('來源', wrap));
+        if (wrap.childNodes.length) put(row(_t('來源'), wrap));
       }
       const author = data.author ? String(data.author).trim() : '';
       const date = ymd(data.published_date);
       if ((author || date) && !metaForm) {
         const by = doc.createDocumentFragment();
-        if (author) by.appendChild(pivot(author, 'author', author, '看這位作者的其他文章'));
+        if (author) by.appendChild(pivot(author, 'author', author, _t('看這位作者的其他文章')));
         if (author && date) by.appendChild(el(doc, 'span', 'sep', '　·　'));
         if (date) by.appendChild(doc.createTextNode(date));
-        put(row('作者與發布日期', by));
+        put(row(_t('作者與發布日期'), by));
       }
 
       const minutes = readingMinutes(data, isCjkDoc());
       const facts = [
-        ymd(data.saved_at || data.created_at) && ('存入 ' + ymd(data.saved_at || data.created_at)),
-        data.word_count ? Number(data.word_count).toLocaleString('zh-TW') + ' 字' : '',
-        minutes ? '約 ' + minutes + ' 分鐘' : ''
+        ymd(data.saved_at || data.created_at) && _t('存入 {date}', { date: ymd(data.saved_at || data.created_at) }),
+        data.word_count ? _t('{n} 字', { n: Number(data.word_count).toLocaleString(uiLocale()), count: Number(data.word_count) }) : '',
+        minutes ? _t('約 {n} 分鐘', { n: minutes }) : ''
       ].filter(Boolean);
       if (facts.length) {
         // 每段各自不斷行（「約 4 分鐘」不會被拆成兩行），段與段之間才換行
@@ -922,7 +925,7 @@
       // v3.8.3（Jimmy 2026-11-29「文章列表右鍵選單的文章資訊的閱讀進度加入設為已閱讀功能」）：清單頁開的面板才有——
       // 文章頁的進度跟著捲動位置走，設成 100% 下一次捲動就被位置記憶寫回去
       if (o.feed && p < 100 && typeof PC.updateReadingProgress === 'function') {
-        const mr = el(doc, 'button', 'linkbtn mark-read', '設為已閱讀');
+        const mr = el(doc, 'button', 'linkbtn mark-read', _t('設為已閱讀'));
         mr.type = 'button';
         mr.disabled = markingRead;
         mr.addEventListener('click', markRead);
@@ -934,11 +937,11 @@
       fill.style.width = p + '%';
       bar.appendChild(fill);
       prog.appendChild(bar);
-      put(row('閱讀進度', prog));
+      put(row(_t('閱讀進度'), prog));
 
       const seg = el(doc, 'div', 'seg');
       seg.setAttribute('role', 'radiogroup');
-      seg.setAttribute('aria-label', '資料夾');
+      seg.setAttribute('aria-label', _t('資料夾'));
       const curLoc = data.location === 'shortlist' ? 'later' : data.location;
       for (const L of LOCATIONS) {
         const b = el(doc, 'button', L.id === curLoc ? 'on' : '', L.label);
@@ -948,7 +951,7 @@
         b.addEventListener('click', () => move(L.id));
         seg.appendChild(b);
       }
-      put(row('資料夾', seg));
+      put(row(_t('資料夾'), seg));
 
       const chips = tagChips;
       chips.textContent = '';
@@ -958,7 +961,7 @@
         // v3.5.2：jshared 顯示「已分享文章」、不給移除鈕（標籤跟著分享狀態走，停止分享用下面的「停止分享」）
         if (RCx && typeof RCx.isSharedTag === 'function' && RCx.isSharedTag(t)) {
           c.classList.add('special');
-          c.title = '分享中的文章由系統自動加上；停止分享後會拿掉';
+          c.title = _t('分享中的文章由系統自動加上；停止分享後會拿掉');
           c.appendChild(doc.createTextNode(RCx.tagLabel(t)));
           chips.appendChild(c);
           continue;
@@ -966,7 +969,7 @@
         c.appendChild(doc.createTextNode(t));
         const rm = el(doc, 'button', null, '×');
         rm.type = 'button';
-        rm.setAttribute('aria-label', '移除標籤 ' + t);
+        rm.setAttribute('aria-label', _t('移除標籤 {tag}', { tag: t }));
         rm.addEventListener('click', () => saveTags(tags.filter((x2) => x2 !== t)));
         c.appendChild(rm);
         chips.appendChild(c);
@@ -975,7 +978,7 @@
       put(tagsRow);
       // v3.1.0：Raindrop 同步失敗的小提示（JReader SPEC §9：重試用完才會是 failed；再改一次標籤會重送）
       if (data.raindrop_state === 'failed') {
-        put(el(doc, 'div', 'trash-note raindrop-note', 'Raindrop 同步失敗：這篇或它的標籤沒有送到 Raindrop，再改一次標籤會重試'));
+        put(el(doc, 'div', 'trash-note raindrop-note', _t('Raindrop 同步失敗：這篇或它的標籤沒有送到 Raindrop，再改一次標籤會重試')));
       }
 
       // 伺服器重抓換了筆記（只在沒動過時才換，見 refresh）：輸入框沒在用才同步
@@ -990,13 +993,13 @@
           const li = el(doc, 'li');
           const b = el(doc, 'button', 'hl-item');
           b.type = 'button';
-          b.title = '跳到這個重點';
+          b.title = _t('跳到這個重點');
           b.appendChild(el(doc, 'span', 'hl-text', t));
           b.addEventListener('click', () => gotoHighlight(i));
           li.appendChild(b);
           ul.appendChild(li);
         });
-        put(row('重點（' + texts.length + '）', ul));
+        put(row(_t('重點（{n}）', { n: texts.length }), ul));
       }
 
       // 摘要全文顯示、不折疊（Jimmy 2026-11-24）：平均約 120 字，折疊又沒有展開提示，等於把第三段藏掉；
@@ -1008,7 +1011,7 @@
         if (data.summary) box.appendChild(el(doc, 'div', 'summary', String(data.summary)));
         if (canSummarize) {
           const wrap = el(doc, 'div', data.summary ? 'summary-actions' : '');
-          const b = el(doc, 'button', 'act', summaryBusy ? '產生中…' : (data.summary ? '重新產生摘要' : '產生摘要'));
+          const b = el(doc, 'button', 'act', summaryBusy ? _t('產生中…') : (data.summary ? _t('重新產生摘要') : _t('產生摘要')));
           b.type = 'button';
           b.setAttribute('data-summary-gen', '');
           b.disabled = summaryBusy;
@@ -1016,7 +1019,7 @@
           wrap.appendChild(b);
           box.appendChild(wrap);
         }
-        put(row('摘要', box));
+        put(row(_t('摘要'), box));
       }
 
       // v3.1.0：公開分享連結（JReader，SPEC §8）。沒分享：「產生分享連結」（產生後自動複製）；
@@ -1049,13 +1052,13 @@
             }
           }
           box.appendChild(a);
-          btn('複製連結', 'copy', false);
-          btn('停止分享', 'stop', true);
+          btn(_t('複製連結'), 'copy', false);
+          btn(_t('停止分享'), 'stop', true);
         } else {
-          btn('產生分享連結', 'create', false);
+          btn(_t('產生分享連結'), 'create', false);
         }
         box.appendChild(btns);
-        put(row('公開分享', box));
+        put(row(_t('公開分享'), box));
       }
 
       // v3.10.0：「編輯文章」（修正翻譯等文字，reader-edit.js）與「重新抓取文章」（原本在懸浮按鈕的功能選單，Jimmy
@@ -1072,17 +1075,17 @@
           b.addEventListener('click', () => { Promise.resolve(close()).catch(() => {}).then(() => fn()); });
           tools.appendChild(b);
         };
-        if (canEdit) tool('編輯文章', 'edit', o.onEdit);
-        if (canRefetch) tool('重新抓取文章', 'refetch', o.onRefetch);
+        if (canEdit) tool(_t('編輯文章'), 'edit', o.onEdit);
+        if (canRefetch) tool(_t('重新抓取文章'), 'refetch', o.onRefetch);
         // v3.11.0：編輯過的文章可以復原（JReader 舊版本，Jimmy 2026-12-01 選「上一版和原文都留」）。剛改第一次時原文＝
         // 上一版（同一份），只列「復原上一版」
         if (canRefetch && !data.deleted_at && versions) {
           const prev = versions.previous;
           const orig = versions.original;
-          if (prev) tool('復原上一版', 'restore-previous', () => restoreVersion('previous'));
-          if (orig && !(prev && prev.saved_at === orig.saved_at)) tool('回到原文', 'restore-original', () => restoreVersion('original'));
+          if (prev) tool(_t('復原上一版'), 'restore-previous', () => restoreVersion('previous'));
+          if (orig && !(prev && prev.saved_at === orig.saved_at)) tool(_t('回到原文'), 'restore-original', () => restoreVersion('original'));
         }
-        put(row('文章內容', tools));
+        put(row(_t('文章內容'), tools));
       }
 
       // v3.1.0：刪除（移到垃圾桶）；在垃圾桶裡的改成「還原 / 永久刪除」。手機沒有右鍵，這裡是主要入口
@@ -1096,10 +1099,10 @@
       };
       if (data.deleted_at) {
         actions.appendChild(el(doc, 'span', 'trash-note', trashNote(data.purge_at, Date.now())));
-        act('還原', 'restore', false);
-        act('永久刪除', 'purge', true);
+        act(_t('還原'), 'restore', false);
+        act(_t('永久刪除'), 'purge', true);
       } else {
-        act('刪除這篇', 'trash', true);
+        act(_t('刪除這篇'), 'trash', true);
       }
       put(actions);
       placeRows(out);
@@ -1122,8 +1125,8 @@
       const wrap = el(doc, 'div');
       const ta = el(doc, 'textarea', 'notes');
       notesTA = ta;
-      ta.placeholder = '寫點筆記';
-      ta.setAttribute('aria-label', '文章筆記');
+      ta.placeholder = _t('寫點筆記');
+      ta.setAttribute('aria-label', _t('文章筆記'));
       ta.value = notesDraft;
       const fit = () => { ta.style.height = 'auto'; ta.style.height = Math.max(64, ta.scrollHeight + 2) + 'px'; };
       ta.addEventListener('input', () => {
@@ -1145,8 +1148,8 @@
       const wrap = el(doc, 'div', 'tag-input-wrap');
       const input = el(doc, 'input', 'tag-input');
       input.type = 'text';
-      input.placeholder = '＋ 新增標籤';
-      input.setAttribute('aria-label', '新增標籤');
+      input.placeholder = _t('＋ 新增標籤');
+      input.setAttribute('aria-label', _t('新增標籤'));
       input.autocomplete = 'off';
       const sug = el(doc, 'div', 'suggest');
       sug.hidden = true;
@@ -1358,22 +1361,22 @@
     }
     // 復原：先確認（說清楚會換回哪一版、目前的內容會變成上一版），成功後走「重新抓取文章」同一條路重新整理
     async function restoreVersion(kind) {
-      if (doc.documentElement.hasAttribute('data-jread-editing')) { toast('請先儲存或取消編輯', 'info'); return null; }
+      if (doc.documentElement.hasAttribute('data-jread-editing')) { toast(_t('請先儲存或取消編輯'), 'info'); return null; }
       const D = o.dialog || global.__JReadReaderDialog;
       const v = versions && versions[kind];
       const when = v && v.saved_at ? versionTime(v.saved_at) : '';
       const text = kind === 'previous'
-        ? { title: '復原上一版？', message: '換回' + (when ? ' ' + when + ' ' : '') + '存檔前的內容。目前的內容會變成上一版，可以再復原回來', confirmLabel: '復原' }
-        : { title: '回到原文？', message: '換回第一次修改前的內容。目前的內容會變成上一版，可以再復原回來', confirmLabel: '回到原文' };
+        ? { title: _t('復原上一版？'), message: when ? _t('換回 {when} 存檔前的內容。目前的內容會變成上一版，可以再復原回來', { when }) : _t('換回存檔前的內容。目前的內容會變成上一版，可以再復原回來'), confirmLabel: _t('復原', { _ctx: 'revert' }) }
+        : { title: _t('回到原文？'), message: _t('換回第一次修改前的內容。目前的內容會變成上一版，可以再復原回來'), confirmLabel: _t('回到原文') };
       if (D && typeof D.confirm === 'function' && !(await D.confirm(text))) return null;
       let r;
       try { r = await PC.restoreJReaderVersion(Object.assign({ id, version: kind }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok) {
-        toast(r && r.error === 'NO_VERSION' ? '找不到這一版，請重新整理後再試'
-          : (PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: '復原', service: 'jreader' }) : '復原失敗'), 'error');
+        toast(r && r.error === 'NO_VERSION' ? _t('找不到這一版，請重新整理後再試')
+          : (PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('復原', { _ctx: 'revert' }), service: 'jreader' }) : _t('復原失敗')), 'error');
         return r;
       }
-      toast(kind === 'previous' ? '已復原上一版' : '已回到原文', 'success');
+      toast(kind === 'previous' ? _t('已復原上一版') : _t('已回到原文'), 'success');
       o.onRefetch();
       return r;
     }
@@ -1508,7 +1511,7 @@
     // 快速鍵 D：刪除這篇（移到垃圾桶；Jimmy 2026-11-25）。跟面板的「刪除這篇」同一條路（trashAction：
     // 確認框、再按 D 確認、成功回清單並留提示）。條件同 L；已在垃圾桶裡的只提示、不動作
     function trashByKey() {
-      if (data.deleted_at) { toast('這篇已經在垃圾桶裡', 'info'); return null; }
+      if (data.deleted_at) { toast(_t('這篇已經在垃圾桶裡'), 'info'); return null; }
       return trashAction('trash');
     }
     win.addEventListener('keydown', (e) => {
@@ -1538,9 +1541,9 @@
   // 垃圾桶裡的文章：剩幾天自動永久刪除（purge_at 由 JReader 伺服器給，天數規則只在伺服器）
   function trashNote(purgeAt, now) {
     const t = Date.parse(purgeAt || '');
-    if (!Number.isFinite(t)) return '這篇在垃圾桶裡';
+    if (!Number.isFinite(t)) return _t('這篇在垃圾桶裡');
     const days = Math.ceil((t - now) / 86400000);
-    return days >= 1 ? '這篇在垃圾桶裡，' + days + ' 天後自動永久刪除' : '這篇在垃圾桶裡，即將自動永久刪除';
+    return days >= 1 ? _t('這篇在垃圾桶裡，{n} 天後自動永久刪除', { n: days }) : _t('這篇在垃圾桶裡，即將自動永久刪除');
   }
 
   function hostOf(url) {

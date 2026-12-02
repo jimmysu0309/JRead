@@ -9,9 +9,12 @@
 // 不影響儲存範圍。titleFontSize 等欄位自動齊備（修掉 popup 缺 titleFontSize 的舊 drift）。
 const DEFAULTS = window.__JReadSettingsDefaults;
 
+// v3.16.0：介面多語系（lib/i18n.js；晚綁定，沒載入時退回繁中）
+function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
 // v0.8.158：theme / fontSize / titleFontSize / contentWidth / fontWeight 已移到
 // popup（工具列圖示選單）即時調整，options 不再列出這幾欄（避免雙入口 drift）。
-const fields = ['storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'appIcon'];
+const fields = ['uiLanguage', 'storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'appIcon'];
 
 // v0.8.154：懸浮按鈕啟用旗標的解析（settings-defaults.js 單一資料源）。
 // 未設過（非 boolean）時一律預設勾（v0.8.158）——checkbox 顯示初值與
@@ -96,11 +99,11 @@ function renderShortcuts() {
     const custom = shortcutTable[cmd];
     const def = SC.MANIFEST_DEFAULTS[cmd];
     if (recordingCmd === cmd) {
-      btn.textContent = '按下組合鍵…';
+      btn.textContent = _t('按下組合鍵…');
     } else if (custom) {
       btn.textContent = SC.format(custom);
     } else {
-      btn.textContent = def ? SC.format(def) + '（預設）' : '未設定';
+      btn.textContent = def ? _t('{key}（預設）', { key: SC.format(def) }) : _t('未設定');
     }
     btn.classList.toggle('recording', recordingCmd === cmd);
     btn.classList.toggle('is-default', !custom && recordingCmd !== cmd);
@@ -155,7 +158,7 @@ window.addEventListener('keydown', (e) => {
     if (other === recordingCmd) continue;
     const effective = shortcutTable[other] || SC.MANIFEST_DEFAULTS[other];
     if (effective && SC.shortcutEquals(s, effective)) {
-      shortcutHint(SC.format(s) + ' 已指派給其他指令');
+      shortcutHint(_t('{key} 已指派給其他指令', { key: SC.format(s) }));
       recordingCmd = null;
       renderShortcuts();
       flashRecorderInvalid(rejectedCmd);
@@ -329,6 +332,11 @@ function applyFieldToDom(id, value) {
   } else if (id === 'aiProvider') {
     const radio = el.querySelector('input[name="aiProvider"][value="' + normalizeAiProvider(value) + '"]');
     if (radio) radio.checked = true;
+  } else if (id === 'uiLanguage') {
+    // v3.16.0：介面語言；未知值退回 auto（合法值讀 lib/i18n.js 的 PREFS）
+    const I = globalThis.__JReadI18n;
+    const prefs = I && I.PREFS ? I.PREFS : ['auto', 'zh-TW', 'en'];
+    el.value = prefs.indexOf(value) !== -1 ? value : 'auto';
   } else if (id === 'readwiseToken' || id === 'geminiApiKey' || id === 'jreaderUrl' || id === 'jreaderToken'
     || /^(claude|openai|compat)ApiKey$|^(gemini|claude|openai|compat)Model$|^compatBaseUrl$/.test(id)) {
     el.value = value || '';
@@ -399,16 +407,16 @@ function showSaveBar(state, text) {
 }
 // 寫入前：先亮「存檔中」（紅）。set callback 很快 → 短暫閃過後轉「已存檔」
 function showSaving() {
-  showSaveBar('saving', '存檔中…');
+  showSaveBar('saving', _t('存檔中…'));
 }
 // v0.8.164：set 改用 browser.storage.sync.set 原生 Promise——成功走 flashSaved、
 // 失敗（quota / 寫入頻率超限，Promise reject）走 flashSaveError，不再讀 lastError。
 function flashSaved() {
-  showSaveBar('saved', '已存檔');
+  showSaveBar('saved', _t('已存檔'));
 }
 function flashSaveError() {
   // set 失敗不可閃「已存檔」假訊號（v0.8.35 語意維持）
-  showSaveBar('error', '儲存失敗，請稍後再試');
+  showSaveBar('error', _t('儲存失敗，請稍後再試'));
 }
 
 // 任何欄位變更即存檔——只寫該欄（diff write，見上方 v0.8.35 註解）
@@ -449,15 +457,15 @@ if (readwiseTestBtn && readwiseTestResultEl) {
   readwiseTestBtn.addEventListener('click', async () => {
     const token = document.getElementById('readwiseToken').value.trim();
     if (!token) {
-      setReadwiseTestResult('error', '✗ 請先貼上 token');
+      setReadwiseTestResult('error', _t('✗ 請先貼上 token'));
       return;
     }
     const PopupAPI = window.__JReadPopup;
     if (!PopupAPI || typeof PopupAPI.validateReadwiseToken !== 'function') {
-      setReadwiseTestResult('error', '✗ 無法載入驗證模組');
+      setReadwiseTestResult('error', _t('✗ 無法載入驗證模組'));
       return;
     }
-    setReadwiseTestResult('pending', '測試中…');
+    setReadwiseTestResult('pending', _t('測試中…'));
     readwiseTestBtn.disabled = true;
     let result;
     try {
@@ -467,15 +475,15 @@ if (readwiseTestBtn && readwiseTestResultEl) {
     }
     readwiseTestBtn.disabled = false;
     if (result.ok) {
-      setReadwiseTestResult('ok', '✓ Token 有效');
+      setReadwiseTestResult('ok', _t('✓ Token 有效'));
     } else if (result.error === 'AUTH') {
-      setReadwiseTestResult('error', '✗ Token 無效或已過期');
+      setReadwiseTestResult('error', _t('✗ Token 無效或已過期'));
     } else if (result.error === 'TIMEOUT') {
-      setReadwiseTestResult('error', '✗ Readwise 沒有回應，請再試一次');
+      setReadwiseTestResult('error', _t('✗ Readwise 沒有回應，請再試一次'));
     } else if (result.error === 'NETWORK') {
-      setReadwiseTestResult('error', '✗ 無法連線，請檢查網路');
+      setReadwiseTestResult('error', _t('✗ 無法連線，請檢查網路'));
     } else {
-      setReadwiseTestResult('error', '✗ 測試失敗（' + (result.status || result.error || '未知') + '）');
+      setReadwiseTestResult('error', _t('✗ 測試失敗（{reason}）', { reason: result.status || result.error || _t('未知') }));
     }
   });
 
@@ -505,18 +513,18 @@ if (jreaderTestBtn && jreaderTestResultEl) {
       : document.getElementById('jreaderUrl').value.trim();
     const token = document.getElementById('jreaderToken').value.trim();
     if (!PopupAPI || typeof PopupAPI.validateJReaderToken !== 'function') {
-      setJReaderTestResult('error', '✗ 無法載入驗證模組');
+      setJReaderTestResult('error', _t('✗ 無法載入驗證模組'));
       return;
     }
     if (!PopupAPI.normalizeApiBase(base)) {
-      setJReaderTestResult('error', '✗ 請先填入 JReader 網址');
+      setJReaderTestResult('error', _t('✗ 請先填入 JReader 網址'));
       return;
     }
     if (!token) {
-      setJReaderTestResult('error', '✗ 請先貼上 token');
+      setJReaderTestResult('error', _t('✗ 請先貼上 token'));
       return;
     }
-    setJReaderTestResult('pending', '測試中…');
+    setJReaderTestResult('pending', _t('測試中…'));
     jreaderTestBtn.disabled = true;
     let result;
     try {
@@ -526,15 +534,15 @@ if (jreaderTestBtn && jreaderTestResultEl) {
     }
     jreaderTestBtn.disabled = false;
     if (result.ok) {
-      setJReaderTestResult('ok', '✓ Token 有效');
+      setJReaderTestResult('ok', _t('✓ Token 有效'));
     } else if (result.error === 'AUTH') {
-      setJReaderTestResult('error', '✗ Token 無效或已過期');
+      setJReaderTestResult('error', _t('✗ Token 無效或已過期'));
     } else if (result.error === 'TIMEOUT') {
-      setJReaderTestResult('error', '✗ JReader 沒有回應，請再試一次');
+      setJReaderTestResult('error', _t('✗ JReader 沒有回應，請再試一次'));
     } else if (result.error === 'NETWORK') {
-      setJReaderTestResult('error', '✗ 無法連線，請檢查網址與網路');
+      setJReaderTestResult('error', _t('✗ 無法連線，請檢查網址與網路'));
     } else {
-      setJReaderTestResult('error', '✗ 測試失敗（' + (result.status || result.error || '未知') + '）');
+      setJReaderTestResult('error', _t('✗ 測試失敗（{reason}）', { reason: result.status || result.error || _t('未知') }));
     }
   });
 
@@ -580,24 +588,25 @@ async function syncAiToJReader() {
   try { s = await browser.storage.sync.get(P.saveSettingsQuery()); } catch (_) { return; }
   const c = P.resolveServiceCredentials(s || {});
   if (c.service !== 'jreader' || !c.ok) { setAiSyncStatus('', ''); return; }
-  setAiSyncStatus('pending', '同步到 JReader 中…');
+  setAiSyncStatus('pending', _t('同步到 JReader 中…'));
   let r;
   try { r = await P.syncAiSettingsJReader({ token: c.creds.token, base: c.creds.base, settings: s }); } catch (_) { r = { ok: false, error: 'NETWORK' }; }
-  if (r && r.ok) { setAiSyncStatus('ok', '✓ 已同步到 JReader'); return; }
+  if (r && r.ok) { setAiSyncStatus('ok', _t('✓ 已同步到 JReader')); return; }
   const who = r && r.provider && typeof P.aiLabel === 'function' ? P.aiLabel(r.provider) : '';
-  const msg = !r ? '同步失敗'
-    : r.error === 'INVALID_KEY' ? (who || 'AI') + ' API key 無效，JReader 沒有更新'
-    : r.error === 'NO_STORAGE' ? 'JReader 伺服器還沒設定加密金鑰，不能存 key'
-    : r.error === 'NO_SERVER' ? 'JReader 伺服器版本太舊，請先更新伺服器'
-    : r.error === 'JREADER_AUTH' ? 'JReader token 無效'
-    : r.error === 'TIMEOUT' ? 'JReader 沒有回應，請再試一次'
-    : r.error === 'NETWORK' ? '連不上 JReader'
-    : '同步失敗' + (r.status ? '（HTTP ' + r.status + '）' : '');
+  const msg = !r ? _t('同步失敗')
+    : r.error === 'INVALID_KEY' ? _t('{who} API key 無效，JReader 沒有更新', { who: who || 'AI' })
+    : r.error === 'NO_STORAGE' ? _t('JReader 伺服器還沒設定加密金鑰，不能存 key')
+    : r.error === 'NO_SERVER' ? _t('JReader 伺服器版本太舊，請先更新伺服器')
+    : r.error === 'JREADER_AUTH' ? _t('JReader token 無效')
+    : r.error === 'TIMEOUT' ? _t('JReader 沒有回應，請再試一次')
+    : r.error === 'NETWORK' ? _t('連不上 JReader')
+    : (r.status ? _t('同步失敗（HTTP {status}）', { status: r.status }) : _t('同步失敗'));
   setAiSyncStatus('error', '✗ ' + msg);
 }
 
 const AI_KEY_INPUT = { gemini: 'geminiApiKey', claude: 'claudeApiKey', openai: 'openaiApiKey', compatible: 'compatApiKey' };
-const AI_VENDOR_NAME = { gemini: 'Google', claude: 'Anthropic', openai: 'OpenAI', compatible: '服務商' };
+const AI_VENDOR_NAME = { gemini: 'Google', claude: 'Anthropic', openai: 'OpenAI' };
+const aiVendorName = (p) => AI_VENDOR_NAME[p] || _t('服務商');
 for (const btn of document.querySelectorAll('[data-ai-test]')) {
   const provider = btn.getAttribute('data-ai-test');
   const resultEl = document.querySelector('[data-ai-test-result="' + provider + '"]');
@@ -609,10 +618,10 @@ for (const btn of document.querySelectorAll('[data-ai-test]')) {
   };
   btn.addEventListener('click', async () => {
     const apiKey = keyEl.value.trim();
-    if (!apiKey) { setResult('error', '✗ 請先貼上 API key'); return; }
+    if (!apiKey) { setResult('error', _t('✗ 請先貼上 API key')); return; }
     const PopupAPI = window.__JReadPopup;
-    if (!PopupAPI || typeof PopupAPI.validateAiKey !== 'function') { setResult('error', '✗ 無法載入驗證模組'); return; }
-    setResult('pending', '測試中…');
+    if (!PopupAPI || typeof PopupAPI.validateAiKey !== 'function') { setResult('error', _t('✗ 無法載入驗證模組')); return; }
+    setResult('pending', _t('測試中…'));
     btn.disabled = true;
     let result;
     try {
@@ -622,13 +631,13 @@ for (const btn of document.querySelectorAll('[data-ai-test]')) {
       result = { ok: false, error: 'NETWORK' };
     }
     btn.disabled = false;
-    if (result.ok && result.unverified) setResult('ok', '✓ 連得上，但這個服務不提供驗證，實際使用時才知道 key 是否有效');
-    else if (result.ok) setResult('ok', '✓ API key 有效');
-    else if (result.error === 'AUTH') setResult('error', '✗ API key 無效');
-    else if (result.error === 'NO_BASE') setResult('error', '✗ 請先填 https 開頭的 Base URL');
-    else if (result.error === 'TIMEOUT') setResult('error', '✗ ' + AI_VENDOR_NAME[provider] + ' 沒有回應，請再試一次');
-    else if (result.error === 'NETWORK') setResult('error', '✗ 無法連線，請檢查網路');
-    else setResult('error', '✗ 測試失敗（' + (result.status || result.error || '未知') + '）');
+    if (result.ok && result.unverified) setResult('ok', _t('✓ 連得上，但這個服務不提供驗證，實際使用時才知道 key 是否有效'));
+    else if (result.ok) setResult('ok', _t('✓ API key 有效'));
+    else if (result.error === 'AUTH') setResult('error', _t('✗ API key 無效'));
+    else if (result.error === 'NO_BASE') setResult('error', _t('✗ 請先填 https 開頭的 Base URL'));
+    else if (result.error === 'TIMEOUT') setResult('error', _t('✗ {vendor} 沒有回應，請再試一次', { vendor: aiVendorName(provider) }));
+    else if (result.error === 'NETWORK') setResult('error', _t('✗ 無法連線，請檢查網路'));
+    else setResult('error', _t('✗ 測試失敗（{reason}）', { reason: result.status || result.error || _t('未知') }));
   });
   // 重新編輯 key（相容服務含網址）時清掉上次測試結果
   keyEl.addEventListener('input', () => setResult('', ''));
@@ -681,9 +690,9 @@ if (ipConnectBtn) {
   ipConnectBtn.addEventListener('click', async () => {
     const email = (document.getElementById('instapaper-email').value || '').trim();
     const password = document.getElementById('instapaper-password').value || '';
-    if (!email || !password) { setIpConnectResult('error', '✗ 請輸入帳號與密碼'); return; }
-    if (!IP || typeof IP.instapaperXAuth !== 'function') { setIpConnectResult('error', '✗ 無法載入 Instapaper 模組'); return; }
-    setIpConnectResult('pending', '連結中…');
+    if (!email || !password) { setIpConnectResult('error', _t('✗ 請輸入帳號與密碼')); return; }
+    if (!IP || typeof IP.instapaperXAuth !== 'function') { setIpConnectResult('error', _t('✗ 無法載入 Instapaper 模組')); return; }
+    setIpConnectResult('pending', _t('連結中…'));
     ipConnectBtn.disabled = true;
     let r;
     // v1.9.22（review E-3）：xAuth 走 lib 內部 fetch、沒有時限——對端不回應時按鈕永久
@@ -706,15 +715,15 @@ if (ipConnectBtn) {
       setIpConnectResult('', '');
       renderInstapaperLinkState(email);
     } else if (r && r.error === 'AUTH') {
-      setIpConnectResult('error', '✗ 帳號或密碼錯誤');
+      setIpConnectResult('error', _t('✗ 帳號或密碼錯誤'));
     } else if (r && r.error === 'CONFIG') {
-      setIpConnectResult('error', '✗ 此版本未內建 Instapaper 金鑰');
+      setIpConnectResult('error', _t('✗ 此版本未內建 Instapaper 金鑰'));
     } else if (PopupAPI && PopupAPI.isTimeoutResult(r)) { // review E-05：逾時判定單一資料源在 popup-core
-      setIpConnectResult('error', '✗ Instapaper 沒有回應，請再試一次');
+      setIpConnectResult('error', _t('✗ Instapaper 沒有回應，請再試一次'));
     } else if (r && r.error === 'NETWORK') {
-      setIpConnectResult('error', '✗ 無法連線，請檢查網路');
+      setIpConnectResult('error', _t('✗ 無法連線，請檢查網路'));
     } else {
-      setIpConnectResult('error', '✗ 連結失敗（' + ((r && (r.status || r.error)) || '未知') + '）');
+      setIpConnectResult('error', _t('✗ 連結失敗（{reason}）', { reason: (r && (r.status || r.error)) || _t('未知') }));
     }
   });
 }
@@ -798,7 +807,7 @@ function exitResetConfirm() {
   if (resetConfirmTimer) { clearTimeout(resetConfirmTimer); resetConfirmTimer = null; }
   if (resetBtn) {
     resetBtn.classList.remove('confirming');
-    resetBtn.textContent = '回復預設';
+    resetBtn.textContent = _t('回復預設');
   }
 }
 
@@ -808,7 +817,7 @@ if (resetBtn) {
       // 第一次點：進入確認狀態
       resetConfirming = true;
       resetBtn.classList.add('confirming');
-      resetBtn.textContent = '再按一次確認';
+      resetBtn.textContent = _t('再按一次確認');
       resetConfirmTimer = setTimeout(exitResetConfirm, 4000);
       return;
     }
@@ -838,10 +847,10 @@ if (resetBtn) {
     // v0.8.164：browser.storage.sync.set 原生 Promise——reject（失敗）走錯誤訊息。
     browser.storage.sync.set(payload).then(() => {
       load(); // 重讀 storage 刷新整個表單顯示
-      resetStatusEl.textContent = '已回復預設設定';
+      resetStatusEl.textContent = _t('已回復預設設定');
       setTimeout(() => { resetStatusEl.textContent = ''; }, 2000);
     }).catch(() => {
-      resetStatusEl.textContent = '回復失敗，請稍後再試';
+      resetStatusEl.textContent = _t('回復失敗，請稍後再試');
       setTimeout(() => { resetStatusEl.textContent = ''; }, 3000);
     });
   });
@@ -932,16 +941,16 @@ if (exportBtn && TRANSFER) {
       const file = settingsFileFor(transferSnapshot, now);
       if (shareableFile(file)) {
         saveJsonFile(file).then((how) => {
-          if (how !== 'cancelled') setTransferStatus('已匯出 ' + Object.keys(file.data.settings).length + ' 項設定', 3000);
-        }, () => setTransferStatus('匯出失敗，請稍後再試', 4000));
+          if (how !== 'cancelled') setTransferStatus(_t('已匯出 {n} 項設定', { n: Object.keys(file.data.settings).length }), 3000);
+        }, () => setTransferStatus(_t('匯出失敗，請稍後再試'), 4000));
         return;
       }
     }
     readExportSettings().then((all) => {
       const file = settingsFileFor(all, now);
       downloadFile(file);
-      setTransferStatus('已匯出 ' + Object.keys(file.data.settings).length + ' 項設定', 3000);
-    }).catch(() => setTransferStatus('匯出失敗，請稍後再試', 4000));
+      setTransferStatus(_t('已匯出 {n} 項設定', { n: Object.keys(file.data.settings).length }), 3000);
+    }).catch(() => setTransferStatus(_t('匯出失敗，請稍後再試'), 4000));
   });
 }
 const importBtn = document.getElementById('importSettings');
@@ -954,9 +963,9 @@ if (importBtn && importFile && TRANSFER) {
     file.text().then((text) => {
       const r = TRANSFER.parse(text);
       if (!r.ok) {
-        setTransferStatus(r.error === 'PARSE' ? '匯入失敗：檔案不是 JSON 格式'
-          : r.error === 'KIND' ? '匯入失敗：這不是 JRead 匯出的設定檔'
-            : '匯入失敗：檔案裡沒有可用的設定', 5000);
+        setTransferStatus(r.error === 'PARSE' ? _t('匯入失敗：檔案不是 JSON 格式')
+          : r.error === 'KIND' ? _t('匯入失敗：這不是 JRead 匯出的設定檔')
+            : _t('匯入失敗：檔案裡沒有可用的設定'), 5000);
         return null;
       }
       showSaving();
@@ -972,11 +981,13 @@ if (importBtn && importFile && TRANSFER) {
         flashSaved();
         load();
         const n = Object.keys(r.settings).length;
-        setTransferStatus('已匯入 ' + n + ' 項設定' + (r.skipped.length ? '（略過 ' + r.skipped.length + ' 項無法套用的欄位）' : ''), 4000);
+        setTransferStatus(r.skipped.length
+          ? _t('已匯入 {n} 項設定（略過 {skipped} 項無法套用的欄位）', { n, skipped: r.skipped.length })
+          : _t('已匯入 {n} 項設定', { n }), 4000);
       });
     }).catch(() => {
       flashSaveError();
-      setTransferStatus('匯入失敗，請稍後再試', 5000);
+      setTransferStatus(_t('匯入失敗，請稍後再試'), 5000);
     });
   });
 }
@@ -1010,7 +1021,7 @@ function refreshStorageInfo() {
   let local;
   try { local = browser.storage && browser.storage.local; } catch (_) { local = null; }
   if (!local || typeof local.get !== 'function') { storageInfoEl.textContent = ''; return; }
-  storageInfoEl.textContent = '計算中…';
+  storageInfoEl.textContent = _t('計算中…');
   // 兩段資料各自回來各自重畫：storage.local 那段（同步 stub 也能立即顯示）＋
   // JReader 文章 IndexedDB 那段（不可用 / 卡住 → null，只是不顯示）
   let localText = null;
@@ -1027,23 +1038,23 @@ function refreshStorageInfo() {
     const count = Object.keys(map).length;
     let bytes = NaN;
     try { bytes = new TextEncoder().encode(JSON.stringify(map)).length; } catch (_) {}
-    const line = '閱讀位置記憶：' + count + ' 筆，約 ' + formatBytes(bytes);
+    const line = _t('閱讀位置記憶：{n} 筆，約 {size}', { n: count, size: formatBytes(bytes) });
     // 寫入失敗診斷（position-memory recordWriteError 寫入）——有就附在後面
-    const diagSuffix = (diag && diag.error) ? '　⚠ 上次寫入失敗：' + diag.error : '';
+    const diagSuffix = (diag && diag.error) ? _t('　⚠ 上次寫入失敗：{error}', { error: diag.error }) : '';
     localText = { line, suffix: diagSuffix };
     render();
     let probe = null;
     try { probe = local.getBytesInUse ? local.getBytesInUse(null) : null; } catch (_) { probe = null; }
     if (probe && typeof probe.then === 'function') {
       probe.then((b) => {
-        if (Number.isFinite(b)) localText = { line: line + '　|　本機快取總用量 ' + formatBytes(b), suffix: diagSuffix };
+        if (Number.isFinite(b)) localText = { line: line + _t('　|　本機快取總用量 {size}', { size: formatBytes(b) }), suffix: diagSuffix };
         render();
       }).catch(() => {});
     }
-  }).catch(() => { storageInfoEl.textContent = '無法讀取本機快取'; });
+  }).catch(() => { storageInfoEl.textContent = _t('無法讀取本機快取'); });
   if (READER_CACHE && READER_CACHE.articleStoreUsage) {
     READER_CACHE.articleStoreUsage().then((u) => {
-      if (u) { articleText = 'JReader 文章：' + u.count + ' 篇，約 ' + formatBytes(u.bytes); render(); }
+      if (u) { articleText = _t('JReader 文章：{n} 篇，約 {size}', { n: u.count, size: formatBytes(u.bytes) }); render(); }
     }, () => {});
   }
 }
@@ -1051,7 +1062,7 @@ function refreshStorageInfo() {
 function exitClearCacheConfirm() {
   clearCacheConfirming = false;
   if (clearCacheConfirmTimer) { clearTimeout(clearCacheConfirmTimer); clearCacheConfirmTimer = null; }
-  if (clearCacheBtn) { clearCacheBtn.classList.remove('confirming'); clearCacheBtn.textContent = '清除快取'; }
+  if (clearCacheBtn) { clearCacheBtn.classList.remove('confirming'); clearCacheBtn.textContent = _t('清除快取'); }
 }
 
 if (clearCacheBtn) {
@@ -1059,7 +1070,7 @@ if (clearCacheBtn) {
     if (!clearCacheConfirming) {
       clearCacheConfirming = true;
       clearCacheBtn.classList.add('confirming');
-      clearCacheBtn.textContent = '再按一次確認';
+      clearCacheBtn.textContent = _t('再按一次確認');
       clearCacheConfirmTimer = setTimeout(exitClearCacheConfirm, 4000);
       return;
     }
@@ -1077,13 +1088,13 @@ if (clearCacheBtn) {
       (READER_CACHE && READER_CACHE.clearArticleStore) ? READER_CACHE.clearArticleStore() : true
     )).then(() => {
       if (clearCacheStatusEl) {
-        clearCacheStatusEl.textContent = '已清除本機快取';
+        clearCacheStatusEl.textContent = _t('已清除本機快取');
         setTimeout(() => { clearCacheStatusEl.textContent = ''; }, 2000);
       }
       refreshStorageInfo();
     }).catch(() => {
       if (clearCacheStatusEl) {
-        clearCacheStatusEl.textContent = '清除失敗，請稍後再試';
+        clearCacheStatusEl.textContent = _t('清除失敗，請稍後再試');
         setTimeout(() => { clearCacheStatusEl.textContent = ''; }, 3000);
       }
     });
@@ -1112,9 +1123,18 @@ const debugLogCatEl = document.getElementById('debugLogCategory');
 const debugLogLevelEl = document.getElementById('debugLogLevel');
 let debugLogEntries = [];
 
-const CATEGORY_LABEL = {
-  save: '送出', detect: '偵測', clean: '清除', style: '排版', paged: '翻頁', system: '系統'
-};
+// v3.16.0：用到時才查（語言可能在載入後才從 storage 讀到）
+function categoryLabel(c) {
+  switch (c) {
+    case 'save': return _t('送出');
+    case 'detect': return _t('偵測');
+    case 'clean': return _t('清除');
+    case 'style': return _t('排版');
+    case 'paged': return _t('翻頁');
+    case 'system': return _t('系統');
+    default: return c || '';
+  }
+}
 
 function debugLogStatus(text, ms) {
   if (!debugLogStatusEl) return;
@@ -1136,8 +1156,8 @@ function renderDebugLogs() {
     const empty = document.createElement('div');
     empty.className = 'debug-log-empty';
     empty.textContent = debugLogEntries.length
-      ? '目前篩選條件沒有記錄'
-      : '尚無記錄。送出一篇文章後，流程記錄會出現在這裡';
+      ? _t('目前篩選條件沒有記錄')
+      : _t('尚無記錄。送出一篇文章後，流程記錄會出現在這裡');
     debugLogListEl.appendChild(empty);
     debugLogStatus('');
     return;
@@ -1154,7 +1174,7 @@ function renderDebugLogs() {
     ctx.textContent = e.ctx || '';
     const cat = document.createElement('span');
     cat.className = 'col-muted';
-    cat.textContent = CATEGORY_LABEL[e.category] || e.category || '';
+    cat.textContent = categoryLabel(e.category);
     const msg = document.createElement('span');
     msg.className = 'col-msg';
     msg.textContent = e.message || '';
@@ -1168,7 +1188,7 @@ function renderDebugLogs() {
     debugLogListEl.appendChild(row);
   }
   const total = debugLogEntries.length;
-  debugLogStatus(rows.length === total ? `${total} 筆` : `${rows.length} / ${total} 筆`);
+  debugLogStatus(rows.length === total ? _t('{total} 筆', { total }) : _t('{n} / {total} 筆', { n: rows.length, total }));
 }
 
 function loadDebugLogs() {
@@ -1182,7 +1202,7 @@ function loadDebugLogs() {
   local.get(null).then((got) => {
     debugLogEntries = collectDebugLogs(got);
     renderDebugLogs();
-  }).catch(() => { debugLogStatus('無法讀取除錯記錄', 3000); });
+  }).catch(() => { debugLogStatus(_t('無法讀取除錯記錄'), 3000); });
 }
 
 if (debugLogListEl) {
@@ -1194,14 +1214,14 @@ if (debugLogListEl) {
   if (copyBtn) {
     copyBtn.addEventListener('click', () => {
       const json = JSON.stringify(filteredDebugLogs(), null, 2);
-      const done = () => debugLogStatus('已複製到剪貼簿', 2000);
+      const done = () => debugLogStatus(_t('已複製到剪貼簿'), 2000);
       try {
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(json).then(done).catch(() => debugLogStatus('複製失敗', 3000));
+          navigator.clipboard.writeText(json).then(done).catch(() => debugLogStatus(_t('複製失敗'), 3000));
         } else {
-          debugLogStatus('此瀏覽器不支援複製', 3000);
+          debugLogStatus(_t('此瀏覽器不支援複製'), 3000);
         }
-      } catch (_) { debugLogStatus('複製失敗', 3000); }
+      } catch (_) { debugLogStatus(_t('複製失敗'), 3000); }
     });
   }
   // v3.4.7：匯出成 JSON 檔（Jimmy 2026-11-25「除錯紀錄也加上匯出功能」）。範圍與「複製 JSON」相同
@@ -1210,7 +1230,7 @@ if (debugLogListEl) {
   if (exportLogBtn) {
     exportLogBtn.addEventListener('click', () => {
       const logs = filteredDebugLogs();
-      if (!logs.length) { debugLogStatus('沒有可匯出的記錄', 2500); return; }
+      if (!logs.length) { debugLogStatus(_t('沒有可匯出的記錄'), 2500); return; }
       const now = new Date();
       const p = (n) => String(n).padStart(2, '0');
       const file = {
@@ -1218,8 +1238,8 @@ if (debugLogListEl) {
         text: JSON.stringify({ kind: 'jread-debug-log', version: browser.runtime.getManifest().version, exportedAt: now.toISOString(), entries: logs }, null, 2) + '\n'
       };
       saveJsonFile(file).then((how) => {
-        if (how !== 'cancelled') debugLogStatus('已匯出 ' + logs.length + ' 筆記錄', 2500);
-      }, () => debugLogStatus('匯出失敗，請稍後再試', 3000));
+        if (how !== 'cancelled') debugLogStatus(_t('已匯出 {n} 筆記錄', { n: logs.length }), 2500);
+      }, () => debugLogStatus(_t('匯出失敗，請稍後再試'), 3000));
     });
   }
   const clearBtn = document.getElementById('debugLogClear');
@@ -1235,8 +1255,8 @@ if (debugLogListEl) {
       }).then(() => {
         debugLogEntries = [];
         renderDebugLogs();
-        debugLogStatus('已清除除錯記錄', 2000);
-      }).catch(() => debugLogStatus('清除失敗，請稍後再試', 3000));
+        debugLogStatus(_t('已清除除錯記錄'), 2000);
+      }).catch(() => debugLogStatus(_t('清除失敗，請稍後再試'), 3000));
     });
   }
   // 記錄是別的 context（SW / content script）寫進來的——onChanged 是唯一的即時訊號

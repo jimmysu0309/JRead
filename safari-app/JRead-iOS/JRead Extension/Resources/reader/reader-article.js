@@ -13,6 +13,8 @@
 (function (global) {
   'use strict';
 
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
+
   // jsdom spec（module 環境）用；頁面上 reader-cache.js 比這支早載入、走 global.__JReadReaderCache
   const RC_MOD = typeof module !== 'undefined' && module.exports && typeof require === 'function' ? require('./reader-cache.js') : null;
 
@@ -144,7 +146,8 @@
   // v3.5.6：摘要折疊。屬性是唯一的選擇器（styler 不認得，靠 inline 樣式）
   const SUMMARY_ATTR = 'data-jread-reader-summary';
   const SUMMARY_OPEN_KEY = 'readerSummaryOpen';
-  const SUMMARY_LABEL = '摘要';
+  // 「摘要」字樣用到時才查（_t），介面語言在載入後才確定
+  const SUMMARY_LABEL = () => _t('摘要');
   const normText = (t) => String(t || '').replace(/\s+/g, '').toLowerCase();
   // 要放的摘要文字；沒有、或跟標題 / 主文開頭重複就回 ''（純函式，spec 直接測）。
   // 重複＝摘要（去空白）前 60 字出現在主文開頭 600 字裡——Readwise 沒摘要時常拿第一段頂上
@@ -188,7 +191,7 @@
     // 改寫成 display: block !important（Playwright 實測），用 block 排版兩種模式長得一樣
     toggle.style.cssText = 'display: block; text-align: center; font-size: 0.8em; cursor: pointer; opacity: 0.62; ' +
       'user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;';
-    toggle.appendChild(document.createTextNode(SUMMARY_LABEL));
+    toggle.appendChild(document.createTextNode(SUMMARY_LABEL()));
     const arrow = document.createElement('span');
     arrow.setAttribute('aria-hidden', 'true');
     arrow.textContent = '›';
@@ -263,7 +266,7 @@
   // margin: auto 置中與按鈕左右內距都會被清掉（Chromium probe 實測按鈕貼左、字貼框）。翻頁模式會把 inline 盒
   // 改成 block，直接用 block＋fit-content 置中，兩種模式長得一樣。顏色用 currentColor（四主題通用）
   const ARCHIVE_END_ATTR = 'data-jread-reader-archive';
-  const ARCHIVE_END_LABEL = '封存這篇';
+  const ARCHIVE_END_LABEL = () => _t('封存這篇');
   function buildArchiveEnd(document) {
     const wrap = document.createElement('div');
     wrap.setAttribute(ARCHIVE_END_ATTR, '');
@@ -280,7 +283,7 @@
       'padding: 0.45em 1.4em !important; border: 1px solid currentColor !important; border-radius: 999px !important; ' +
       'font-size: 0.85em !important; line-height: 1.4 !important; cursor: pointer; opacity: 0.72; ' +
       'user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent;';
-    btn.textContent = ARCHIVE_END_LABEL;
+    btn.textContent = ARCHIVE_END_LABEL();
     wrap.appendChild(rule);
     wrap.appendChild(btn);
     return wrap;
@@ -434,13 +437,13 @@
     if (o.sourceLink && doc && /^https?:\/\//i.test(String(doc.source_url || ''))) {
       const p = document.createElement('p');
       p.setAttribute('data-jread-reader-source', '1');
-      p.appendChild(document.createTextNode('本文收錄自：'));
+      p.appendChild(document.createTextNode(_t('本文收錄自：')));
       const a = document.createElement('a');
       a.href = String(doc.source_url);
       a.target = '_blank';
       a.rel = 'noopener noreferrer';
       let label = String(doc.source_url);
-      try { label = (doc.site_name ? String(doc.site_name) + '（' : '') + new URL(label).hostname.replace(/^www\./, '') + (doc.site_name ? '）' : ''); } catch (_) { /* 用網址 */ }
+      try { const host = new URL(label).hostname.replace(/^www\./, ''); label = doc.site_name ? _t('{site}（{host}）', { site: String(doc.site_name), host }) : host; } catch (_) { /* 用網址 */ }
       a.textContent = label;
       p.appendChild(a);
       article.appendChild(p);
@@ -835,8 +838,9 @@
     // 缺關鍵相依時 surface 出來、不靜默卡在「載入中…」（iOS 模組載入問題診斷用）
     if (!browser || !browser.storage || !PC || !NS || !doc) {
       const m = doc && doc.getElementById('jr-status');
-      if (m) m.textContent = '初始化失敗（缺少：' +
-        [!browser && 'browser', !PC && 'popup-core', !NS && 'namespace'].filter(Boolean).join(' / ') + '）';
+      if (m) m.textContent = _t('初始化失敗（缺少：{parts}）', {
+        parts: [!browser && 'browser', !PC && 'popup-core', !NS && 'namespace'].filter(Boolean).join(' / ')
+      });
       rlog('初始化失敗', { missing: [!browser && 'browser', !PC && 'popup-core', !NS && 'namespace', !doc && 'document'].filter(Boolean) }, 'error');
       return;
     }
@@ -867,7 +871,7 @@
 
     const params = new URLSearchParams(global.location.search);
     const id = params.get('id');
-    if (!id) { rlog('缺少文章 ID', {}, 'warn'); setStatus('缺少文章 ID'); return; }
+    if (!id) { rlog('缺少文章 ID', {}, 'warn'); setStatus(_t('缺少文章 ID')); return; }
     const meta = parseMeta(params.get('meta'));
     // v2.2.10：feed 卡片帶入的來源分頁，退出 / 封存後導回同一分頁
     const backHref = feedUrl(params.get('tab'));
@@ -885,10 +889,10 @@
       rlog('進場', { id, tab: params.get('tab') || '', service, hasMeta: !!meta, linked: !!ok });
       if (!ok) {
         setStatus(service === 'instapaper'
-          ? '尚未連結 Instapaper 帳號，請到擴充功能的進階設定連結'
+          ? _t('尚未連結 Instapaper 帳號，請到擴充功能的進階設定連結')
           : service === 'jreader'
-            ? '尚未設定 JReader 網址與 token，請到擴充功能的進階設定填入'
-            : '尚未設定 Readwise token，請到擴充功能的進階設定填入', true);
+            ? _t('尚未設定 JReader 網址與 token，請到擴充功能的進階設定填入')
+            : _t('尚未設定 Readwise token，請到擴充功能的進階設定填入'), true);
         return;
       }
       // review D-06：tab＝來源分頁 id，E 鍵封存用它查這個分頁可不可封存
@@ -919,9 +923,9 @@
           chars: (r && r.doc && typeof r.doc.html_content === 'string') ? r.doc.html_content.length : 0
         }, (r && r.ok) ? 'info' : 'error');
         if (!r || !r.ok) {
-          if (r && r.error === 'EMPTY') { setStatus('找不到這篇文章的內容', true); return; }
+          if (r && r.error === 'EMPTY') { setStatus(_t('找不到這篇文章的內容'), true); return; }
           if (renderStale(stale)) return;
-          setStatus(PC.serviceErrorMessage(r, { action: '載入', service }), true);
+          setStatus(PC.serviceErrorMessage(r, { action: _t('載入'), service }), true);
           return;
         }
         renderArticle(r.doc, ctx, { progress: r.doc.reading_progress, progressAt: r.doc.updated_at });
@@ -934,7 +938,7 @@
         rlog('內容取得或組裝拋出例外', { id, reason: String(err && err.message || err).slice(0, 120), ms: Date.now() - fetchT0 }, 'error');
         // 狀態列還在＝還沒開始組裝（getArticle 本身失敗）才換快取；組裝到一半的例外不再畫第二份
         if (doc.getElementById('jr-status') && renderStale(stale)) return;
-        setStatus('載入失敗：' + String(err && err.message || err), true);
+        setStatus(_t('載入失敗：{reason}', { reason: String(err && err.message || err) }), true);
       });
       loadFromCache(id, service, creds).then((c) => {
         ctx.ownWrites = c.ownWrites || {};
@@ -951,7 +955,7 @@
               renderArticle(withFeedSummary(c.entry.doc, c.feedDoc), ctx, { progress: pd ? pd.reading_progress : undefined, progressAt: pd ? pd.updated_at : undefined, images });
             } catch (err) {
               rlog('快取文章組裝拋出例外', { id, reason: String(err && err.message || err).slice(0, 120) }, 'error');
-              setStatus('載入失敗：' + String(err && err.message || err), true);
+              setStatus(_t('載入失敗：{reason}', { reason: String(err && err.message || err) }), true);
               return;
             }
             c.store.touch(c.account, id);
@@ -963,7 +967,7 @@
       });
     }).catch((err) => {
       rlog('讀取設定失敗', { reason: String(err && err.message || err).slice(0, 120) }, 'error');
-      setStatus('讀取設定失敗，請重新整理', true);
+      setStatus(_t('讀取設定失敗，請重新整理'), true);
     });
   }
 
@@ -983,7 +987,7 @@
     const article = host.article;
     if (!article || typeof article.html_content !== 'string' || !article.html_content.trim()) {
       rlog('公開模式缺少文章資料', {}, 'warn');
-      setStatus('找不到這篇文章的內容');
+      setStatus(_t('找不到這篇文章的內容'));
       return;
     }
     const DEF = global.__JReadSettingsDefaults || {};
@@ -1002,7 +1006,7 @@
         renderArticle(docData, ctx, {});
       } catch (err) {
         rlog('公開模式組裝拋出例外', { reason: String(err && err.message || err).slice(0, 120) }, 'error');
-        setStatus('載入失敗：' + String(err && err.message || err));
+        setStatus(_t('載入失敗：{reason}', { reason: String(err && err.message || err) }));
       }
     });
   }
@@ -1214,7 +1218,7 @@
     const ready = hl && hl.ready && typeof hl.ready.then === 'function' ? hl.ready : Promise.resolve(null);
     return ready.then(() => {
       if (go()) return true;
-      if (!hlJumpDone && NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show('在文章裡找不到這條重點', { kind: 'info' });
+      if (!hlJumpDone && NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(_t('在文章裡找不到這條重點'), { kind: 'info' });
       rlog('跳到重點：找不到', { hl: hlId }, 'warn');
       return false;
     }, () => false);
@@ -1438,7 +1442,7 @@
     const frame = doc.createElement('iframe');
     frame.id = TEXTSHOT_FRAME_ID;
     frame.src = src;
-    frame.setAttribute('title', '圖卡');
+    frame.setAttribute('title', _t('圖卡'));
     frame.style.cssText = 'all: initial; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; height: 100dvh; border: 0; ' +
       'z-index: 2147483647; display: block; background: rgba(0, 0, 0, 0.94); color-scheme: dark;';
     const prevFocus = doc.activeElement;
@@ -1461,7 +1465,7 @@
     const fail = () => {
       close();
       const NS = d.NS || global.__JRead;
-      try { if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show('圖卡開不起來，請重新整理後再試', { kind: 'error', id: 'jr-textshot', duration: 3500 }); } catch (_) { /* */ }
+      try { if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(_t('圖卡開不起來，請重新整理後再試'), { kind: 'error', id: 'jr-textshot', duration: 3500 }); } catch (_) { /* */ }
     };
     frame.addEventListener('load', () => {
       try {
@@ -1521,11 +1525,11 @@
       //      API 那次有值）
       if (RC && typeof RC.isTabArchivable === 'function' && !RC.isTabArchivable(service, ctx && ctx.tab)) {
         rlog('封存略過（來源分頁不可封存）', { id, tab: (ctx && ctx.tab) || '' });
-        toast('這篇已在封存區', 'info'); return null;
+        toast(_t('這篇已在封存區'), 'info'); return null;
       }
-      if (docData.location === 'archive') { rlog('封存略過（文件已在封存區）', { id }); toast('這篇已在封存區', 'info'); return null; }
+      if (docData.location === 'archive') { rlog('封存略過（文件已在封存區）', { id }); toast(_t('這篇已在封存區'), 'info'); return null; }
       inFlight = true;
-      toast('封存中…', 'info', 10000);
+      toast(_t('封存中…'), 'info', 10000);
       const archiveT0 = Date.now();
       let r;
       try {
@@ -1540,8 +1544,8 @@
       flushLog(); // 成功後馬上導回清單，不等 debounce
       if (!r || !r.ok) {
         toast(typeof PC.serviceErrorMessage === 'function'
-          ? PC.serviceErrorMessage(r, { action: '封存', service })
-          : '封存失敗');
+          ? PC.serviceErrorMessage(r, { action: _t('封存'), service })
+          : _t('封存失敗'));
         return r;
       }
       done = true;
@@ -1558,7 +1562,7 @@
         let session = d.session;
         if (session === undefined) { try { session = global.sessionStorage; } catch (_) { session = null; } }
         const title = docData && docData.title ? String(docData.title) : '';
-        RC.setFeedNotice(session, title ? '已封存：' + (title.length > 40 ? title.slice(0, 40) + '…' : title) : '已封存', 'success');
+        RC.setFeedNotice(session, title ? _t('已封存：{title}', { title: title.length > 40 ? title.slice(0, 40) + '…' : title }) : _t('已封存'), 'success');
       }
       navigate();
       return r;
@@ -1597,7 +1601,7 @@
     if (!win || !RC || typeof RC.openSourceUrl !== 'function') return null;
     function trigger() {
       if (RC.openSourceUrl(win, docData)) return true;
-      if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show('這篇沒有原始網址', { kind: 'info', id: 'jr-source' });
+      if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(_t('這篇沒有原始網址'), { kind: 'info', id: 'jr-source' });
       return false;
     }
     win.addEventListener('keydown', (e) => {
@@ -1616,10 +1620,10 @@
     el.id = 'jr-status';
     el.textContent = '';
     const msg = doc.createElement('span');
-    msg.textContent = '套用閱讀版型失敗' + (err && err.message ? '：' + String(err.message).slice(0, 80) : '') + '，';
+    msg.textContent = err && err.message ? _t('套用閱讀版型失敗：{reason}，', { reason: String(err.message).slice(0, 80) }) : _t('套用閱讀版型失敗，');
     const back = doc.createElement('a');
     back.href = backHref || feedUrl();
-    back.textContent = '回文章清單';
+    back.textContent = _t('回文章清單');
     el.appendChild(msg);
     el.appendChild(back);
     if (!el.parentNode) doc.body.insertBefore(el, doc.body.firstChild);

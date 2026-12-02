@@ -16,6 +16,7 @@
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderAiSearch 給頁面。
 (function (global) {
   'use strict';
+  function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
   const MAX_ITEMS = 8;               // 最多列幾篇（伺服器 system prompt 也要求 8 篇以內）
   const AI_TAB = 'ai';               // 結果卡片連到文章頁帶的 tab：退回 reader.html?tab=ai 叫回這串對話
@@ -25,15 +26,15 @@
   function stepLabel(name, args, metaById) {
     const a = args || {};
     const q = typeof a.query === 'string' ? a.query : '';
-    if (name === 'semantic_search') return '語意搜尋「' + q + '」';
-    if (name === 'search') return '關鍵字搜尋「' + q + '」';
+    if (name === 'semantic_search') return _t('語意搜尋「{q}」', { q });
+    if (name === 'search') return _t('關鍵字搜尋「{q}」', { q });
     if (name === 'get_document') {
       const m = metaById && metaById[a.id];
-      return '閱讀' + (m && m.title ? '〈' + m.title + '〉' : '一篇文章');
+      return m && m.title ? _t('閱讀〈{title}〉', { title: m.title }) : _t('閱讀一篇文章');
     }
-    if (name === 'list_documents') return '瀏覽文章清單';
-    if (name === 'list_tags') return '查看標籤';
-    return '查詢 ' + name;
+    if (name === 'list_documents') return _t('瀏覽文章清單');
+    if (name === 'list_tags') return _t('查看標籤');
+    return _t('查詢 {name}', { name });
   }
 
   // MCP 摘要欄位 → feed 卡片要的 v3 文件形狀（抓不到完整文件時的後備）
@@ -117,19 +118,19 @@
   function errorText(r) {
     const e = r && r.error;
     const who = (r && r.label) || 'AI';
-    if (e === 'NO_KEY') return '還沒有 AI API key：到 JReader 總覽頁設定，或在 JRead 設定頁「稍後閱讀」分頁填入';
-    if (e === 'AUTH') return who + ' API key 無效，請檢查 JRead 設定頁或 JReader 總覽頁的 key';
-    if (e === 'RATE_LIMIT') return who + ' 使用量暫時到上限，請稍後再試';
-    if (e === 'QUOTA') return who + ' 額度不足，請到 ' + who + ' 後台儲值';
-    if (e === 'MODEL') return who + ' 找不到這個模型，請檢查設定頁或 JReader 總覽頁的模型名稱';
-    if (e === 'REFUSED') return who + ' 拒絕回答這個問題，請換個說法再試一次';
-    if (e === 'CONFIG') return 'OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱，請到設定頁檢查';
-    if (e === 'TIMEOUT') return 'AI 沒有回應，請再試一次';
-    if (e === 'NETWORK') return '無法連線，請檢查網路';
-    if (e === 'EMPTY') return 'AI 沒有給出回答，請換個說法再試一次';
-    if (e === 'NO_SERVER') return 'JReader 伺服器還不支援 AI 搜尋，請先更新伺服器';
-    if (e === 'JREADER_AUTH') return 'JReader token 無效，請到設定頁檢查';
-    return 'AI 搜尋失敗' + (r && r.status ? '（HTTP ' + r.status + '）' : '');
+    if (e === 'NO_KEY') return _t('還沒有 AI API key：到 JReader 總覽頁設定，或在 JRead 設定頁「稍後閱讀」分頁填入');
+    if (e === 'AUTH') return _t('{who} API key 無效，請檢查 JRead 設定頁或 JReader 總覽頁的 key', { who });
+    if (e === 'RATE_LIMIT') return _t('{who} 使用量暫時到上限，請稍後再試', { who });
+    if (e === 'QUOTA') return _t('{who} 額度不足，請到 {who} 後台儲值', { who });
+    if (e === 'MODEL') return _t('{who} 找不到這個模型，請檢查設定頁或 JReader 總覽頁的模型名稱', { who });
+    if (e === 'REFUSED') return _t('{who} 拒絕回答這個問題，請換個說法再試一次', { who });
+    if (e === 'CONFIG') return _t('OpenAI 相容服務要填 https 開頭的 Base URL 與模型名稱，請到設定頁檢查');
+    if (e === 'TIMEOUT') return _t('AI 沒有回應，請再試一次');
+    if (e === 'NETWORK') return _t('無法連線，請檢查網路');
+    if (e === 'EMPTY') return _t('AI 沒有給出回答，請換個說法再試一次');
+    if (e === 'NO_SERVER') return _t('JReader 伺服器還不支援 AI 搜尋，請先更新伺服器');
+    if (e === 'JREADER_AUTH') return _t('JReader token 無效，請到設定頁檢查');
+    return r && r.status ? _t('AI 搜尋失敗（HTTP {status}）', { status: r.status }) : _t('AI 搜尋失敗');
   }
 
   // ---- 畫面：單一回合 ----
@@ -151,11 +152,11 @@
     if (steps.length || turn.status === 'running') {
       const box = el(document, 'div', 'jr-ai-steps');
       for (const s of steps) box.appendChild(el(document, 'div', 'jr-ai-step', s));
-      if (turn.status === 'running') box.appendChild(el(document, 'div', 'jr-ai-step jr-ai-thinking', steps.length ? '整理結果中…' : 'AI 正在搜尋你的書庫…'));
+      if (turn.status === 'running') box.appendChild(el(document, 'div', 'jr-ai-step jr-ai-thinking', steps.length ? _t('整理結果中…') : _t('AI 正在搜尋你的書庫…')));
       root.appendChild(box);
     }
     if (turn.status === 'error') {
-      root.appendChild(el(document, 'p', 'jr-ai-error', turn.error || 'AI 搜尋失敗'));
+      root.appendChild(el(document, 'p', 'jr-ai-error', turn.error || _t('AI 搜尋失敗')));
       return root;
     }
     if (turn.status !== 'done') return root;
@@ -175,7 +176,7 @@
       }
       root.appendChild(list);
     } else if (!turn.intro) {
-      root.appendChild(el(document, 'p', 'jr-ai-answer', '沒有找到相關的文章'));
+      root.appendChild(el(document, 'p', 'jr-ai-answer', _t('沒有找到相關的文章')));
     }
     if (turn.outro) root.appendChild(el(document, 'p', 'jr-ai-outro', turn.outro));
     return root;

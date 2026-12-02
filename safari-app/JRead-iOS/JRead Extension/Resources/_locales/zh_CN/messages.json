@@ -1,0 +1,17 @@
+{
+  "extDescription": {
+    "message": "純閱讀模式：一鍵隱藏廣告、側邊欄、彈窗，以乾淨排版呈現主文"
+  },
+  "cmdToggleReaderMode": {
+    "message": "切換純閱讀模式"
+  },
+  "cmdSendToReadwise": {
+    "message": "送到儲存服務（Readwise / Instapaper，必要時自動啟動閱讀模式）"
+  },
+  "cmdToggleYoutubeBorderless": {
+    "message": "切換 YouTube 無邊模式"
+  },
+  "cmdTogglePagedMode": {
+    "message": "切換翻頁模式（閱讀模式未啟動時以翻頁模式進入）"
+  }
+}

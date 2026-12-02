@@ -1135,6 +1135,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       s = s.replace(/^(?:written\s+)?by(?:\s*:\s*|\s+)/i, '').replace(/^(?:作者|文)\s*[:：｜|／/]\s*/, '');
       // 日期起頭的那段之後全切掉（年份＋年／年份-月、英文月份＋日、日＋英文月份）
       const MON = '(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\\.?';
+      // i18n-ignore：比對作者欄日期的 regex
       const dateRe = new RegExp('(?:(?:19|20)\\d{2}\\s*年|(?:19|20)\\d{2}[-/.]\\d{1,2}|\\b' + MON + '\\s+\\d{1,2}\\b|\\b\\d{1,2}\\s+' + MON + '\\b)');
       const dm = s.match(dateRe);
       if (dm && dm.index >= 2) s = s.slice(0, dm.index);
@@ -1502,7 +1503,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       newTab(link);
       const img = doc.createElement('img');
       img.setAttribute('src', 'https://i.ytimg.com/vi/' + videoId + '/hqdefault.jpg');
-      img.setAttribute('alt', title || 'YouTube 影片');
+      img.setAttribute('alt', title || 'YouTube 影片'); // i18n-ignore：文章內容（會隨主文匯出），不是介面
       link.appendChild(img);
       if (!title) { target.replaceWith(link); return; }
       const capLink = doc.createElement('a');

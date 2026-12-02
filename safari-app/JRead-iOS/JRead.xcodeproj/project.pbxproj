@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		9EE3FF502FD28B7300CD167D /* _locales in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF512FD28B7300CD167D /* _locales */; };
+		9EE3FF522FD28B7300CD167D /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF532FD28B7300CD167D /* InfoPlist.strings */; };
 		9EE3FE862FD28B7100CD167D /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EE3FE852FD28B7100CD167D /* AppDelegate.swift */; };
 		9EE3FE8A2FD28B7100CD167D /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FE882FD28B7100CD167D /* Main.html */; };
 		9EE3FE8C2FD28B7100CD167D /* Icon.png in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FE8B2FD28B7100CD167D /* Icon.png */; };
@@ -71,6 +73,9 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		9EE3FF512FD28B7300CD167D /* _locales */ = {isa = PBXFileReference; lastKnownFileType = folder; name = _locales; path = Resources/_locales; sourceTree = "<group>"; };
+		9EE3FF542FD28B7300CD167D /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		9EE3FF552FD28B7300CD167D /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/InfoPlist.strings"; sourceTree = "<group>"; };
 		9EE3FE822FD28B7100CD167D /* JRead.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = JRead.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		9EE3FE852FD28B7100CD167D /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		9EE3FE892FD28B7100CD167D /* Base */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = Base; path = Base.lproj/Main.html; sourceTree = "<group>"; };
@@ -191,6 +196,7 @@
 				9EE3FE962FD28B7100CD167D /* Main.storyboard */,
 				9EE3FE992FD28B7100CD167D /* Assets.xcassets */,
 				9EE3FE9A2FD28B7100CD167D /* Info.plist */,
+				9EE3FF532FD28B7300CD167D /* InfoPlist.strings */,
 				9EE3FF072FD28B7300CD167D /* JRead.entitlements */,
 				9EE3FE872FD28B7100CD167D /* Resources */,
 			);
@@ -229,6 +235,7 @@
 				9EE3FEB62FD28B7200CD167D /* content */,
 				9EE3FEC02FD28B7200CD167D /* reader */,
 				9EE3FED02FD28B7200CD167D /* lib */,
+				9EE3FF512FD28B7300CD167D /* _locales */,
 				9EE3FEB72FD28B7200CD167D /* manifest.json */,
 				9EE3FEB82FD28B7200CD167D /* assets */,
 			);
@@ -329,6 +336,7 @@
 			knownRegions = (
 				en,
 				Base,
+				"zh-Hant",
 			);
 			mainGroup = 9EE3FE792FD28B7100CD167D;
 			minimizedProjectReferenceProxies = 1;
@@ -356,6 +364,7 @@
 				9EE3FEA72FD28B7200CD167D /* Assets.xcassets in Resources */,
 				9EE3FE8E2FD28B7100CD167D /* Style.css in Resources */,
 				9EE3FF062FD28B7300CD167D /* jreader-app-shim.js in Resources */,
+				9EE3FF522FD28B7300CD167D /* InfoPlist.strings in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -372,6 +381,7 @@
 				9EE3FEBD2FD28B7200CD167D /* content in Resources */,
 				9EE3FEC12FD28B7200CD167D /* reader in Resources */,
 				9EE3FED12FD28B7200CD167D /* lib in Resources */,
+				9EE3FF502FD28B7300CD167D /* _locales in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -433,6 +443,15 @@
 /* End PBXTargetDependency section */
 
 /* Begin PBXVariantGroup section */
+		9EE3FF532FD28B7300CD167D /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				9EE3FF542FD28B7300CD167D /* en */,
+				9EE3FF552FD28B7300CD167D /* zh-Hant */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
 		9EE3FE882FD28B7100CD167D /* Main.html */ = {
 			isa = PBXVariantGroup;
 			children = (

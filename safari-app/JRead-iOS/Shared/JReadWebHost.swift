@@ -78,7 +78,11 @@ final class ExtensionResourceSchemeHandler: NSObject, WKURLSchemeHandler {
            let data = try? Data(contentsOf: url), let s = String(data: data, encoding: .utf8) {
             json = s
         }
-        return "if (location.protocol === 'jread-app:') { window.__JREAD_APP_MANIFEST = \(json); }"
+        // v3.16.0 介面多語系：WKWebView 的 navigator.languages 只反映 App 本身支援的語系、不一定是使用者
+        // 設定的系統語言順序（例如簡中使用者會拿到 App 的開發語系 en），lib/i18n.js 的「自動」改讀這份
+        let langs = (try? JSONSerialization.data(withJSONObject: Locale.preferredLanguages))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return "if (location.protocol === 'jread-app:') { window.__JREAD_APP_MANIFEST = \(json); window.__JREAD_PREFERRED_LANGUAGES = \(langs); }"
     }
 
     private static let mimeTypes: [String: String] = [
