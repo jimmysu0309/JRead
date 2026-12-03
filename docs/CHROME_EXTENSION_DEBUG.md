@@ -147,6 +147,9 @@ node tools/corpus.js check --only wiki     # 只跑 id 含 wiki 的頁面
 node tools/corpus.js shot --only bbc       # 看某頁現在長怎樣（截圖在 ~/.jread-debug/corpus/shots/）
 node tools/corpus.js shot --only '=npr.org_f1767e,womany'   # 逗號分隔多個片段（任一命中）；=<id> 精確比對
 node tools/corpus.js accept                # 差異都確認是預期的 → 收為新基準
+                                           # 預設不收兩種結果（有沒收的就 exit 1）：閱讀模式沒進的（基準本來就沒進的頁除外；
+                                           # 本來就不該進閱讀模式的頁才加 --allow-inactive）、不是現在這版 jread/ 產生的
+                                           #（check 之後又改了 code，或只 check --only 幾頁——重跑 check；確定照收才加 --any-run）
 node tools/corpus.js capture --url <URL>   # 把一頁收進語料庫（修過的 bug 頁面都該收）
 node tools/corpus.js capture --url <URL> --translate   # 收翻譯後的快照（id 尾端 _translated）；用的翻譯引擎記在快照的 translateEngine，`list` 會顯示
 node tools/corpus.js capture --url <URL> --html test/blocked-html/<檔名> [--translate]   # 擋 headless 的站：主文件用存好的 HTML 快照（子資源照樣從真站抓）；來源記在快照的 htmlSource
@@ -161,7 +164,8 @@ node tools/corpus.js list
 | 壞掉 | 閱讀模式進不去，或重放出錯 | 一定要查 |
 | 內容變了 | 看得到的文字區塊或圖多了 / 少了、主文容器換了、作者日期列變了 | 逐頁看：是這次要修的頁面就是預期，其他頁是回歸 |
 | 只有版面變 | 同樣的內容，位置、尺寸、間距、翻頁頁數不同 | 改 styler 時預期會有；`shot` 看截圖確認沒變差 |
-| 新頁面 | 基準裡沒有 | 看過結果後 accept |
+| 新頁面但閱讀模式沒進 | 基準裡沒有，而且這頁沒進閱讀模式（指紋是原頁的文字） | 先查為什麼沒進；`accept` 預設不收 |
+| 新頁面 | 基準裡沒有 | 看過結果（報告印主文容器、標題、區塊數）後 accept |
 
 **快照為什麼每次重放結果相同**：站方 script 全部停用（元素留在原位，JSON-LD 不動）；重放時不連網，主文件與 CSS 由快照供應，圖片依擷取時記下的原始尺寸回同尺寸佔位圖，其餘請求中止。走的是真的 extension 載入路徑（與 `debug-harness` 同款）。已實測：同版連跑兩次零差異、離線重放與連線真站的指紋一致。
 

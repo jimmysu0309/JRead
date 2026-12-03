@@ -22,7 +22,8 @@ jobs:
 
       - name: Zip jread folder (Chrome)
         run: |
-          zip -r jread-${{ steps.version.outputs.VERSION }}.zip jread/
+          # 排除金鑰檔與 .DS_Store 是保險：CI 的 checkout 本來就沒有這兩種檔（金鑰檔 gitignored）
+          zip -r jread-${{ steps.version.outputs.VERSION }}.zip jread/ -x '*/instapaper-keys.js' -x '*.DS_Store'
 
       - name: Build Firefox ZIP (transformed manifest)
         run: |

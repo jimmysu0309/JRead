@@ -70,6 +70,12 @@ rm -f "jread-firefox-v${VERSION}.zip"
 # 1. 複製整個 jread/ 內容到 firefox-build/（內容物展平，不保留 jread/ 那層）
 mkdir -p firefox-build
 cp -r jread/* firefox-build/
+# 金鑰檔不進產物（2026-12-03 review G-06）：lib/instapaper-keys.js 是 gitignored 的
+# Instapaper consumer secret。CI 的 checkout 沒有這個檔，Release 上的 zip 本來就不含；
+# 但在有金鑰檔的機器上手動跑這支，產出的 zip 檔名與 Release 上的一模一樣、卻含 secret。
+# 這裡一律拿掉，讓本機與 CI 產物一致（manifest 仍列著它：缺檔只是一個載入失敗的 script）。
+rm -f firefox-build/lib/instapaper-keys.js
+find firefox-build -name '.DS_Store' -delete
 
 # 2. 用 jq 程式化改寫 manifest：
 #    - background：刪掉 service_worker，改用 scripts（八個檔，依賴檔在前、SW 最後；

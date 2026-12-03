@@ -2561,7 +2561,25 @@ async function installHtmlSnapshotReplay(page, url, source) {
   return body.length;
 }
 
+// page rounds 原文輪與翻譯輪的 verdict 合併（純函式）。回傳 { verdict, line }，line 是
+// batch-page-rounds.sh 讀的那行 `VERDICT: <verdict> (...)`（它只取第二欄）。
+//   translated：翻譯輪的 verdict（pass / review / blocked / failed / error）
+//   skipped：翻譯輪沒跑的原因（'no-shinkansen' / 'no-auto-translate'），有值時忽略 translated
+// 翻譯輪沒跑＝沒驗到，合併結果至少是 review（2026-12-03 review G-13）：原本第二欄照舊印
+// 原文輪的 pass，批次腳本就把這一站計為 PASS、輸出與進度檔都看不出翻譯輪沒跑。
+const ROUND_VERDICT_RANK = { pass: 0, review: 1, blocked: 2, failed: 3, error: 4 };
+function mergeRoundVerdicts({ original, translated, skipped } = {}) {
+  const worse = (a, b) => (ROUND_VERDICT_RANK[b] > ROUND_VERDICT_RANK[a] ? b : a);
+  if (skipped) {
+    const verdict = worse(original, 'review');
+    return { verdict, line: `VERDICT: ${verdict} (original=${original}, translated=skipped:${skipped})` };
+  }
+  const verdict = worse(original, translated);
+  return { verdict, line: `VERDICT: ${verdict} (original=${original}, translated=${translated})` };
+}
+
 module.exports = {
+  mergeRoundVerdicts,
   looksLikeBotChallengeHtml,
   BLOCK_PAGE_MARKERS,
   matchBlockMarkers,

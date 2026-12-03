@@ -31,7 +31,12 @@
 //   node tools/corpus.js shot --only '=npr.org_f1767e,womany'   # 逗號分隔多個片段；=<id> 精確比對
 //   node tools/corpus.js shot --only bbc           # 截圖在 ~/.jread-debug/corpus/shots/
 //        （捲動／430 寬拍前 12 屏、翻頁拍前 40 頁，另拍最後 4 屏／頁；--shots N|all、--tail N 調整）
-//   node tools/corpus.js accept [--only <片段>]
+//   node tools/corpus.js accept [--only <片段>] [--allow-inactive] [--any-run]
+//     預設不收兩種指紋，並以 exit 1 結束：
+//       · 閱讀模式沒進的（基準本來就沒進的頁除外）——收了之後永遠比對相同；本來就不該進閱讀
+//         模式的頁（清單頁之類）才加 --allow-inactive
+//       · 不是現在這版 jread/ 產生的（current/ 是累積的：check --only 只重寫符合的幾頁，
+//         其餘是更早一輪的結果）——重跑 check；確定要照收才加 --any-run
 //   node tools/corpus.js run --ext /tmp/old/jread --out /tmp/fp-old
 //   node tools/corpus.js compare /tmp/fp-old /tmp/fp-new
 //   node tools/corpus.js run --out /tmp/census --after ./my-probe.js   # 普查：每頁重放後跑自訂量測
@@ -274,17 +279,81 @@ function diffFingerprint(base, cur, opts) {
   return { level, lines };
 }
 
+// 新頁面（基準裡沒有）在報告裡印什麼。2026-12-03 review G-10：原本只印一句固定文字，
+// 閱讀模式沒進的新頁面（指紋是原頁全部可見文字）在報告裡跟正常的新頁面長得一樣，
+// accept 之後這頁永遠比對「相同」、對任何回歸都沒有保護力。
+function describeNew(cur) {
+  if (cur.error) return [`基準裡沒有這一頁；重放出錯：${cur.error}（不會收進基準）`];
+  if (!cur.active) return ['⚠️ 基準裡沒有這一頁，而且閱讀模式沒進——指紋是原頁的文字，收進基準後對回歸沒有保護力', '   accept 預設不收；這頁本來就不該進閱讀模式（清單頁之類）才加 --allow-inactive'];
+  return [
+    '基準裡沒有這一頁（新擷取的頁面，看過結果後 accept）',
+    `閱讀模式有進｜主文容器 ${cur.root || '(無)'}｜標題「${cur.title || ''}」｜文字區塊 ${(cur.text || []).length}｜圖／影片 ${(cur.media || []).length}`
+  ];
+}
+
+// jread/ 內容的雜湊：指紋是哪一版 code 產生的。current/ 是累積的（check --only 只重寫
+// 符合的那幾頁），accept 靠它分辨「這一輪的結果」與「更早某一版 code 留下的舊檔」。
+function codeHash(extDir) {
+  const h = require('crypto').createHash('sha1');
+  const walk = (d, rel) => {
+    for (const n of fs.readdirSync(d).sort()) {
+      if (n === '.DS_Store') continue;
+      const fp = path.join(d, n), r = rel ? `${rel}/${n}` : n;
+      if (fs.statSync(fp).isDirectory()) walk(fp, r);
+      else { h.update(r); h.update('\0'); h.update(fs.readFileSync(fp)); h.update('\0'); }
+    }
+  };
+  walk(extDir, '');
+  return h.digest('hex').slice(0, 16);
+}
+
+const RUNS_FILE = '_runs.json'; // { 指紋檔名: 產生它的 code 雜湊 }；檔名含底線開頭，不會被當成指紋（指紋是 <id>.<模式>.json）
+function readRuns(dir) {
+  try { return JSON.parse(fs.readFileSync(path.join(dir, RUNS_FILE), 'utf8')); } catch (_) { return {}; }
+}
+function recordRuns(dir, files, hash) {
+  const runs = readRuns(dir);
+  for (const f of Object.keys(runs)) if (!fs.existsSync(path.join(dir, f))) delete runs[f];
+  for (const f of files) runs[f] = hash;
+  fs.writeFileSync(path.join(dir, RUNS_FILE), JSON.stringify(runs, null, 1));
+}
+
+// accept 要收哪些指紋。純讀檔、不寫入。回傳 { files, bad, inactive, stale }：
+//   bad      重放出錯的（一律不收）
+//   inactive 閱讀模式沒進、而且基準不是本來就沒進的（要 allowInactive 才收；G-10）
+//   stale    不是現在這版 code 產生的（要 anyRun 才收；G-12）——全量 check 之後改了 code、
+//            只 check --only 幾頁，其餘的檔是改之前的結果，全收進去基準就錯了
+function pickAcceptable(curDir, baseDir, opts) {
+  const o = opts || {};
+  const all = fs.readdirSync(curDir).filter((n) => n.endsWith('.json') && n !== RUNS_FILE && !/\s/.test(n) && matchOnly(fileId(n), o.only));
+  const runs = readRuns(curDir);
+  const out = { files: [], bad: [], inactive: [], stale: [] };
+  for (const f of all.sort()) {
+    const cur = JSON.parse(fs.readFileSync(path.join(curDir, f), 'utf8'));
+    if (cur.error) { out.bad.push(f); continue; }
+    if (!o.anyRun && runs[f] !== o.codeHash) { out.stale.push(f); continue; }
+    if (!cur.active && !o.allowInactive) {
+      const bp = path.join(baseDir, f);
+      let baseInactive = false;
+      try { const b = JSON.parse(fs.readFileSync(bp, 'utf8')); baseInactive = !b.error && !b.active; } catch (_) { /* 沒有基準 */ }
+      if (!baseInactive) { out.inactive.push(f); continue; }
+    }
+    out.files.push(f);
+  }
+  return out;
+}
+
 // 比對兩個指紋目錄。回傳 { rows, counts, missing }
 function compareDirs(baseDir, curDir, only) {
   // 指紋檔名只認「<id>.<模式>.json」，同步衝突副本（檔名含空白）一律不看
-  const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.json') && !/\s/.test(n)) : []);
+  const list = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((n) => n.endsWith('.json') && n !== RUNS_FILE && !/\s/.test(n)) : []);
   const curFiles = list(curDir).filter((n) => matchOnly(fileId(n), only));
   const rows = [];
   const counts = { same: 0, layout: 0, content: 0, broken: 0, new: 0 };
   for (const f of curFiles.sort()) {
     const cur = JSON.parse(fs.readFileSync(path.join(curDir, f), 'utf8'));
     const bp = path.join(baseDir, f);
-    if (!fs.existsSync(bp)) { counts.new++; rows.push({ file: f, level: 'new', lines: ['基準裡沒有這一頁（新擷取的頁面，看過結果後 accept）'], cur }); continue; }
+    if (!fs.existsSync(bp)) { counts.new++; rows.push({ file: f, level: 'new', lines: describeNew(cur), cur }); continue; }
     const base = JSON.parse(fs.readFileSync(bp, 'utf8'));
     const d = diffFingerprint(base, cur);
     counts[d.level]++;
@@ -295,9 +364,10 @@ function compareDirs(baseDir, curDir, only) {
 
 function formatReport(result, opts) {
   const out = [];
-  const label = { broken: '壞掉', content: '內容變了', layout: '只有版面變', new: '新頁面' };
-  for (const lv of ['broken', 'content', 'layout', 'new']) {
-    const rs = result.rows.filter((r) => r.level === lv);
+  const label = { broken: '壞掉', content: '內容變了', layout: '只有版面變', newInactive: '新頁面但閱讀模式沒進', new: '新頁面' };
+  const newInactive = (r) => r.level === 'new' && r.cur && !r.cur.error && !r.cur.active;
+  for (const lv of ['broken', 'content', 'layout', 'newInactive', 'new']) {
+    const rs = result.rows.filter((r) => (lv === 'newInactive' ? newInactive(r) : (r.level === lv && !newInactive(r))));
     if (!rs.length) continue;
     out.push(`\n===== ${label[lv]}（${rs.length} 頁）=====`);
     for (const r of rs) {
@@ -308,7 +378,8 @@ function formatReport(result, opts) {
   }
   const c = result.counts;
   out.push('\n==============================');
-  out.push(`共 ${result.total} 頁：相同 ${c.same}｜壞掉 ${c.broken}｜內容變了 ${c.content}｜只有版面變 ${c.layout}｜新頁面 ${c.new}`);
+  const nInactive = result.rows.filter(newInactive).length;
+  out.push(`共 ${result.total} 頁：相同 ${c.same}｜壞掉 ${c.broken}｜內容變了 ${c.content}｜只有版面變 ${c.layout}｜新頁面 ${c.new}${nInactive ? `（其中 ${nInactive} 頁閱讀模式沒進）` : ''}`);
   if (opts && opts.styleChanged) out.push('（注入的樣式表內容有變——改過 styler 屬正常，僅供參考）');
   out.push('==============================');
   return out.join('\n');
@@ -850,7 +921,9 @@ async function cmdRun(args, outDir, shotRoot, onlyFiles) {
   });
   fs.mkdirSync(outDir, { recursive: true });
   // 清掉上一次的結果（--only 時只清符合的那幾頁，其他模式留下的舊檔也一併清，免得混進這次的比對）
-  if (!onlyFiles) for (const f of fs.readdirSync(outDir)) if (f.endsWith('.json') && matchOnly(fileId(f), args.only)) fs.rmSync(path.join(outDir, f));
+  if (!onlyFiles) for (const f of fs.readdirSync(outDir)) if (f.endsWith('.json') && f !== RUNS_FILE && matchOnly(fileId(f), args.only)) fs.rmSync(path.join(outDir, f));
+  const runHash = codeHash(ext);
+  const written = [];
   const version = JSON.parse(fs.readFileSync(path.join(ext, 'manifest.json'), 'utf8')).version;
   let tasks = [];
   for (const id of ids) for (const v of variants) tasks.push({ id, v });
@@ -895,12 +968,17 @@ async function cmdRun(args, outDir, shotRoot, onlyFiles) {
         fp.id = id; fp.variant = v.name;
         try { fp.url = readArchive(id).url; } catch (_) { /* */ }
         fs.writeFileSync(path.join(outDir, `${id}.${v.name}.json`), JSON.stringify(fp, null, 1));
+        written.push(`${id}.${v.name}.json`);
         done++;
         console.log(`[${done}/${tasks.length}] ${fp.error ? '⛔' : (fp.active ? '·' : '○')} ${id}.${v.name}${fp.error ? '：' + fp.error : (fp.active ? '' : '（閱讀模式沒進）')}`);
       }
     } finally { if (session) await session.close(); }
   };
-  await Promise.all(Array.from({ length: Math.min(args.jobs, tasks.length) }, worker));
+  try {
+    await Promise.all(Array.from({ length: Math.min(args.jobs, tasks.length) }, worker));
+  } finally {
+    recordRuns(outDir, written, runHash); // 中途出錯也記下已寫的，免得它們被當成舊檔
+  }
   console.log(`重放完成：${tasks.length} 份指紋，${Math.round((Date.now() - t0) / 1000)} 秒 → ${outDir}`);
   if (retried.length) {
     console.log(`⚠️ 有 ${retried.length} 份第一次沒成功、重試過（偶發可忽略；同一頁每次都出現就要查）：`);
@@ -923,6 +1001,7 @@ function parseArgs(argv) {
     variants: get('--variants', 'scroll').split(',').map((s) => s.trim()).filter(Boolean),
     shots: get('--shots', null) === 'all' ? Infinity : (parseInt(get('--shots', ''), 10) || null),
     tail: get('--tail', null) === null ? undefined : Math.max(0, parseInt(get('--tail', '0'), 10) || 0),
+    allowInactive: argv.includes('--allow-inactive'), anyRun: argv.includes('--any-run'),
     force: argv.includes('--force'), translate: argv.includes('--translate'), scroll: argv.includes('--scroll'),
     set: argv.reduce((acc, a, i) => { if (a === '--set' && argv[i + 1]) { const [k, ...v] = argv[i + 1].split('='); let val = v.join('='); try { val = JSON.parse(val); } catch (_) { /* 字串 */ } acc[k] = val; } return acc; }, {})
   };
@@ -970,6 +1049,8 @@ async function main() {
           const d = diffFingerprint(JSON.parse(fs.readFileSync(bp, 'utf8')), JSON.parse(fs.readFileSync(cp, 'utf8')));
           if (d.level === 'same') { fs.copyFileSync(cp, path.join(CURRENT_DIR, f)); flaky.push(f.replace(/\.json$/, '')); }
         }
+        // 確認輪的結果搬進 current 的那幾份，code 雜湊照確認輪的記（同一版 code，值相同）
+        if (flaky.length) recordRuns(CURRENT_DIR, flaky.map((n) => `${n}.json`), readRuns(confirmDir)[`${flaky[0]}.json`]);
         if (flaky.length) result = compareDirs(BASELINE_DIR, CURRENT_DIR, args.only);
       }
       let report = formatReport(result, { styleChanged: styleChangedAcross(BASELINE_DIR, CURRENT_DIR) });
@@ -991,18 +1072,19 @@ async function main() {
     case 'accept': {
       if (!fs.existsSync(CURRENT_DIR)) { console.error('還沒有這次的結果：先跑 check'); return 2; }
       fs.mkdirSync(BASELINE_DIR, { recursive: true });
-      const all = fs.readdirSync(CURRENT_DIR).filter((n) => n.endsWith('.json') && !/\s/.test(n) && matchOnly(fileId(n), args.only));
-      const bad = all.filter((f) => JSON.parse(fs.readFileSync(path.join(CURRENT_DIR, f), 'utf8')).error);
-      const files = all.filter((f) => !bad.includes(f));
+      const ext = path.resolve(args.ext || path.join(PROJECT_ROOT, 'jread'));
+      const { files, bad, inactive, stale } = pickAcceptable(CURRENT_DIR, BASELINE_DIR, { only: args.only, allowInactive: args.allowInactive, anyRun: args.anyRun, codeHash: codeHash(ext) });
       for (const f of files) fs.copyFileSync(path.join(CURRENT_DIR, f), path.join(BASELINE_DIR, f));
       if (bad.length) console.log(`⚠️ ${bad.length} 份是重放出錯的結果，沒有收進基準：${bad.join(', ')}`);
+      if (inactive.length) console.log(`⚠️ ${inactive.length} 份閱讀模式沒進，沒有收進基準（收了之後這頁永遠比對相同、對回歸沒有保護力）：${inactive.join(', ')}\n   先查為什麼沒進；這頁本來就不該進閱讀模式才加 --allow-inactive`);
+      if (stale.length) console.log(`⚠️ ${stale.length} 份不是現在這版 jread/ 產生的（更早一輪留下的、或 check 之後又改了 code），沒有收進基準：${stale.slice(0, 12).join(', ')}${stale.length > 12 ? ` …等 ${stale.length} 份` : ''}\n   重跑 check 再 accept；確定要照收才加 --any-run`);
       // 語料庫已不存在的頁面，基準一併移除（只在全量 accept 時）
       if (!args.only) {
         const ids = new Set(listArchiveIds());
         for (const f of fs.readdirSync(BASELINE_DIR)) if (f.endsWith('.json') && !ids.has(f.split('.').slice(0, -2).join('.'))) fs.rmSync(path.join(BASELINE_DIR, f));
       }
       console.log(`已收為基準：${files.length} 份指紋 → ${BASELINE_DIR}`);
-      return 0;
+      return (inactive.length || stale.length) ? 1 : 0;
     }
     case 'compare': {
       const [a, b] = args.positional;
@@ -1014,14 +1096,16 @@ async function main() {
     }
     case 'list': {
       const ids = listArchiveIds(args.only);
-      let total = 0;
+      let total = 0, inactiveTotal = 0;
       for (const id of ids) {
         const size = fs.statSync(archivePath(id)).size;
         total += size;
         const a = readArchive(id);
-        console.log(`${id}  ${Math.round(size / 1024)}K  ${a.capturedAt.slice(0, 10)}${a.translated ? `  翻譯後（${a.translateEngine || '引擎未記'}）` : ''}${a.htmlSource ? `  HTML 快照（${a.htmlSource}）` : ''}${a.scrolled ? '  先捲過' : ''}  ${a.url}`);
+        const inactiveBase = fs.existsSync(BASELINE_DIR) ? fs.readdirSync(BASELINE_DIR).filter((n) => n.endsWith('.json') && fileId(n) === id).filter((n) => { try { const b = JSON.parse(fs.readFileSync(path.join(BASELINE_DIR, n), 'utf8')); return !b.error && !b.active; } catch (_) { return false; } }) : [];
+        if (inactiveBase.length) inactiveTotal++;
+        console.log(`${id}  ${Math.round(size / 1024)}K  ${a.capturedAt.slice(0, 10)}${inactiveBase.length ? '  ○基準沒進閱讀模式' : ''}${a.translated ? `  翻譯後（${a.translateEngine || '引擎未記'}）` : ''}${a.htmlSource ? `  HTML 快照（${a.htmlSource}）` : ''}${a.scrolled ? '  先捲過' : ''}  ${a.url}`);
       }
-      console.log(`共 ${ids.length} 頁，${(total / 1048576).toFixed(1)}M`);
+      console.log(`共 ${ids.length} 頁，${(total / 1048576).toFixed(1)}M${inactiveTotal ? `；其中 ${inactiveTotal} 頁的基準是「閱讀模式沒進」（只守得住「這頁不該進閱讀模式」，守不住排版與清除的回歸；應該都是本來就不該進的頁）` : ''}`);
       return 0;
     }
     default:
@@ -1030,7 +1114,7 @@ async function main() {
   }
 }
 
-module.exports = { pageId, parseArgs, parseSitesMd, lcsPairs, diffFingerprint, compareDirs, formatReport, pageFingerprint, pageSerialize, VARIANTS };
+module.exports = { pageId, parseArgs, parseSitesMd, lcsPairs, diffFingerprint, compareDirs, formatReport, pageFingerprint, pageSerialize, VARIANTS, describeNew, codeHash, pickAcceptable, readRuns, recordRuns, RUNS_FILE };
 
 if (require.main === module) {
   main().then((rc) => process.exit(rc || 0)).catch((e) => { console.error('ERR:', e && e.stack || e); process.exit(1); });

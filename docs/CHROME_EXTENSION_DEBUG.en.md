@@ -147,6 +147,11 @@ node tools/corpus.js check --only wiki     # only pages whose id contains wiki
 node tools/corpus.js shot --only bbc       # see what a page looks like now (screenshots in ~/.jread-debug/corpus/shots/)
 node tools/corpus.js shot --only '=npr.org_f1767e,womany'   # comma-separated fragments (any match); =<id> for an exact match
 node tools/corpus.js accept                # all differences confirmed as expected → accept as the new baseline
+                                           # Two kinds of results are skipped by default (exit 1 if any were skipped): pages where
+                                           # reader mode did not start (unless the baseline was already inactive; add --allow-inactive
+                                           # only for pages that should never enter reader mode), and fingerprints not produced by the
+                                           # current jread/ (code changed after check, or only some pages were re-checked with --only:
+                                           # rerun check; add --any-run only if you really mean it)
 node tools/corpus.js capture --url <URL>   # add a page to the corpus (every page with a fixed bug should be added)
 node tools/corpus.js capture --url <URL> --translate   # capture the translated snapshot (id ends in _translated); the translation engine used is stored in the snapshot's translateEngine, and `list` shows it
 node tools/corpus.js capture --url <URL> --html test/blocked-html/<filename> [--translate]   # sites that block headless: the main document comes from a saved HTML snapshot (subresources are still fetched from the real site); the source is stored in the snapshot's htmlSource
@@ -161,7 +166,8 @@ node tools/corpus.js list
 | Broken | Reader mode won't activate, or the replay errored | Always investigate |
 | Content changed | Visible text blocks or images were added / removed, the main article container changed, the author/date line changed | Look page by page: on the page you're fixing this time it's expected; on any other page it's a regression |
 | Layout only | Same content, but position, size, spacing or page-mode page count differs | Expected when changing the styler; check the screenshot with `shot` to confirm it hasn't gotten worse |
-| New page | Not in the baseline | Accept after looking at the result |
+| New page, reader mode inactive | Not in the baseline, and reader mode did not start (the fingerprint is the original page's text) | Find out why first; `accept` skips it by default |
+| New page | Not in the baseline | Accept after looking at the result (the report prints the content root, title and block count) |
 
 **Why replaying a snapshot gives the same result every time**: all site scripts are disabled (elements stay in place, JSON-LD untouched); replay runs offline, with the main document and CSS served from the snapshot, images answered with same-size placeholders based on the original dimensions recorded at capture time, and all other requests aborted. It goes through the real extension loading path (same as `debug-harness`). Verified in practice: two consecutive runs on the same version give zero differences, and offline replay fingerprints match those from the live site.
 

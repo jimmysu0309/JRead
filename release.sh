@@ -2,12 +2,14 @@
 # JRead — release 流程
 # 前置條件：版本號同步清單（CLAUDE.md 硬規則 1）已全部更新並 commit。
 # 動作：
-#   1. 同步 landing page（docs/index.html）四顆下載鈕的版本號
+#   1. 同步 landing page（docs/index.html）四顆下載鈕與 package-lock.json 的版本號
 #   2. 跑測試
-#   3. 確認 working tree 乾淨（守門：避免雜進使用者未 commit 編輯）
-#   4. 建 git tag v<ver>
+#   3. 確認 working tree 乾淨（守門：避免雜進使用者未 commit 編輯）；
+#      私有的兩個倉庫（.private-git 的 SPEC / CHANGELOG / 協作規則、test/ 的 spec）
+#      也要乾淨且已 push——它們被公開 repo 的 .gitignore 擋掉，上一行看不到
+#   4. 建 git tag v<ver>；tag 已存在時必須指向 HEAD，否則中止
 #   5. push commits + tags（GitHub Actions 收到 tag 後建 Release 上傳
-#      Chrome / Firefox / Firefox source zip）
+#      Chrome / Firefox / Firefox source zip），推完再核對遠端 tag 指向 HEAD
 #
 # 用法：
 #   ./release.sh                # 完整流程
@@ -58,6 +60,35 @@ if [[ -f "${LANDING}" ]]; then
   fi
 fi
 
+# ---- package-lock.json 版本號自動同步 --------------------------------------
+# lockfile 有兩個 version 欄位（根層與 packages[""]），不在 6 檔同步清單裡，
+# 實際從 3.11.3 一路 stale 到 3.17.3（2026-12-03 review G-16）。stale 的後果：
+# 新環境 npm install 會把它改寫成現行版號 → 工作目錄變髒 → 被下面的守門擋下。
+# 做法與 landing page 相同：這裡自動改、有變更就自己 commit 一筆。
+LOCK="package-lock.json"
+if [[ -f "${LOCK}" ]]; then
+  if [[ -n "$(git status --porcelain -- "${LOCK}")" ]]; then
+    echo "${LOCK} 有未 commit 變更，請先 commit 或 stash 再 release：" >&2
+    git status --short -- "${LOCK}"
+    exit 1
+  fi
+  node -e '
+    const fs = require("fs");
+    const [file, ver] = process.argv.slice(1);
+    const src = fs.readFileSync(file, "utf8");
+    const lock = JSON.parse(src);
+    if (lock.version === ver && (!lock.packages || !lock.packages[""] || lock.packages[""].version === ver)) process.exit(0);
+    lock.version = ver;
+    if (lock.packages && lock.packages[""]) lock.packages[""].version = ver;
+    fs.writeFileSync(file, JSON.stringify(lock, null, 2) + (src.endsWith("\n") ? "\n" : ""));
+  ' "${LOCK}" "${VERSION}"
+  if [[ -n "$(git status --porcelain -- "${LOCK}")" ]]; then
+    echo "==> ${LOCK} 版本號同步至 ${VERSION}"
+    git add "${LOCK}"
+    git commit -q -m "chore: package-lock.json 版本號同步至 ${TAG}"
+  fi
+fi
+
 echo "==> 跑 npm test"
 npm test
 
@@ -68,6 +99,43 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+# ---- 私有的兩個倉庫 --------------------------------------------------------
+# SPEC.md / CHANGELOG.md / 協作規則住 .private-git（work-tree 同一個根目錄）、
+# spec 與 fixture 住 test/ 自己的 repo，兩者都被公開 repo 的 .gitignore 擋掉：
+# 上面的守門看不到、npm test 讀磁碟照樣全綠。這裡是唯一一定會跑到的地方
+# （2026-12-03 review G-05）。目錄不存在就略過（CI、外人 clone 沒有這兩個倉庫）。
+# 驗：兩個倉庫沒有未 commit 的變更、沒有還沒 push 的 commit。
+# 不驗：遠端是否真的收到（rev-list 比的是本機記得的上游位置，不連線）。
+check_side_repo() {
+  local name="$1" untracked="$2"; shift 2
+  local dirty ahead
+  dirty="$("$@" status --porcelain "--untracked-files=${untracked}")"
+  if [[ -n "${dirty}" ]]; then
+    echo "${name} 有未 commit 的變更，請先 commit + push 再 release：" >&2
+    echo "${dirty}" >&2
+    exit 1
+  fi
+  if [[ "${SKIP_PUSH:-0}" != "1" ]]; then
+    if ! ahead="$("$@" rev-list --count '@{u}..HEAD' 2>/dev/null)"; then
+      echo "${name} 的目前分支沒有設定上游，無法確認是否已 push" >&2
+      exit 1
+    fi
+    if [[ "${ahead}" != "0" ]]; then
+      echo "${name} 有 ${ahead} 筆 commit 還沒 push，請先 push 再 release" >&2
+      exit 1
+    fi
+  fi
+}
+if [[ -d .private-git ]]; then
+  echo "==> 檢查 .private-git（SPEC / CHANGELOG / 協作規則）"
+  # 這個倉庫只追蹤少數幾個檔，untracked 是整個公開 repo 的內容，不看
+  check_side_repo ".private-git" no git --git-dir=.private-git --work-tree=.
+fi
+if [[ -e test/.git ]]; then
+  echo "==> 檢查 test/（私有測試 repo）"
+  check_side_repo "test/" normal git -C test
+fi
+
 echo "==> 目前版本：${VERSION}"
 
 # v2.6.0：web core（JReader 網頁版 host vendor 的產物）。本機先產一份到 dist/ 當早期檢查
@@ -75,8 +143,22 @@ echo "==> 目前版本：${VERSION}"
 echo "==> 產出 web core"
 node tools/build-web-core.js
 
+# tag 已存在時必須指向 HEAD（2026-12-03 review G-04）。兩條實際會走到的路徑：
+# reset --soft 撤掉 bump commit 後 tag 留在孤兒 commit；SKIP_PUSH=1 建了本機 tag
+# 之後又多 commit 一筆。舊寫法「已存在就略過」會把指向舊 commit 的 tag 推出去，
+# Actions 從錯的 commit 建 Release，而 main 上的 code 是對的、事後很難察覺。
+# 不自動 tag -f：那是破壞性操作，要人確認。
+HEAD_SHA="$(git rev-parse HEAD)"
 if git rev-parse "${TAG}" >/dev/null 2>&1; then
-  echo "tag ${TAG} 已存在，略過 tag 動作"
+  TAG_SHA="$(git rev-parse "${TAG}^{commit}")"
+  if [[ "${TAG_SHA}" != "${HEAD_SHA}" ]]; then
+    echo "tag ${TAG} 已存在，但指向的不是 HEAD：" >&2
+    echo "  tag  ${TAG_SHA}" >&2
+    echo "  HEAD ${HEAD_SHA}" >&2
+    echo "這一版若還沒發出去：確認後手動移 tag（git tag -f ${TAG}）再重跑；已發出去就 bump 新版號" >&2
+    exit 1
+  fi
+  echo "tag ${TAG} 已存在且指向 HEAD，略過 tag 動作"
 else
   echo "==> 建立 tag ${TAG}"
   git tag "${TAG}"
@@ -90,6 +172,17 @@ fi
 echo "==> 推送 commits + tags 到 origin"
 git push
 git push --tags
+
+# 推完核對遠端 tag：本機 tag 對、遠端卻留著舊的（之前推過同名 tag）時，
+# git push --tags 只會印 rejected、不會失敗在這裡看得到的地方
+REMOTE_SHA="$(git ls-remote --tags origin "refs/tags/${TAG}^{}" | cut -f1)"
+[[ -n "${REMOTE_SHA}" ]] || REMOTE_SHA="$(git ls-remote --tags origin "refs/tags/${TAG}" | cut -f1)"
+if [[ "${REMOTE_SHA}" != "${HEAD_SHA}" ]]; then
+  echo "遠端的 tag ${TAG} 指向的不是 HEAD：" >&2
+  echo "  遠端 ${REMOTE_SHA:-（沒有這個 tag）}" >&2
+  echo "  HEAD ${HEAD_SHA}" >&2
+  exit 1
+fi
 
 echo ""
 echo "==> ${TAG} 已推送。GitHub Release 內容："

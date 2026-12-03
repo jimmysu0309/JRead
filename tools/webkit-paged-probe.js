@@ -295,6 +295,20 @@ function diffInlineAfter() {
   return { active: !!document.querySelector('[data-jread-active]'), diffs };
 }
 
+// 清掉某個視窗上一輪的輸出（<tag>.json 與 <tag>-page-NN.png）。只認這兩種檔名，
+// 別的視窗（tag 不同）與使用者自己放的檔不動。
+function clearStaleOutput(outDir, tag) {
+  if (!fs.existsSync(outDir)) return [];
+  const removed = [];
+  for (const n of fs.readdirSync(outDir)) {
+    if (n === `${tag}.json` || (n.startsWith(`${tag}-page-`) && /^\d+\.png$/.test(n.slice(tag.length + 6)))) {
+      fs.rmSync(path.join(outDir, n));
+      removed.push(n);
+    }
+  }
+  return removed;
+}
+
 async function runViewport(browser, vp) {
   const tag = `${LABEL}-${ENGINE}-${vp.width}x${vp.height}`;
   const ctx = await browser.newContext({ viewport: vp, bypassCSP: true, deviceScaleFactor: 1, colorScheme: SCHEME });
@@ -343,7 +357,10 @@ async function runViewport(browser, vp) {
     // 只攔主文件；快照內的相對資源照 <base> / PAGE_URL 走網路
     await page.route((u) => u.href === PAGE_URL, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
   }
-  await page.goto(PAGE_URL, { waitUntil: 'load', timeout: 60000 }).catch((e) => console.log(`[${tag}] goto: ${String(e.message).split('\n')[0]}`));
+  // goto 失敗（逾時等）不中止：量得到多少算多少，但記進 meta.gotoError——量到的可能是半載入的頁，
+  // 結尾彙總也會列出來、exit code 非 0
+  let gotoError = null;
+  await page.goto(PAGE_URL, { waitUntil: 'load', timeout: 60000 }).catch((e) => { gotoError = String(e.message).split('\n')[0]; console.log(`[${tag}] goto: ${gotoError}`); });
   await page.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {});
   await sleep(800);
 
@@ -365,6 +382,7 @@ async function runViewport(browser, vp) {
   fp.fonts = await page.evaluate(() => Array.from(document.fonts).filter((f) => f.status === 'loaded')
     .map((f) => `${f.family.replace(/["']/g, '')} ${f.weight} ${f.style}`).filter((v, i, a) => a.indexOf(v) === i).sort());
   fp.meta = { url: PAGE_URL, html: HTML_FILE, engine: ENGINE, viewport: vp, ext: EXT_DIR, version: manifest.version, toggled, settings: SETTINGS };
+  if (gotoError) fp.meta.gotoError = gotoError;
 
   if (!NO_SHOTS && fp.active) {
     const n = Math.min(fp.pages || 1, MAX_SHOT_PAGES);
@@ -404,8 +422,28 @@ require(path.join(__dirname, 'watchdog.js')).install({ name: 'webkit-paged-probe
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const browser = await pw[ENGINE].launch({ headless: true });
   try {
+    // 2026-12-03 review G-14：這支的用法是「新舊版各跑一次、diff 兩份 JSON」。某個視窗失敗時
+    // 不能讓上一輪的同名 JSON / 截圖留在輸出目錄（會被當成這一輪的結果、diff「完全相同」），
+    // 行程也不能 exit 0。每個視窗開跑前先清掉它自己的舊輸出，失敗的在結尾彙總。
+    const problems = [];
     for (const vp of (SNAPSHOT_OUT ? VIEWPORTS.slice(0, 1) : VIEWPORTS)) {
-      try { await runViewport(browser, vp); } catch (e) { console.log(`[${LABEL}-${ENGINE}-${vp.width}x${vp.height}] 失敗：${String(e && e.message || e).split('\n')[0]}`); }
+      const tag = `${LABEL}-${ENGINE}-${vp.width}x${vp.height}`;
+      if (!SNAPSHOT_OUT) clearStaleOutput(OUT_DIR, tag);
+      try {
+        const fp = await runViewport(browser, vp);
+        if (fp && fp.meta && fp.meta.gotoError) problems.push(`${tag}：頁面載入出錯（${fp.meta.gotoError}），數字可能是半載入的頁`);
+        // 閱讀模式沒進＝這個視窗沒有量到任何翻頁結果（JSON 仍會寫出，方便看 active:false 與 pageErrors）
+        if (fp && !fp.active) problems.push(`${tag}：閱讀模式沒進，沒有量到東西`);
+      } catch (e) {
+        const msg = String(e && e.message || e).split('\n')[0];
+        console.log(`[${tag}] 失敗：${msg}`);
+        problems.push(`${tag}：失敗（${msg}），沒有輸出`);
+      }
+    }
+    if (problems.length) {
+      console.log(`\n⛔ 有 ${problems.length} 個問題（列出的視窗沒驗到，不可當成通過）：`);
+      for (const p of problems) console.log(`   ${p}`);
+      process.exitCode = 1;
     }
   } finally {
     await browser.close();

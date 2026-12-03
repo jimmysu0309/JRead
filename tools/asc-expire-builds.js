@@ -3,11 +3,12 @@
 //
 // 用途：TestFlight 累積一堆舊測試 build 時，把不需要的 build 標記 expired
 // （TestFlight 測試者列表清乾淨）。**expired 不可復原**（Apple 限制），故本工具
-// 預設「**保留最新一個 build、過期其餘全部**」，並先印出計畫；真正執行要帶 --yes。
+// 預設「**保留最新一個處理完成（VALID）的 build 與比它新的、過期其餘全部**」，並先印出
+// 計畫；真正執行要帶 --yes。沒有任何 VALID 的 build 時拒絕執行。
 //
 // 用法：
 //   node tools/asc-expire-builds.js                 # 乾跑：列出 build + 標出將過期者，不動
-//   node tools/asc-expire-builds.js --yes           # 執行：保留最新 build、過期其餘
+//   node tools/asc-expire-builds.js --yes           # 執行：保留最新的 VALID build（與比它新的）、過期其餘
 //   KEEP_BUILD=0.8.165.2 node tools/asc-expire-builds.js --yes   # 指定保留某 build（CFBundleVersion），過期其餘
 //   KEEP_BUILD=none node tools/asc-expire-builds.js --yes        # 全部過期（不保留）
 //
@@ -25,7 +26,7 @@ const P8_PATH = process.env.ASC_PRIVATE_KEY_PATH
 
 const BUNDLE_ID = process.env.ASC_BUNDLE_ID || 'app.jread.ios';
 const DO_IT = process.argv.includes('--yes');
-const KEEP_BUILD = process.env.KEEP_BUILD; // CFBundleVersion 字串；'none' = 全過期；未設 = 保留最新
+const KEEP_BUILD = process.env.KEEP_BUILD; // CFBundleVersion 字串；'none' = 全過期；未設 = 保留最新一個 VALID 與比它新的（見 pickKeepIds）
 
 function makeJwt() {
   const header = { alg: 'ES256', kid: KEY_ID, typ: 'JWT' };
@@ -87,15 +88,15 @@ async function main() {
   if (!list.length) { console.log('沒有未過期的 build，無事可做。'); return; }
 
   // 3. 決定保留哪些（其餘過期）
-  let keepIds;
-  if (KEEP_BUILD === 'none') {
-    keepIds = new Set();
-  } else if (KEEP_BUILD) {
-    keepIds = new Set(list.filter((b) => b.build === KEEP_BUILD).map((b) => b.id));
-    if (!keepIds.size) console.warn(`WARN: 指定保留的 KEEP_BUILD=${KEEP_BUILD} 不在未過期清單中——將過期全部。`);
-  } else {
-    keepIds = new Set([list[0].id]); // 最新一個（-uploadedDate 第一筆）
+  const picked = pickKeepIds(list, KEEP_BUILD);
+  if (picked.warn) console.warn(`WARN: ${picked.warn}`);
+  if (picked.error) {
+    console.log(`\n未過期 build 共 ${list.length} 個：`);
+    for (const b of list) console.log(`  ${b.marketing} (${b.build})  ${b.state}  ${b.uploaded}`);
+    console.error(`\nERROR: ${picked.error}`);
+    process.exit(1);
   }
+  const keepIds = picked.keepIds;
 
   console.log(`\n未過期 build 共 ${list.length} 個：`);
   for (const b of list) {
@@ -121,4 +122,26 @@ async function main() {
   console.log('完成。');
 }
 
-main().catch((e) => { console.error(e.message || e); process.exit(1); });
+// 決定保留哪些 build（其餘過期）。純函式，list 依上傳時間新到舊。
+// 回傳 { keepIds: Set, warn?: string, error?: string }；有 error 時不可執行過期。
+//
+// 預設（沒設 KEEP_BUILD）：保留「最新一個處理完成（VALID）的」，加上所有比它新的
+// （還在 PROCESSING 的剛上傳 build）。2026-12-03 review G-07：舊寫法直接保留上傳時間
+// 最新的一個、不看處理狀態——剛上傳的 build 還在 PROCESSING，之後可能變 INVALID / FAILED
+// （簽章、Info.plist、App Group profile 的問題都在這一步才被擋），那時唯一可用的上一個
+// VALID build 已經被過期掉，而 expired 不可復原。
+// 一個 VALID 都沒有時拒絕執行（要全部過期請明確用 KEEP_BUILD=none）。
+function pickKeepIds(list, keepBuild) {
+  if (keepBuild === 'none') return { keepIds: new Set() };
+  if (keepBuild) {
+    const keepIds = new Set(list.filter((b) => b.build === keepBuild).map((b) => b.id));
+    return keepIds.size ? { keepIds } : { keepIds, warn: `指定保留的 KEEP_BUILD=${keepBuild} 不在未過期清單中——將過期全部。` };
+  }
+  const i = list.findIndex((b) => b.state === 'VALID');
+  if (i < 0) return { keepIds: new Set(), error: '未過期的 build 裡沒有任何一個處理完成（VALID），不執行過期。等 App Store Connect 處理完再跑；確定要全部過期請用 KEEP_BUILD=none' };
+  return { keepIds: new Set(list.slice(0, i + 1).map((b) => b.id)) };
+}
+
+module.exports = { pickKeepIds };
+
+if (require.main === module) main().catch((e) => { console.error(e.message || e); process.exit(1); });

@@ -770,11 +770,14 @@ async function setZoom(page, z) {
   // ---- 13. 非中文站自動跑第二輪（翻譯後）----
   // 見檔頭 --translate-first 註解。batch script 抓 `tail -1` 的 VERDICT 行，
   // 所以父行程在子行程之後再印一行合併 verdict（取兩輪較差者）。
-  if (!TRANSLATE_FIRST && !NO_AUTO_TRANSLATE && !langInfo.isChinese) {
-    if (!SHINKANSEN_AVAILABLE) {
-      // 不可靜默略過——沒跑的輪次必須說出來（否則 pass 會被讀成「翻譯後也 OK」）
-      console.log(`\n⚠️  非中文站但找不到 Shinkansen extension（${SHINKANSEN_EXT}），翻譯輪 SKIPPED`);
-      console.log(`VERDICT: ${myVerdict} (original only; translated-round=skipped-no-shinkansen)`);
+  if (!TRANSLATE_FIRST && !langInfo.isChinese) {
+    if (NO_AUTO_TRANSLATE || !SHINKANSEN_AVAILABLE) {
+      // 不可靜默略過——沒跑的輪次必須說出來（否則 pass 會被讀成「翻譯後也 OK」）。
+      // 機器讀的 VERDICT 行也要反映：合併結果至少降為 review（audits.mergeRoundVerdicts）
+      console.log(NO_AUTO_TRANSLATE
+        ? `\n⚠️  非中文站但帶了 --no-auto-translate，翻譯輪 SKIPPED（沒驗到翻譯後）`
+        : `\n⚠️  非中文站但找不到 Shinkansen extension（${SHINKANSEN_EXT}），翻譯輪 SKIPPED（沒驗到翻譯後）`);
+      console.log(audits.mergeRoundVerdicts({ original: myVerdict, skipped: NO_AUTO_TRANSLATE ? 'no-auto-translate' : 'no-shinkansen' }).line);
     } else {
       console.log('\n===== 非中文站 → 自動跑第二輪（翻譯後）=====');
       const args = [__filename, '--url', TARGET_URL, '--translate-first'];
@@ -795,13 +798,11 @@ async function setZoom(page, z) {
       for (const sub of ['failed', 'review', 'pass', 'blocked']) {
         if (fs.existsSync(path.join(PR_ROOT, sub, childDir))) { childVerdict = sub; break; }
       }
-      if (r.status !== 0 && childVerdict === 'error') childVerdict = 'error';
-      const RANK = { pass: 0, review: 1, blocked: 2, failed: 3, error: 4 };
-      const combined = RANK[childVerdict] > RANK[myVerdict] ? childVerdict : myVerdict;
+      const merged = audits.mergeRoundVerdicts({ original: myVerdict, translated: childVerdict });
       console.log(`\n===== 兩輪合計 =====`);
       console.log(`  原文輪:   ${myVerdict}  → ${path.join(PR_ROOT, myVerdict, dirName)}`);
       console.log(`  翻譯輪:   ${childVerdict}  → ${path.join(PR_ROOT, childVerdict === 'error' ? '?' : childVerdict, childDir)}`);
-      console.log(`VERDICT: ${combined} (original=${myVerdict}, translated=${childVerdict})`);
+      console.log(merged.line);
     }
   }
 })().catch(e => { console.error('ERR:', e.message, e.stack); process.exit(1); });
