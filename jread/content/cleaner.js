@@ -11,7 +11,7 @@
 
   // ---- 連結目的地規則表（2026-11-15 review A-13 / A-09）-------------------
   // 這兩張表描述的是「連結指向哪一類端點」，不是「目前在哪個站」——性質同
-  // KNOWN_MEDIA_IFRAME_SEL 白名單，不屬於硬規則 3 的站點特判（站點特判一律在
+  // KNOWN_MEDIA_EMBED_URL_PARTS 白名單，不屬於硬規則 3 的站點特判（站點特判一律在
   // site-overrides.js）。要加新平台只改表，不往函式體加 if。
   //
   // (1) 平台「追蹤 / 偏好來源」端點（isPlatformFollowHref 用）。host 去掉 www. 後
@@ -2469,11 +2469,33 @@
   // 數字（可帶 k / m / 萬），而且同一層兄弟裡有 <time> 或作者頁連結＝作者列裡的統計數字
   //（瀏覽、留言、按讚）。不是 <time> 本身、不在連結 / 按鈕裡
   const BARE_COUNT_RE = /^\d[\d,]*(?:\.\d+)?\s*(?:[kKmM]|萬|万)?$/;
+  const BARE_COUNT_ROW_MAX = 3;
+  const BARE_COUNT_REPEAT_ROWS = 3;
   function isBareMetaRowCount(el, t) {
     if (!BARE_COUNT_RE.test(t) || el.tagName === 'TIME') return false;
     if (el.closest('a, button, time')) return false;
     const par = el.parentElement;
     if (!par) return false;
+    // v3.17.4（review 2026-12-03 A1-02）：資料列不是作者列。div／flex 排的排行榜、積分表
+    //（`<div class="row"><span>1</span><a href="/team/arsenal">Arsenal</a><span>38</span>
+    // <span>26</span><span>84</span></div>`）每一格都是「裸數字＋兄弟是作者頁樣式的連結」。
+    // 兩個結構訊號任一成立就不是作者列：
+    //   - 同一列的裸數字超過 BARE_COUNT_ROW_MAX 個（作者列的統計數字是瀏覽、留言、按讚
+    //     這兩三個；資料列每格都是數字）
+    //   - 這一列是重複列之一：同層有 BARE_COUNT_REPEAT_ROWS 個以上同 tag 的兄弟列也各自
+    //     帶裸數字（排行榜、年表每列同一個形狀；作者列只有一列）
+    const bareKids = (row) => {
+      let n = 0;
+      for (const c of row.children) if (c.tagName !== 'TIME' && BARE_COUNT_RE.test(norm(c.textContent || ''))) n++;
+      return n;
+    };
+    if (bareKids(par) > BARE_COUNT_ROW_MAX) return false;
+    if (par.parentElement) {
+      let rows = 0;
+      for (const row of par.parentElement.children) {
+        if (row.tagName === par.tagName && bareKids(row) > 0 && ++rows >= BARE_COUNT_REPEAT_ROWS) return false;
+      }
+    }
     for (const sib of par.children) {
       if (sib === el) continue;
       if (sib.tagName === 'TIME' || (sib.querySelector && sib.querySelector('time'))) return true;
@@ -4553,8 +4575,14 @@
     // role / HTML5 語意判定（portable，非 .navbox class 特判）；MDN 的 Specifications
     // 純 <table> 不在 nav 內、照常保留。closest 含 self，故 table 自己帶
     // role="navigation" 時同樣被排除。
+    return containsDataTable(el);
+  }
+  // 資料表那一半單獨問（判準見上）：findContentFreeCard 的往上擴邊界用
+  function containsDataTable(el) {
+    if (!el || !el.querySelectorAll) return false;
     for (const tbl of _selfAndDescendants(el, 'table')) {
       if (tbl.closest && tbl.closest('a, li, [role="navigation"], nav')) continue;
+      if (tbl.closest && tbl.closest('[data-jread-hidden="1"]')) continue;
       if (tbl.querySelectorAll('tr').length >= 2) return true;
     }
     return false;
@@ -4769,6 +4797,20 @@
             standaloneCount++;
           }
           let hasStandaloneMedia = standaloneCount > 0;
+          // v3.17.4（review 2026-12-03 A3-03 延伸）：已知媒體嵌入（YouTube / Vimeo…白名單，
+          // 含 lazy 的）也是主文媒體。上面只認 img / picture / video：整節只有一支嵌入影片的
+          // 兄弟（wikiHow「Video」節：小標＋ YouTube iframe）沒有長段落也沒有圖，整節被收掉
+          //（語料庫實測：白名單修好後影片仍看不到，藏它的是這條）。只認白名單內的
+          // iframe，廣告與第三方 widget 的 iframe 不在此列
+          if (!hasStandaloneMedia) {
+            for (const f of _selfAndDescendants(sib, 'iframe')) {
+              if (!isKnownMediaIframe(f)) continue;
+              if (f.closest('[data-jread-hidden="1"], a, nav, [role="navigation"]')) continue;
+              if (isSiteHiddenWithin(f, sib)) continue;
+              hasStandaloneMedia = true; /*A3-03b*/
+              break;
+            }
+          }
           if (standaloneCount >= 3 && sib.querySelectorAll('a').length >= 3 &&
               !sib.querySelector('figcaption')) {
             let longP = false;
@@ -6249,7 +6291,9 @@
       // v2.5.56：只裝圖片的連結，文案在圖片的 alt（newtalk 文末「將 newtalk 加入 Google
       // 偏好來源」推廣圖：連結沒有字、alt 才是 CTA 句；href 是 news.google.com/search，
       // 不在 v2.2.17 的端點表）。只在連結自己沒有字時改用 alt，句式比對不變
-      const text = foldZhVariants(norm(a.textContent)) || (a.tagName === 'A' ? foldZhVariants(imageOnlyLinkAltText(a)) : '');
+      const ownText = foldZhVariants(norm(a.textContent));
+      const text = ownText || (a.tagName === 'A' ? foldZhVariants(imageOnlyLinkAltText(a)) : '');
+      const textFromAlt = !ownText && !!text;
       // v2.2.17：平台追蹤端點 href 視同文字命中，但**不走 strict 整塊清**——同一列
       // 常有合法 metadata（Guardian：dateline 與「Prefer the Guardian on Google」
       // 同列），走下方一般路徑（連結占父層 80%+ 才藏父層、否則只藏連結）。
@@ -6260,6 +6304,16 @@
       if (!strictHit && !hrefHit) {
         if (text.length > NOISE_LINK_TEXT_MAX_LEN) continue;
         if (!NOISE_LINK_TEXT_RE.test(text)) continue;
+        // v3.17.4（review 2026-12-03 A1-01）：文案來自圖片 alt 時，「整串等於單一動作詞」那一組
+        //（share / post / report / flag / save / 分享 / 留言 / 收藏…）只在圖是圖示尺寸時才算。
+        // alt 是圖片內容的描述，單字 alt 撞上動作詞的機率遠高於連結文字：內文
+        // `<a href="flag-large.jpg"><img alt="Flag"></a>` 整張圖會被藏。句式型字樣
+        //（newtalk「將 … 加入 Google 偏好來源」）不在這一組，不受影響；量不到尺寸（還沒
+        // layout）當成內容圖、不清
+        if (textFromAlt && INLINE_ACTION_WORD_RE.test(text)) {
+          const im = a.querySelector('img');
+          if (!im || !isIconSizedImg(im)) continue;
+        }
       }
       // v2.5.26：figure 裡獨占一列的工具連結照清（pmc 每張圖下的「Open in a new tab」）。
       // figure 整體仍是 preserved——只放行「最近的 preserved 祖先是 figure（不是
@@ -12269,6 +12323,29 @@
   const HEADER_ZONE_MEDIA_MIN_W = 200; // 「內容尺寸媒體」門檻（px）
   const HEADER_ZONE_MEDIA_MIN_H = 100;
 
+  // zone 終點候選有沒有畫出來：自己或祖先被本模組藏掉、或站方 display:none / visibility:hidden
+  //（沿祖先鏈看——display 不繼承，只看自己會把藏在隱藏祖先裡的長段落當成終點）
+  function headerZoneEndIsShown(el) {
+    if (el.closest && el.closest('[data-jread-hidden="1"]')) return false;
+    let cs;
+    try { cs = window.getComputedStyle(el); } catch (_) { return false; }
+    if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
+    if (NS.isSiteHiddenInChain && NS.SITE_HIDDEN_SIGNALS &&
+        NS.isSiteHiddenInChain(el, NS.SITE_HIDDEN_SIGNALS.DISPLAY)) return false;
+    return true;
+  }
+  // 不是 P / LI / BLOCKQUOTE / PRE 的內文載體：段落 div（共用 isProseParagraphDiv），或
+  // 「自己直屬的文字節點」夠長的容器（<br> 分段：文字不在任何子元素裡）
+  const HEADER_ZONE_BR_CARRIER_TAGS = /^(?:DIV|TD|SECTION|ARTICLE|MAIN|SPAN|FONT|DD|CENTER)$/;
+  function headerZoneIsProseCarrier(el) {
+    if (!HEADER_ZONE_BR_CARRIER_TAGS.test(el.tagName)) return false;
+    if (el.closest && el.closest('figure, pre, code, a, button')) return false;
+    if (el.tagName === 'DIV' && isProseParagraphDiv(el, HEADER_ZONE_TEXT_MIN)) return true;
+    let own = '';
+    for (const c of el.childNodes) if (c.nodeType === 3) own += c.textContent;
+    return NS.cjkWeightedLen(norm(own)) >= HEADER_ZONE_TEXT_MIN;
+  }
+
   function hideHeaderZoneDecorativeIcons(articleEl, hidden) {
     if (!articleEl || !articleEl.querySelectorAll) return;
     // 1) 找 header zone 終點：document order 第一個長文字 block 或內容尺寸媒體
@@ -12289,16 +12366,23 @@
         // 隱藏元素不可當 zone 終點（cleaner 已清的摘要 / 站方 display:none
         // teaser），否則 zone 提早結束、byline icon 漏掃。computed 讀取只在
         // 長度過門檻的少數候選上做，無全頁掃描成本
-        if (el.dataset && el.dataset.jreadHidden === '1') continue;
-        let cs;
-        try { cs = window.getComputedStyle(el); } catch (_) { continue; }
-        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+        if (!headerZoneEndIsShown(el)) continue;
         zoneEnd = el; break;
       } else if (tag === 'IMG' || tag === 'VIDEO') {
         let r;
         try { r = el.getBoundingClientRect(); } catch (_) { continue; }
         if (r && r.width >= HEADER_ZONE_MEDIA_MIN_W &&
             r.height >= HEADER_ZONE_MEDIA_MIN_H) { zoneEnd = el; break; }
+        // v3.17.4（review 2026-12-03 A3-02）：還沒載入的 lazy 內容圖（rect 0×0、真網址在
+        // data-src 類屬性）也是「內容開始了」——清除當下量不到尺寸，不該因此被跳過
+        if (tag === 'IMG' && r && r.width === 0 && r.height === 0 && imgIsContentMedia(el) &&
+            !(el.closest && el.closest('[data-jread-hidden="1"]'))) { zoneEnd = el; break; }
+      } else if (headerZoneIsProseCarrier(el)) {
+        // v3.17.4（A3-02）：內文段落不是 <p> 的站——段落是 <div>，或整篇文字直接放在容器裡
+        // 用 <br> 分段（討論區、老式頁面）。原本 zone 找不到段落型終點、一路延伸進內文，
+        // 內文前段的圖片表情符號、行內小圖被當標題區裝飾圖示藏掉
+        if (!headerZoneEndIsShown(el)) continue;
+        zoneEnd = el; break;
       }
     }
     if (!zoneEnd) return;
@@ -12655,6 +12739,39 @@
     if (!a || !a.hasAttribute('href')) return true;
     return /^#./.test(a.getAttribute('href') || '') && norm(a.textContent).length <= 3;
   }
+  // v3.17.4（review 2026-12-03 A3-01）：font（或包住它的 <a>）是不是「句子裡的行內片段」。
+  // 老式頁面的上色連結有兩種寫法，連結密度都是 1：`<a><font color>文字</font></a>` 與
+  // `<font color><a>文字</a></font>`。寫在句子中間時（「詳見<a><font>標準二型飛彈</font></a>
+  // 一文」）它是內文的一部分，藏掉會讀到「詳見一文」。插播的結構特徵是「自己就是那一行的
+  // 全部」。判準：同一行上緊鄰的前後節點有實際文字（字母或數字 ≥ 2 個；只有括號、標點、
+  // 表情符號不算——註腳的 [ ] 另有 isFontNonCtaAnchor）。<br> 與區塊元素是行的邊界；
+  // 老式頁面整篇放在同一個 <td> 用 <br> 分段，所以不能看「同一個區塊還有沒有別的字」
+  //（paulgraham 頁首的 YC 推廣句與整篇正文同一個 <td>，語料庫實測）
+  const FONT_INLINE_NEIGHBOR_MIN = 2;
+  const FONT_LINE_BREAK_TAGS = /^(?:BR|HR|P|DIV|TABLE|TR|TD|TH|UL|OL|LI|DL|DT|DD|H[1-6]|BLOCKQUOTE|PRE|CENTER|SECTION|ARTICLE|FIGURE|FORM)$/;
+  function fontIsInlineFragment(el, outerA) {
+    let unit = outerA || el;
+    // 往上穿過「只包著這個片段」的行內外殼（<b><font>…</font></b>）
+    while (unit.parentElement && INLINE_WRAPPER_TAGS.has(unit.parentElement.tagName) &&
+           norm(unit.parentElement.textContent) === norm(unit.textContent)) unit = unit.parentElement;
+    const sideHasText = (dir) => {
+      let count = 0;
+      for (let n = unit[dir]; n; n = n[dir]) {
+        if (n.nodeType === 3) {
+          count += ((n.textContent || '').match(/[\p{L}\p{N}]/gu) || []).length;
+        } else if (n.nodeType === 1) {
+          if (FONT_LINE_BREAK_TAGS.test(n.tagName)) break;
+          if (n.dataset && n.dataset.jreadHidden === '1') continue;
+          // 緊鄰的另一個連結／上色片段不算「句子的字」（導覽列 `<a>A</a> <a>B</a>` 整列都是連結）
+          if (n.tagName === 'A' || n.tagName === 'FONT' || n.querySelector('a')) break;
+          count += ((n.textContent || '').match(/[\p{L}\p{N}]/gu) || []).length;
+        }
+        if (count >= FONT_INLINE_NEIGHBOR_MIN) return true;
+      }
+      return false;
+    };
+    return sideHasText('previousSibling') || sideHasText('nextSibling');
+  }
   function hideInsideArticleFontTags(articleEl, hidden) {
     for (const el of articleEl.querySelectorAll('font')) {
       if (isInPreserved(el)) continue;
@@ -12686,6 +12803,10 @@
         const maxLd = NS.cjkWeightedLen(text) >= FONT_LONG_MIN_WEIGHT
           ? FONT_LONG_MAX_LD : FONT_SHORT_MAX_LD;
         if (linkLen / len < maxLd) continue; // 低連結密度 = 內容載體，保留
+        // 整個片段都是連結（ld = 1）而且寫在句子中間 → 內文的上色連結，保留。
+        // 只放行「片段本身全是連結」的形狀：font 裡自己帶一句話加連結的（PG 頁首推廣句
+        // ld 0.23）照原判準
+        if ((inLink || linkLen === len) && fontIsInlineFragment(el, outerA)) continue;
       }
       hide(el, hidden);
     }
@@ -12786,6 +12907,18 @@
     return w;
   }
 
+  // 第二層用：這個 <p> 算得上主文段落的文字量（CJK 權重）。整段幾乎都是連結的（推薦清單的
+  // 一列：連結式標題＋日期）不算——中文推薦標題 25 字就有權重 50，改權重後不排除的話
+  // 「相關報導＋時間」清單會被當成主文保住（語料庫普查：cna timeline、ebc relevant_box）
+  function commentPanelProseWeight(p) {
+    const text = norm(p.textContent);
+    if (!text) return 0;
+    let linkLen = 0;
+    for (const a of p.querySelectorAll('a[href]')) linkLen += norm(a.textContent).length;
+    if (linkLen / text.length >= 0.5) return 0;
+    return NS.cjkWeightedLen(text);
+  }
+
   function hideInsideArticleCommentPanels(articleEl, hidden) {
     const articleTextLen = norm(articleEl.textContent).length || 1;
     for (const el of articleEl.querySelectorAll('div, section, aside, ul, ol')) {
@@ -12810,8 +12943,10 @@
       // 保護主文 layer 1：若此 el 含主文長段落（>= 300 chars 的 p），跳過
       let hasMainParagraph = false;
       for (const p of el.querySelectorAll('p')) {
-        const pText = norm(p.textContent);
-        if (pText.length >= 300) { hasMainParagraph = true; break; }
+        // v3.17.4（review 2026-12-03 A2-02）：改 CJK 權重（中文字算 2）。raw 300／50 是按英文
+        // 校準的，同一份內容的中文版每則不到 50 字就整塊被當留言藏；第三層早已用權重，
+        // 同一個函式三層用同一把尺
+        if (NS.cjkWeightedLen(norm(p.textContent)) >= 300) { hasMainParagraph = true; break; }
       }
       if (hasMainParagraph) continue;
       // 保護主文 layer 2：element 含 >= 4 個獨立 `<p>`、每個 >= 50 chars
@@ -12823,7 +12958,7 @@
       // 主文常分多個短 p），p count guard 兜底。
       let mainPCount = 0;
       for (const p of el.querySelectorAll('p')) {
-        if (norm(p.textContent).length >= 50) mainPCount++;
+        if (commentPanelProseWeight(p) >= 50) mainPCount++;
       }
       if (mainPCount >= 4) continue;
       // 保護主文 layer 3（v3.7.4）：有不屬於任何一則留言的段落＝貼文本體帶著底下的留言
@@ -12937,29 +13072,29 @@
   // PRESERVE_SEL（figure/figcaption/blockquote/summary）內的 iframe
   // 由 isInPreserved 保護——主文 figure 內含 iframe（例如 figure 包
   // 影片 embed）不被誤殺。
-  const KNOWN_MEDIA_IFRAME_SEL = [
-    'iframe[src*="youtube.com"]',
-    'iframe[src*="youtube-nocookie.com"]',
-    'iframe[src*="youtu.be"]',
-    'iframe[src*="vimeo.com"]',
-    'iframe[src*="player.vimeo"]',
-    'iframe[src*="twitter.com"]',
-    'iframe[src*="x.com/embed"]',
-    'iframe[src*="platform.twitter"]',
-    'iframe[src*="instagram.com"]',
-    'iframe[src*="facebook.com/plugins/post"]',  // 嵌入貼文
-    'iframe[src*="facebook.com/plugins/video"]',
-    'iframe[src*="spotify.com"]',
-    'iframe[src*="soundcloud.com"]',
-    'iframe[src*="wistia.com"]',
-    'iframe[src*="vidyard.com"]',
-    'iframe[src*="bilibili.com"]',
-    'iframe[src*="dailymotion.com"]',
-    'iframe[src*="ted.com"]',
-    'iframe[src*="codepen.io"]',
-    'iframe[src*="codesandbox.io"]',
-    'iframe[src*="jsfiddle.net"]',
-    'iframe[src*="github.com"]',
+  const KNOWN_MEDIA_EMBED_URL_PARTS = [
+    ['youtube.com'],
+    ['youtube-nocookie.com'],
+    ['youtu.be'],
+    ['vimeo.com'],
+    ['player.vimeo'],
+    ['twitter.com'],
+    ['x.com/embed'],
+    ['platform.twitter'],
+    ['instagram.com'],
+    ['facebook.com/plugins/post'],  // 嵌入貼文
+    ['facebook.com/plugins/video'],
+    ['spotify.com'],
+    ['soundcloud.com'],
+    ['wistia.com'],
+    ['vidyard.com'],
+    ['bilibili.com'],
+    ['dailymotion.com'],
+    ['ted.com'],
+    ['codepen.io'],
+    ['codesandbox.io'],
+    ['jsfiddle.net'],
+    ['github.com'],
     // v0.7.150：chart / data visualization embed services。Jimmy 2026-05-20
     // 回報 healthsystemtracker.org datawrapper 圖表消失（probe 確認
     // iframe.datawrapper src 含 datawrapper.dwcdn.net 不在 whitelist、被
@@ -12967,37 +13102,37 @@
     // flourish / tableau / highcharts / plotly 是新聞站做數據圖最常見
     // embed 服務（NYT / Reuters / Bloomberg / ProPublica / healthsystemtracker /
     // FiveThirtyEight 等），等同 YouTube / Vimeo 級的主文內容。
-    'iframe[src*="datawrapper.dwcdn.net"]',
-    'iframe[src*="datawrapper.de"]',
-    'iframe[src*="flourish.studio"]',
-    'iframe[src*="public.flourish.studio"]',
-    'iframe[src*="public.tableau.com"]',
-    'iframe[src*="tableauusercontent.com"]',
-    'iframe[src*="plot.ly"]',
-    'iframe[src*="plotly.com"]',
-    'iframe[src*="chart-studio.plotly.com"]',
-    'iframe[src*="highcharts.com"]',
-    'iframe[src*="observablehq.com"]',
-    'iframe[src*="infogram.com"]',
+    ['datawrapper.dwcdn.net'],
+    ['datawrapper.de'],
+    ['flourish.studio'],
+    ['public.flourish.studio'],
+    ['public.tableau.com'],
+    ['tableauusercontent.com'],
+    ['plot.ly'],
+    ['plotly.com'],
+    ['chart-studio.plotly.com'],
+    ['highcharts.com'],
+    ['observablehq.com'],
+    ['infogram.com'],
     // v1.9.24（review A-25，Jimmy 2026-10-12 裁定「全部擴充」）：社群嵌文 / 地圖 /
     // 文件 / 音訊 embed。這批一律帶 embed 專用子網域或路徑（不收裸 host）——
     // google.com、apple.com、threads、tiktok 的一般頁面 / 追蹤 iframe 不放行。
     // 各 host 以服務方自己的 embed script / 文件 / 端點查證（2026-10-12）。
-    'iframe[src*="tiktok.com/embed"]',            // embed.js 產生的 /embed/v2/<id>
-    'iframe[src*="tiktok.com/player/"]',          // 官方 Embed Player /player/v1/<id>
-    'iframe[src*="embed.bsky.app"]',              // Bluesky embed.js：EMBED_URL/embed/<at-uri>
-    'iframe[src*="threads.net/"][src*="/embed"]', // Threads embed.js：<permalink>/embed/
-    'iframe[src*="threads.com/"][src*="/embed"]', // 同上（2025 起新網域）
-    'iframe[src*="giphy.com/embed"]',
-    'iframe[src*="google.com/maps/embed"]',       // Maps Embed API / 分享「嵌入地圖」
-    'iframe[src*="google.com/maps/d/"]',          // My Maps（/maps/d/embed、/maps/d/u/0/embed）
-    'iframe[src*="maps.google."][src*="output=embed"]', // 舊式 maps.google.com/maps?…&output=embed
-    'iframe[src*="scribd.com/embeds"]',
-    'iframe[src*="slideshare.net/slideshow/embed_code"]',
-    'iframe[src*="embed.podcasts.apple.com"]',
-    'iframe[src*="bandcamp.com/EmbeddedPlayer"]',
-    'iframe[src*="archive.org/embed"]'
-  ].join(', ');
+    ['tiktok.com/embed'],            // embed.js 產生的 /embed/v2/<id>
+    ['tiktok.com/player/'],          // 官方 Embed Player /player/v1/<id>
+    ['embed.bsky.app'],              // Bluesky embed.js：EMBED_URL/embed/<at-uri>
+    ['threads.net/', '/embed'], // Threads embed.js：<permalink>/embed/
+    ['threads.com/', '/embed'], // 同上（2025 起新網域）
+    ['giphy.com/embed'],
+    ['google.com/maps/embed'],       // Maps Embed API / 分享「嵌入地圖」
+    ['google.com/maps/d/'],          // My Maps（/maps/d/embed、/maps/d/u/0/embed）
+    ['maps.google.', 'output=embed'], // 舊式 maps.google.com/maps?…&output=embed
+    ['scribd.com/embeds'],
+    ['slideshare.net/slideshow/embed_code'],
+    ['embed.podcasts.apple.com'],
+    ['bandcamp.com/EmbeddedPlayer'],
+    ['archive.org/embed']
+  ];
 
   // Mastodon 是聯邦式、沒有固定 host——認 embed 的路徑結構 `<origin>/@<帳號>/<數字
   // id>/embed`（官方 embed.js 與舊式 iframe.mastodon-embed 產生的都是這個形狀；
@@ -13005,13 +13140,56 @@
   // 帳號段可帶遠端實例（@user@other.instance）。
   const MASTODON_EMBED_SRC_RE = /^https?:\/\/[^\/?#]+\/@[^\/?#]+\/\d+\/embed\/?(?:[?#]|$)/i;
 
-  // 「這個 iframe 是不是已知的內容 embed」單一判定：白名單 selector ＋ Mastodon 路徑
-  // 結構。三個使用點（第三方 iframe 清除 / figure 內非白名單 iframe / 動態側）共用。
+  // 「這個網址是不是已知的內容 embed」：純函式，表內任一列的片段全部出現，或 Mastodon 路徑結構
+  function isKnownMediaEmbedUrl(url) {
+    const u = String(url || '');
+    if (!u) return false;
+    for (const parts of KNOWN_MEDIA_EMBED_URL_PARTS) {
+      if (parts.every((p) => u.indexOf(p) !== -1)) return true;
+    }
+    return MASTODON_EMBED_SRC_RE.test(u);
+  }
+
+  // iframe「最終會載入的網址」：src 有值就是它；src 是空的或 about:blank（lazy-load 函式庫
+  // 把真網址放在 data-src 類屬性、進畫面才搬進 src）時取 LAZY_SRC_ATTRS 的值。
+  // v3.17.4（review 2026-12-03 A3-03）：白名單原本只看 src，lazy 的 YouTube 嵌入在清除
+  // 當下 src 是空的 → 不在白名單 → 被當第三方 widget 藏掉，站方之後補上 src 也不會有人撤銷
+  //（語料庫普查實證：wikihow `iframe[data-src="https://www.youtube.com/embed/…"]`）。
+  function iframeEffectiveSrc(el) {
+    const src = (el.getAttribute('src') || '').trim();
+    if (src && !/^about:blank$/i.test(src)) return src;
+    for (const at of LAZY_SRC_ATTRS) {
+      const v = (el.getAttribute(at) || '').trim();
+      if (v && !/^about:blank$/i.test(v)) return v;
+    }
+    return '';
+  }
+
+  // 「這個 iframe 是不是已知的內容 embed」單一判定。三個使用點（第三方 iframe 清除 /
+  // figure 內非白名單 iframe / 動態側）共用。
   function isKnownMediaIframe(el) {
-    if (!el || !el.matches) return false;
-    if (el.matches(KNOWN_MEDIA_IFRAME_SEL)) return true;
-    const src = el.getAttribute('src') || '';
-    return MASTODON_EMBED_SRC_RE.test(src);
+    if (!el || !el.getAttribute) return false;
+    return isKnownMediaEmbedUrl(iframeEffectiveSrc(el));
+  }
+
+  // lazy 的已知媒體 iframe：把真網址搬進 src（與 hydrateLazyImages 同一個道理——閱讀模式
+  // 不依賴站方「進畫面才載」的 script；翻頁模式是主文容器內橫向位移，站方等的進畫面事件
+  // 不一定發生）。只處理白名單內的 embed，其他 iframe 不碰；被藏起來的不補（不必載）。
+  // 紀錄併進 __lazyImages，退出時由 restoreLazyImages 還原（形狀相同）。
+  function hydrateLazyMediaIframes(articleEl, hidden) {
+    if (!articleEl || !articleEl.querySelectorAll) return;
+    const hydrations = [];
+    for (const f of articleEl.querySelectorAll('iframe')) {
+      const hadSrcAttr = f.hasAttribute('src');
+      const prevSrc = hadSrcAttr ? f.getAttribute('src') : '';
+      if (prevSrc.trim() && !/^about:blank$/i.test(prevSrc.trim())) continue; // 已有 src
+      if (f.closest && f.closest('[data-jread-hidden]')) continue;
+      const url = iframeEffectiveSrc(f);
+      if (!url || !isKnownMediaEmbedUrl(url)) continue;
+      hydrations.push({ el: f, prevSrc, hadSrcAttr });
+      f.setAttribute('src', url);
+    }
+    hidden.__lazyImages = (hidden.__lazyImages || []).concat(hydrations);
   }
 
   function hideInsideArticleThirdPartyIframes(articleEl, hidden, scope) {
@@ -14972,7 +15150,7 @@
   // PRESERVE_SEL 對 figure 的保護讓 hideInsideArticleThirdPartyIframes 掃不進
   // figure 內部——站方把「Listen to this article」音訊播放器 iframe 包在
   // <figure> 裡（WordPress block 慣例）整塊漏網。結構性特徵：
-  //   - figure 內含 iframe 且 **不在** KNOWN_MEDIA_IFRAME_SEL 白名單
+  //   - figure 內含 iframe 且 **不在** KNOWN_MEDIA_EMBED_URL_PARTS 白名單
   //     （YouTube / datawrapper 等內容 embed 在 figure 內照常保留）
   //   - figure 內無 img / picture / video（figure 純為 host 該 widget 存在）
   //   - iframe 已 render 且高度 < 200px（播放器條 / 訂閱表單的量級；內容型
@@ -15229,6 +15407,12 @@
       // 作者與日期跟著不見。只在「這一層新收進來的分支」帶作者列時才停（cur 自己就
       // 是作者列的情況不在此列，維持原判斷）
       if (cardWalkSwallowsByline(cur, pp)) break;
+      // v3.17.4（review 2026-12-03 A2-01）：往上擴會把資料表一起收進來 → 不擴。v2.5.26 把
+      // trigger 放寬成任何單行文字輸入（含 type=search）之後，表格上方的篩選／搜尋框
+      //（`div > div.filter > input[type=search]` 加 `<table>`，外殼沒有 <p>）會讓卡片擴到
+      // 整個外殼、表格跟著消失。只看「這一層新收進來的分支」：表單自己用 <table> 排版
+      //（輸入框在表格裡，表格在 cur 這一支）不受影響
+      if (cardWalkSwallowsDataTable(cur, pp)) break;
       candidate = pp;
       cur = pp;
     }
@@ -15252,6 +15436,15 @@
       if (!text || text.length > BYLINE_MAX_TEXT_LEN) continue;
       if (CARD_BYLINE_DATE_RE.test(foldZhVariants(text))) return true;
       if (clusterContainsAuthorProfileLink(sib, true)) return true;
+    }
+    return false;
+  }
+
+  function cardWalkSwallowsDataTable(cur, pp) {
+    for (const sib of pp.children) {
+      if (sib === cur) continue;
+      if (sib.dataset && sib.dataset.jreadHidden === '1') continue;
+      if (containsDataTable(sib)) return true;
     }
     return false;
   }
@@ -17076,6 +17269,7 @@
       // 放在 reset / collapse 之後，以防前置規則把 img 的 parent hide 掉
       // （被 hide 的 img 不用補、浪費 network 還有 decode 成本）
       safeRun(hydrateLazyImages, articleEl, hidden);
+      safeRun(hydrateLazyMediaIframes, articleEl, hidden);
       // v2.5.24：捲動淡入外殼（opacity: 0 等站方 script 解除）裡的圖直接顯示
       safeRun(revealFadedMediaShells, articleEl, hidden);
       // reader mode 進行中持續攔截主文祖先鏈的 dynamic append

@@ -1138,12 +1138,16 @@
       }
     },
     // v3.7.7：還留著的程式碼 / 表格捲動框（不到半頁、或寬表格），只包它的外殼一起不可切
-    //（見 avoidScrollBoxShells）。排在上面兩條之後：解開的框 overflow 已是 visible，不會命中
+    //（見 avoidScrollBoxShells）。排在上面兩條之後：解開的框不算「還留著的捲動框」。
+    // v3.17.4（review 2026-12-03 C2-01）：這件事要問日誌、不能問 ctx.overflow()——那是同一輪
+    // 規則迴圈共用的快取，halfPageScrollBlock 剛把 inline overflow 寫成 visible，這裡讀到的
+    // 仍是寫入前的 auto → 外殼（`div.highlight > pre`）照樣被標成不可切，整塊仍被推到下一頁
     {
       id: 'scrollBoxShellAvoid',
       since: 'v3.7.7',
       minHeight: (h, pageH) => !isTallerThanPage(h, pageH) && h >= SCROLL_SHELL_MIN_PX,
       match(ctx) {
+        if (structJournal.has(ctx.el, 'overflow')) return false; /*C2-01*/
         const o = ctx.overflow();
         if (!isUserScroll(o.x) && !isUserScroll(o.y)) return false;
         return isCodeOrTableBlock(ctx.el);

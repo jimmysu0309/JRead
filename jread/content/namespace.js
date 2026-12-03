@@ -1417,7 +1417,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // （Jimmy 2026-07-10 medium.com Bonnie Tyler 悼文實證：Readwise html_content
     // 內 5 個 embedly iframe 全在、Reader 端播放器全消失）。
     // 通則層級：embedly 是跨站 embed proxy「服務」（Medium 只是其中一個用戶），
-    // 與 cleaner 的 KNOWN_MEDIA_IFRAME_SEL whitelist 同級的服務規則、非站點特判。
+    // 與 cleaner 的 KNOWN_MEDIA_EMBED_URL_PARTS 白名單同級的服務規則、非站點特判。
     // 解包目標取 proxy 自己宣告的 `src` query param——embedly 契約它就是「可直接
     // iframe 嵌入」的 URL，非我們自行拼裝；缺 src param 或非 http(s) 時保守不動。
     // 只在匯出 clone 上呼叫（buildCleanHtml），不動 live reader 的 embedly 顯示。

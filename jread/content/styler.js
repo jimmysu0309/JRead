@@ -2549,10 +2549,15 @@ html [${ARTICLE_ATTR}="1"] [${SEL_TOOLBAR_PIN_ATTR}="1"] {
    換行、grid 跨全部欄 */
 [${META_LINE_ATTR}] {
   align-self: stretch !important;
-  flex: 0 0 100% !important;
   grid-column: 1 / -1 !important;
   /* 頁首置中的站（Wired 翻譯頁量到置中）也貼行起始側，跟 JReader 文章頁那行一樣 */
   text-align: start !important;
+}
+/* v3.17.4（review 2026-12-03 B3-01）：flex-basis 100% 只在「會換行的橫排 flex」才是「獨占一列」。
+   不換行的橫排它會跟主標同列、把主標擠成最小寬；定高的直排它會解成整個容器高。所以只給
+   passMetaLine 量過、父層確實是換行橫排的那一種（屬性值 row-wrap） */
+[${META_LINE_ATTR}="row-wrap"] {
+  flex: 0 0 100% !important;
 }
 /* v2.5.52：作者列裡站方 pseudo 畫的分隔符／空字串裝飾殼（見 BYLINE_PSEUDO_SEP_ATTR） */
 [${ARTICLE_ATTR}="1"] [${BYLINE_PSEUDO_SEP_ATTR}~="before"]::before,
@@ -7072,7 +7077,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           if (!isVisiblyShown(el, articleEl)) continue;
           const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
           if (!t) continue;
-          if (el.tagName === 'P' && t.length >= 80) {
+          if (el.tagName === 'P' && NS.cjkWeightedLen(t) >= 80) { // v3.17.4 B2-04：CJK 權重
             const f = parseFloat(win.getComputedStyle(el).fontSize) || 0;
             if (f) tally.set(f, (tally.get(f) || 0) + t.length);
             continue;
@@ -8489,11 +8494,26 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           const win = articleEl.ownerDocument?.defaultView;
           if (win && win.getComputedStyle && !articleEl.querySelector(`[${BYLINE_ATTR}]`)) {
             const bnorm = (s) => (s || '').replace(/\s+/g, ' ').trim();
-            const bvisible = (el) => {
+            // v3.17.4（review 2026-12-03 B2-03）：可見性分兩級，先嚴後寬。
+            //   嚴：委派 isVisiblyShown（沿祖先鏈問站方藏了沒）。原本只看元素自己的 computed
+            //       display——display 不繼承，祖先 display:none 的隱藏副本（響應式兩份作者列、
+            //       hover card）自己仍是 inline / block，排在前面就被選成日期錨，真正看得到的
+            //       那份反而沒被處理（CNN 語料庫實測：隱藏的 PUBLISHED 列被標、看得到的日期
+            //       留在畫面上跟統一作者列重複）
+            //   寬：元素自己的 display / visibility（舊判定）。嚴的那一級找不到日期錨才退回來
+            //       ——報導者桌機寬度下作者列只有站方藏起來的那一份（另一份在側欄、已被清掉），
+            //       舊行為把它標成作者列後顯示出來，是那一頁唯一看得到作者的地方；直接拿掉
+            //       會整個少掉作者（語料庫比對實測），所以沒有看得到的副本時維持舊行為
+            const bvisibleStrict = (el) => {
+              if (!isVisiblyShown(el, articleEl)) return false; /*B2-03*/
+              return win.getComputedStyle(el).visibility !== 'hidden';
+            };
+            const bvisibleLoose = (el) => {
               if (el.closest && el.closest('[data-jread-hidden="1"]')) return false;
               const cs = win.getComputedStyle(el);
               return cs.display !== 'none' && cs.visibility !== 'hidden';
             };
+            let bvisible = bvisibleStrict;
             const bdirect = (el) => bnorm(Array.from(el.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join(''));
             // v1.7.4：相對日期切段比對（見 BYLINE_SEG_SPLIT_RE 常數註解）
             // v1.9.11：同一條切段路徑加收無年份英文日期（見 BYLINE_YEARLESS_DATE_RE 常數註解）
@@ -8525,13 +8545,19 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             // 是同意視窗（「Currently, only residents from GDPR countries…」），cleaner 已藏，
             // 但它的段落仍被當第一段內文 → 作者列排在它「之後」、整個作者列偵測落空：時刻沒藏、
             // 留言數連結被清後的「｜」變孤兒（語料庫快照沒有同意視窗，所以只有真站重現）
+            // review 2026-12-03 B2-04 評估過、這一處不改 CJK 權重（raw：理由如下）。改成權重後
+            // 中文站「標題 → 摘要段 → 作者列 → 內文」的摘要（商周：約 70 字）就會被當成第一段
+            // 內文，作者列排在它「之後」→ 整個作者列偵測落空、站方作者列與統一作者列重複
+            //（語料庫三模式比對實測：只有這一頁變、而且是變差）。同一輪其餘幾處段落門檻
+            //（塌欄、圖說字級取樣、仿標題、首段）已改權重，語料庫無差異
+            const bodyLen = (t) => t.length;
             let firstBodyP = null;
             for (const p of articleEl.querySelectorAll('p')) {
-              if (bnorm(p.textContent).length >= 120 && isVisiblyShown(p, articleEl)) { firstBodyP = p; break; }
+              if (bodyLen(bnorm(p.textContent)) >= 120 && isVisiblyShown(p, articleEl)) { firstBodyP = p; break; }
             }
             if (!firstBodyP) {
               for (const d of articleEl.querySelectorAll(`[${TEXT_DIV_ATTR}="1"]`)) {
-                if (bnorm(d.textContent).length >= 120 && isVisiblyShown(d, articleEl)) { firstBodyP = d; break; }
+                if (bodyLen(bnorm(d.textContent)) >= 120 && isVisiblyShown(d, articleEl)) { firstBodyP = d; break; }
               }
             }
             const beforeBody = (el) => !firstBodyP ||
@@ -8547,20 +8573,22 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
               return !!t && articleEl.contains(t) && !!firstBodyP && !t.contains(firstBodyP);
             };
             // date 訊號：<time> 優先、否則 date-regex 短文
-            let dateEl = null;
-            for (const t of articleEl.querySelectorAll('time')) {
-              if (bvisible(t) && beforeBody(t) && bnorm(t.textContent) && !inDataTable(t)) { dateEl = t; break; }
-            }
-            if (!dateEl) {
+            const findDateEl = () => {
+              for (const t of articleEl.querySelectorAll('time')) {
+                if (bvisible(t) && beforeBody(t) && bnorm(t.textContent) && !inDataTable(t)) return t;
+              }
               for (const el of articleEl.querySelectorAll('span, div, p, li, a')) {
                 if (!beforeBody(el) || !bvisible(el)) continue;
                 if (inDataTable(el)) continue;
                 const dt = bdirect(el);
                 // v1.7.4：絕對日期（子字串比對）或相對日期（切段全字串比對，見
                 // BYLINE_REL_DATE_RE / BYLINE_SEG_SPLIT_RE 常數註解）皆可當日期錨。
-                if (dt && dt.length < 40 && (BYLINE_DATE_RE.test(dt) || brelDate(dt))) { dateEl = el; break; }
+                if (dt && dt.length < 40 && (BYLINE_DATE_RE.test(dt) || brelDate(dt))) return el;
               }
-            }
+              return null;
+            };
+            let dateEl = findDateEl();
+            if (!dateEl) { bvisible = bvisibleLoose; dateEl = findDateEl(); } // 見 bvisibleStrict 註解
             if (dateEl) {
               // author 訊號（選填、用於擴大 root 的 LCA）
               let authorEl = null;
@@ -9582,7 +9610,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
               const tally = new Map();
               let seen = 0;
               for (const p of articleEl.querySelectorAll('p')) {
-                if ((p.textContent || '').trim().length < 120) continue;
+                if (NS.cjkWeightedLen((p.textContent || '').trim()) < 120) continue; // v3.17.4 B2-04：CJK 權重
                 if (p.closest('figcaption, blockquote, li, table, [data-jread-hidden="1"]')) continue;
                 const f = Math.round(parseFloat(_w.getComputedStyle(p).fontSize) || 0);
                 if (f > 0) tally.set(f, (tally.get(f) || 0) + 1);
@@ -9732,7 +9760,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         let firstLongP = null;
         for (const p of articleEl.querySelectorAll('p')) {
           if (!isVisiblyShown(p, articleEl)) continue;
-          if ((p.textContent || '').trim().length >= 80) { firstLongP = p; break; }
+          if (NS.cjkWeightedLen((p.textContent || '').trim()) >= 80) { firstLongP = p; break; } // v3.17.4 B2-04
         }
         const pending = [];
         pseudoHeadings.forEach(({ el, fs }, i) => {
@@ -10657,7 +10685,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             // anchor 1：長段落（toggle 當下已在 DOM、文字不 lazy）。
             for (const p of articleEl.querySelectorAll('p')) {
               if (p.closest && p.closest('[data-jread-hidden="1"]')) continue;
-              if ((p.textContent || '').trim().length >= 80) decolumnFrom(p, 0.7);
+              if (NS.cjkWeightedLen((p.textContent || '').trim()) >= 80) decolumnFrom(p, 0.7); // v3.17.4 B2-04
             }
             // anchor 2：content 圖片（v0.8.68）——christies stories 把直幅素描 /
             // hero 放進 flex-row 的 66.67% 欄（DIV flex: 0 0 calc(66.6667% - 8px)），
@@ -11739,8 +11767,29 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         line.setAttribute('translate', 'no'); // 作者名、網域、日期都不翻（跟 JReader 存的欄位一致）
         line.textContent = text;
         const t = NS.findCardTitleElement ? NS.findCardTitleElement(articleEl) : null;
-        if (t && t.el && articleEl.contains(t.el) && t.el !== articleEl) t.el.after(line);
-        else articleEl.insertBefore(line, articleEl.firstChild);
+        if (t && t.el && articleEl.contains(t.el) && t.el !== articleEl) {
+          // v3.17.4（B3-01）：看主標父層的排版決定插在哪、要不要 flex-basis。
+          //   - 不換行的橫排 flex（`div{display:flex} > [h1, 按鈕群]`）：插在主標後面會跟主標
+          //     同一列。往上爬到父層不是這種排版的那一層，插在那一層後面
+          //   - 會換行的橫排 flex：插主標後面，標 row-wrap（CSS 給 flex-basis 100% 換到下一列）
+          //   - 其餘（一般區塊、直排 flex、grid）：插主標後面，不給 flex-basis
+          const rowFlex = (par) => {
+            if (!par || par.nodeType !== 1) return '';
+            let cs = null;
+            try { cs = win && win.getComputedStyle ? win.getComputedStyle(par) : null; } catch (_) { cs = null; }
+            if (!cs || !/^(?:inline-)?flex$/.test(cs.display || '')) return '';
+            if (/^column/.test(cs.flexDirection || '')) return '';
+            return /^wrap/.test(cs.flexWrap || '') ? 'wrap' : 'nowrap';
+          };
+          let anchor = t.el;
+          while (anchor.parentElement && anchor.parentElement !== articleEl &&
+                 articleEl.contains(anchor.parentElement) && rowFlex(anchor.parentElement) === 'nowrap') {
+            anchor = anchor.parentElement;
+          }
+          // 爬到主文容器正下方、而主文容器自己就是不換行橫排（少見）：沒有更外層可插，留在原地
+          if (rowFlex(anchor.parentElement) === 'wrap') line.setAttribute(META_LINE_ATTR, 'row-wrap');
+          anchor.after(line);
+        } else articleEl.insertBefore(line, articleEl.firstChild);
         metaLineEls.push(line);
       };
 
