@@ -529,6 +529,29 @@ pageFns.auditGap = function () {
     }
     return false;
   }
+  // 行內文字載體清單：整份 audit 只建一次（每個元素要問 computed style）
+  const INLINE_TEXT_LISTED = { DIV: 1, SPAN: 1, P: 1, A: 1, LI: 1, TD: 1 };
+  let inlineTextCache = null;
+  function inlineTextCarriers() {
+    if (inlineTextCache) return inlineTextCache;
+    inlineTextCache = [];
+    for (const el of art.querySelectorAll('*')) {
+      if (INLINE_TEXT_LISTED[el.tagName]) continue;
+      let direct = '';
+      for (const n of el.childNodes) { if (n.nodeType === 3) direct += n.textContent; }
+      if (!direct.replace(/\s+/g, ' ').trim()) continue;
+      let disp = '';
+      try { disp = window.getComputedStyle(el).display || ''; } catch (_) { continue; }
+      if (disp.indexOf('inline') !== 0) continue;
+      if (!isVisible(el)) continue;
+      let rects = [];
+      try { rects = Array.from(el.getClientRects()); } catch (_) {}
+      if (!rects.length) rects = [el.getBoundingClientRect()]; // jsdom 沒有逐行框
+      rects = rects.filter(r => r.width >= 20);
+      if (rects.length) inlineTextCache.push({ el, rects });
+    }
+    return inlineTextCache;
+  }
   function intervalCovered(top, bottom) {
     const span = bottom - top;
     if (span <= 0) return true;
@@ -560,6 +583,23 @@ pageFns.auditGap = function () {
       if (b <= t) continue;
       if (!isVisible(el)) continue;
       ranges.push([t, b]);
+    }
+    // 行內元素直接帶文字（2026-12-04，paulgraham.com/greatwork.html 實案）：老式頁面整篇
+    // 文字放在一個 <font> 裡、用 <br> 分段，頁面沒有任何 <p>。上面那份清單只認
+    // div／span／p／a／li／td，<font>（以及 <b>／<i>／<center> 這類舊標籤）裡的文字看不到
+    // → 整篇 15.7K px 的內文被報成一段空白。這裡補「不在上面清單裡、computed display 是
+    // inline 開頭、直接帶文字」的元素，用 getClientRects（逐行的框）當覆蓋範圍——整個元素的
+    // 外框會把 <br><br> 之間真的空白也算成有字。
+    // 這條驗：行內元素裡直接放的文字佔著的區間不報成空白。
+    // 這條不驗：(1) 區塊層級的非標準容器直接帶文字（<center>、自訂元素設成 block）——用
+    //   元素外框會蓋掉裡面真的空白，寧可繼續報。(2) 文字本身看不看得到（透明、同色）。
+    for (const { el, rects } of inlineTextCarriers()) {
+      for (const r of rects) {
+        if (r.height < 8) continue;
+        const t = Math.max(r.top, top), b = Math.min(r.bottom, bottom);
+        if (b <= t) continue;
+        ranges.push([t, b]);
+      }
     }
     ranges.sort((a, b) => a[0] - b[0]);
     let covered = 0, curT = null, curB = null;
