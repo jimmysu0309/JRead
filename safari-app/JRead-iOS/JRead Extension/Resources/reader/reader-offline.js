@@ -15,7 +15,13 @@
 //     App 的 fetch 走原生 URLSession，沒有跨來源限制。單張超過 MAX_IMAGE_BYTES、不是圖片的回應不存
 //
 // 節流：清單每次載入成功都會呼叫 schedule，實際執行間隔至少 MIN_INTERVAL_MS（記在
-// storage.local，App 重開也算數），同一時間只跑一輪；開始前等 START_DELAY_MS，讓清單頁
+// storage.local，App 重開也算數），同一時間只跑一輪。
+// v3.17.2 補抓（Jimmy 2026-12-03：開清單後斷網，點 Inbox 前幾篇新文章打不開——間隔內沒跑，新進的
+// 文章沒存到）：間隔還沒到、但剛載入的 Inbox / Later 前 OFFLINE_ITEMS 篇裡有「完全沒存過」的文章
+//（uncachedIds；有快取只是比清單舊的不算，離線時文章頁會拿舊快取頂上）就立刻跑一輪，不等間隔。
+// 同一批沒存過的文章只立刻補一次（那批 id 記在 storage.local 的 CATCHUP_KEY）：某篇伺服器一直抓不到時，
+// 不會每開一次清單就重打一輪，留給下一次間隔再試。間隔 10 → 5 分鐘（同一天 Jimmy 要求）。
+// 開始前等 START_DELAY_MS，讓清單頁
 // 自己的快取寫入先完成（兩邊都改 readerFeedCache，同時讀改寫會互相蓋掉）。
 // 失敗（離線、伺服器錯誤）不重試、不跳任何提示，下一次排程再補。
 //
@@ -25,11 +31,12 @@
 
   const OFFLINE_TABS = ['new', 'later'];
   const OFFLINE_ITEMS = 20;
-  const MIN_INTERVAL_MS = 10 * 60 * 1000;
+  const MIN_INTERVAL_MS = 5 * 60 * 1000;   // v3.17.2：10 → 5 分鐘
   const START_DELAY_MS = 3000;
   const CONCURRENCY = 2;
   const MAX_FAILURES = 3;          // 連續失敗幾篇就收手（多半是斷線）
   const LAST_RUN_KEY = 'readerOfflinePrefetchAt';
+  const CATCHUP_KEY = 'readerOfflineCatchUp';   // = reader-cache OFFLINE_CATCHUP_KEY
   const IMAGE_CONCURRENCY = 3;
   const MAX_IMAGES_PER_DOC = 60;
   const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -125,6 +132,53 @@
     return out;
   }
 
+  // v3.17.2 純函式：清單前 OFFLINE_ITEMS 篇裡完全沒存過內文的文章 id（照清單順序、去重）。
+  // cached：id → 快取 entry。比清單舊的快取不算（離線時文章頁拿它頂上，打得開）
+  function uncachedIds(docs, cached) {
+    const out = [];
+    const seen = new Set();
+    for (const d of (docs || []).slice(0, OFFLINE_ITEMS)) {
+      if (!d || d.id == null) continue;
+      const id = String(d.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const entry = cached[id];
+      if (!(entry && entry.doc && entry.doc.html_content)) out.push(id);
+    }
+    return out;
+  }
+
+  // v3.17.2 純決策：要不要為這批沒存過的文章立刻補抓。回這批的簽章（要補）或 ''（不補）。
+  // 同一批（簽章與上次補抓時相同）不再補，等間隔
+  function catchUpSignature(ids, lastSig) {
+    if (!ids || !ids.length) return '';
+    const sig = ids.slice().sort().join(',');
+    return sig === String(lastSig || '') ? '' : sig;
+  }
+
+  // 剛載入的分頁（listed：{ tabId, docs }）是 Inbox / Later 時，查它前 OFFLINE_ITEMS 篇有沒有沒存過的。
+  // 回沒存過的 id 陣列；不是那兩個分頁、文章快取開不起來都回 []。永不 reject
+  async function listedUncached(ctx) {
+    const listed = ctx.listed;
+    if (!listed || OFFLINE_TABS.indexOf(listed.tabId) < 0 || !Array.isArray(listed.docs) || !listed.docs.length) return [];
+    let store = null;
+    try {
+      store = await ctx.RC.openArticleStore(ctx.storeOpts);
+      if (!store) return [];
+      const cached = {};
+      for (const d of listed.docs.slice(0, OFFLINE_ITEMS)) {
+        if (!d || d.id == null) continue;
+        const id = String(d.id);
+        if (!(id in cached)) cached[id] = await store.get(ctx.account, id);
+      }
+      return uncachedIds(listed.docs, cached);
+    } catch (_) {
+      return [];
+    } finally {
+      if (store && typeof store.close === 'function') store.close();
+    }
+  }
+
   async function mapLimit(items, limit, fn) {
     let i = 0;
     const workers = [];
@@ -206,8 +260,9 @@
     const storage = ctx.storage;
     const now = Date.now();
     const isApp = !!(ctx.isApp != null ? ctx.isApp : (global.__JRead && global.__JRead.isAppRuntime && global.__JRead.isAppRuntime()));
-    const go = (lastRunAt) => {
-      if (!shouldRun({ isApp, service: ctx.service, lastRunAt, now, force: ctx.force })) return;
+    const go = (lastRunAt, force) => {
+      if (timer || running) return;
+      if (!shouldRun({ isApp, service: ctx.service, lastRunAt, now, force: force || ctx.force })) return;
       const setT = (global.setTimeout || setTimeout);
       timer = setT(async () => {
         timer = null;
@@ -223,14 +278,27 @@
       }, ctx.delayMs != null ? ctx.delayMs : START_DELAY_MS);
     };
     if (!isApp || ctx.service !== 'jreader') return false;
-    Promise.resolve(storage && storage.get ? storage.get(LAST_RUN_KEY) : {})
-      .then((v) => go(v && v[LAST_RUN_KEY]), () => go(0));
+    Promise.resolve(storage && storage.get ? storage.get([LAST_RUN_KEY, CATCHUP_KEY]) : {})
+      .then((v) => {
+        const lastRunAt = v && v[LAST_RUN_KEY];
+        if (ctx.force || shouldRun({ isApp, service: ctx.service, lastRunAt, now })) { go(lastRunAt); return; }
+        // v3.17.2：間隔還沒到——剛載入的清單有沒存過的文章就立刻補（同一批只補一次）
+        return listedUncached(ctx).then((ids) => {
+          const sig = catchUpSignature(ids, v && v[CATCHUP_KEY]);
+          if (!sig) return;
+          return Promise.resolve(storage.set({ [CATCHUP_KEY]: sig })).catch(() => {}).then(() => {
+            if (typeof ctx.log === 'function') ctx.log('補抓沒存過的文章', { tab: ctx.listed.tabId, count: ids.length });
+            go(lastRunAt, true);
+          });
+        });
+      }, () => go(0))
+      .catch(() => {});
     return true;
   }
 
   const api = {
-    OFFLINE_TABS, OFFLINE_ITEMS, MIN_INTERVAL_MS, LAST_RUN_KEY, CONCURRENCY,
-    shouldRun, pickMissing, run, schedule, imageUrlsOf, prefetchImages, MAX_IMAGES_PER_DOC, MAX_IMAGE_BYTES,
+    OFFLINE_TABS, OFFLINE_ITEMS, MIN_INTERVAL_MS, LAST_RUN_KEY, CATCHUP_KEY, CONCURRENCY,
+    shouldRun, pickMissing, uncachedIds, catchUpSignature, run, schedule, imageUrlsOf, prefetchImages, MAX_IMAGES_PER_DOC, MAX_IMAGE_BYTES,
     _isRunning: () => running
   };
 

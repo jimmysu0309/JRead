@@ -39,7 +39,9 @@
   const OWN_WRITE_KEY = 'readerProgressWrites';
   // v3.4.5：App 離線預載上次執行時刻（reader-offline.js LAST_RUN_KEY）——清掉快取後下次開清單立刻重新預載
   const OFFLINE_RUN_KEY = 'readerOfflinePrefetchAt';
-  const LOCAL_CACHE_KEYS = [FEED_KEY, HIGHLIGHT_KEY, OWN_WRITE_KEY, OFFLINE_RUN_KEY];
+  // v3.17.2：上次「清單上有沒存過的文章、立刻補抓」時那批文章（reader-offline.js CATCHUP_KEY）——清掉快取後同一批也會再補
+  const OFFLINE_CATCHUP_KEY = 'readerOfflineCatchUp';
+  const LOCAL_CACHE_KEYS = [FEED_KEY, HIGHLIGHT_KEY, OWN_WRITE_KEY, OFFLINE_RUN_KEY, OFFLINE_CATCHUP_KEY];
   const FEED_VERSION = 1;
   const DB_NAME = 'jread-reader-cache';
   const DB_VERSION = 2;           // v3.4.7：加 images store

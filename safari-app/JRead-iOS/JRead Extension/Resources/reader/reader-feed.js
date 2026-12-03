@@ -931,10 +931,12 @@
           return store.getThumbs(account).then((m) => { localThumbs = m || new Map(); store.close(); });
         }).catch(() => {});
       }
-      function scheduleOffline() {
+      // v3.17.2：帶上剛載入的分頁與清單（listed），間隔內清單有沒存過的文章就立刻補抓
+      function scheduleOffline(cfg, docs) {
         const OFF = global.__JReadReaderOffline;
         if (!OFF || !RC) return;
         OFF.schedule({
+          listed: cfg ? { tabId: cfg.id, docs: docs || [] } : null,
           onDone: () => { loadLocalThumbs(); }, // 下一次畫清單就用得到剛存的縮圖
           PC, RC, service, creds, storage: local, account, tabs, listKeyFor,
           log: (msg, data) => {
@@ -1368,7 +1370,7 @@
           paging.cursor = r.nextPageCursor || null;
           if (cfg.subview) { subCount = typeof r.count === 'number' ? r.count : null; renderHeadCount(); }
           if (useCache) RC.writeFeed(local, account, listKey, docs, FEED_CACHE_ITEMS);
-          scheduleOffline();
+          scheduleOffline(cfg, docs);
           if (cachedSig !== null && RC.feedSignature(docs) === cachedSig && all.length <= MAX_ITEMS && !paging.cursor) return; // 沒變，不重畫
           if (refresh) {
             paging.limit = Math.max(paging.limit, MAX_ITEMS);
