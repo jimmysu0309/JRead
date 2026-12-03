@@ -431,6 +431,12 @@
     return 'a' + h.toString(16) + '-' + s.length;
   }
 
+  // review 2026-12-03 E-01：快取的帳號 key 只有這一個算法（文章頁 attach、重點頁 readStoredCache /
+  // syncAllHighlights 共用）。換後端網址＝換帳號：key 納入 base（readwise 沒有 base，key 與舊版相同）
+  function cacheAccountKey(token, base) {
+    return accountKey(base ? token + '|' + base : token);
+  }
+
   function emptyCache(account) {
     return { v: CACHE_VERSION, account, since: '', docs: {}, meta: {}, local: {} };
   }
@@ -510,19 +516,19 @@
   // applyLocalOps），只差在重點頁每次開啟都做**全量**：增量只回「重點有變動」的文章，文章本身的變動（移到垃圾桶、
   // 改標題、補摘要）不會出現在增量裡；全量才對得到帳（JReader 一次一兩頁、Readwise 577 筆約 4.6 秒，背景跑）。
   // 文章頁在寬限期內畫 / 刪的（local op）照樣蓋回去。永不 reject
-  async function readStoredCache(storage, token) {
+  async function readStoredCache(storage, token, base) {
     if (!storage) return null;
     try {
       const got = await storage.get(CACHE_KEY);
       const c = got && got[CACHE_KEY];
-      return cacheUsable(c, accountKey(token)) ? c : null;
+      return cacheUsable(c, cacheAccountKey(token, base)) ? c : null;
     } catch (_) { return null; }
   }
   async function syncAllHighlights(o) {
     const opts = o || {};
     const now = opts.now || (() => Date.now());
-    const account = accountKey(opts.token);
-    const stored = await readStoredCache(opts.storage, opts.token);
+    const account = cacheAccountKey(opts.token, opts.base);
+    const stored = await readStoredCache(opts.storage, opts.token, opts.base);
     const startedAt = now();
     let r = null;
     try { r = await opts.PC.exportReaderHighlights({ token: opts.token, base: opts.base }); } catch (_) { r = null; }
@@ -689,8 +695,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
     const { doc, win, bodyEl, docId, token, base, PC, NS, storage } = ctx;
     const now = ctx.now || (() => Date.now());
     if (!doc || !win || !bodyEl || !docId || !token || !PC) return null;
-    // 換後端網址＝換帳號：快取 key 納入 base（readwise 沒有 base，key 與舊版相同）
-    const account = accountKey(base ? token + '|' + base : token);
+    const account = cacheAccountKey(token, base);
     let cache = null;
     let busy = false;
     // review D-08：背景同步回來時 busy（建立 / 刪除在途）就先不對帳——在途操作手上
@@ -1052,7 +1057,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
     // v2.6.0：唯讀重點（定位＋標記層，公開分享頁用）
     normalizeHighlightList, installMarkStyle, attachReadOnly, READONLY_ATTR,
     accountKey, emptyCache, cacheUsable, cacheFromExport, mergeExport, applyLocalOps,
-    cacheAdd, cacheRemove, highlightsForDoc, incrementalSince, attach, readStoredCache, syncAllHighlights, CACHE_VERSION,
+    cacheAdd, cacheRemove, highlightsForDoc, incrementalSince, attach, cacheAccountKey, readStoredCache, syncAllHighlights, CACHE_VERSION,
     touchDockSide, highlightItems, LABEL_SHOT
   };
 

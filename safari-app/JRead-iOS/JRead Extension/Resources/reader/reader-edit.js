@@ -604,6 +604,9 @@
       }
       if (c.title != null) payload.title = c.title;
       if (payload.html == null && payload.title == null) { stop(); return null; }
+      // review 2026-12-03 E-03：帶上原稿的版本（這頁畫出來的那份 doc 的 updated_at）。這頁若是舊快取畫的、
+      // 而文章在別處改過，伺服器會拒絕（CONFLICT），不讓舊稿＋這次的幾段蓋掉別處的修改
+      if (payload.html != null && typeof docData.updated_at === 'string') payload.baseUpdatedAt = docData.updated_at;
       busy = true;
       if (saveBtn) saveBtn.textContent = _t('儲存中');
       updateBar();
@@ -613,6 +616,8 @@
       if (!r || !r.ok) {
         if (saveBtn) saveBtn.textContent = _t('儲存');
         updateBar();
+        // 留在編輯模式：使用者可以先把改的字複製起來，再取消編輯、重新抓取
+        if (r && r.error === 'CONFLICT') { toast(_t('這篇在別處改過，請取消編輯、重新抓取文章後再改'), 'error'); return r; }
         toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('儲存修改'), service: 'jreader' }) : _t('儲存失敗'), 'error');
         return r;
       }

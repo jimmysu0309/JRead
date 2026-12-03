@@ -850,8 +850,12 @@
         env.toast(loc ? _t('這篇已經存過了（在 {folder}）', { folder: loc }) : _t('這篇已經存過了'), 'info');
         return r;
       }
-      if (searching) { ui.search.value = ''; exitSearch(false); }
+      // review 2026-12-03 D-08：搜尋中存新網址→離開搜尋。兩條路都要重畫清單：不在 Inbox 就切過去（會載入），
+      // 本來就在 Inbox 就重新載入（原本這條不重畫，搜尋結果卡片留在 Inbox 分頁底下）
+      const wasSearching = searching;
+      if (wasSearching) { ui.search.value = ''; exitSearch(false); }
       if (env.currentTabId() !== 'new') env.switchTab('new');
+      else if (wasSearching) env.reload();
       trackPending(String(data.id), url);
       return r;
     }

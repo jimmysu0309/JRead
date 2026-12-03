@@ -1619,6 +1619,9 @@
     openFeaturePanel, openFeaturePanelIframe, closeFeaturePanel, isSafariRuntime,
     openSettingsSheet, closeSettingsSheet, isSettingsOpen: () => !!settingsHost, MENU_ICONS,
     isPanelOpen: () => !!panelHost,
+    // review 2026-12-03 C2-03：JRead 自己的浮層（功能選單、App 設定頁）有沒有開著——Esc 讓位問這一個，
+    // 之後再加浮層只改這裡（原本 main.js onEscKey 只問 isPanelOpen，設定頁浮層開著按 Esc 連文章一起退回列表）
+    isOverlayOpen: () => !!panelHost || !!settingsHost,
     applyEnabled, applyOpacity, applyPos, applySize, sanitizePos,
     applySitePos, sanitizeSiteY, siteYFromClientY, getSiteY: () => siteY,
     cornerClampTop, CORNER_DEADZONE_PX, isIPadOSEnv,

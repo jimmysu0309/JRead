@@ -19,10 +19,10 @@
 // v3.17.2 補抓（Jimmy 2026-12-03：開清單後斷網，點 Inbox 前幾篇新文章打不開——間隔內沒跑，新進的
 // 文章沒存到）：間隔還沒到、但剛載入的 Inbox / Later 前 OFFLINE_ITEMS 篇裡有「完全沒存過」的文章
 //（uncachedIds；有快取只是比清單舊的不算，離線時文章頁會拿舊快取頂上）就立刻跑一輪，不等間隔。
-// 同一批沒存過的文章只立刻補一次（那批 id 記在 storage.local 的 CATCHUP_KEY）：某篇伺服器一直抓不到時，
+// 同一批沒存過的文章只立刻補一次（那批 id 記在 storage.local 的 CATCHUP_KEY，各分頁各記一把）：某篇伺服器一直抓不到時，
 // 不會每開一次清單就重打一輪，留給下一次間隔再試。間隔 10 → 5 分鐘（同一天 Jimmy 要求）。
-// 開始前等 START_DELAY_MS，讓清單頁
-// 自己的快取寫入先完成（兩邊都改 readerFeedCache，同時讀改寫會互相蓋掉）。
+// 開始前等 START_DELAY_MS，讓清單頁先畫完、先把自己的快取寫完（readerFeedCache 的讀改寫
+// 由 RC.updateFeedCache 排成一條，並行不會互蓋——review 2026-12-03 D-12）。
 // 失敗（離線、伺服器錯誤）不重試、不跳任何提示，下一次排程再補。
 //
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderOffline 給頁面。
@@ -58,16 +58,25 @@
     return out;
   }
 
-  async function fetchImageBlob(fetchFn, url) {
+  // 回 { blob }（可存）、{ dead: true }（伺服器有回應但這張拿不到：404、403 防盜連、不是圖片、太大）、
+  // { offline: true }（連不上：fetch reject 或沒有 HTTP 狀態）。
+  // review 2026-12-03 D-14：只有 offline 算進「多半斷線了」的連續失敗數——原本三種都算，一篇圖床失效的
+  // 文章（3 張壞圖）就讓整輪中止，排在後面的文章一張圖都不存
+  async function fetchImageResult(fetchFn, url) {
+    let r;
+    try { r = await fetchFn(url); } catch (_) { return { offline: true }; }
+    if (!r || !(Number(r.status) > 0)) return (r && r.ok) ? readImageBlob(r) : { offline: true };
+    if (!r.ok) return { dead: true };
+    return readImageBlob(r);
+  }
+  async function readImageBlob(r) {
     try {
-      const r = await fetchFn(url);
-      if (!r || !r.ok) return null;
       const blob = await r.blob();
       const type = String((blob && blob.type) || (r.headers && r.headers.get && r.headers.get('content-type')) || '');
-      if (!blob || !blob.size || blob.size > MAX_IMAGE_BYTES) return null;
-      if (type && !/^image\//i.test(type)) return null;
-      return blob;
-    } catch (_) { return null; }
+      if (!blob || !blob.size || blob.size > MAX_IMAGE_BYTES) return { dead: true };
+      if (type && !/^image\//i.test(type)) return { dead: true };
+      return { blob };
+    } catch (_) { return { dead: true }; }
   }
 
   // 圖片階段：每篇文章已在快取裡（剛抓的或之前就有的），補上還沒存的圖。回 { saved, failed }
@@ -77,13 +86,19 @@
     const DP = ctx.DOMParser || global.DOMParser;
     const out = { saved: 0, failed: 0 };
     if (!fetchFn || typeof store.getImages !== 'function' || typeof store.putImages !== 'function') return out;
+    // 「多半斷線了」的判定（D-14）：連續 MAX_FAILURES 張連不上，而且跨兩個以上的主機、或裝置自己回報離線。
+    // 只有一個主機連不上（圖床網域已關，DNS 失敗在 App 端一樣是 reject）不是斷線：那篇剩下的圖不抓，換下一篇
     let streak = 0;
+    const streakHosts = new Set();
+    const deviceOffline = () => !!(ctx.PC && typeof ctx.PC.isDeviceOffline === 'function' && ctx.PC.isDeviceOffline());
+    const aborted = () => streak >= MAX_FAILURES && (streakHosts.size >= 2 || deviceOffline());
+    const hostOf = (u) => { try { return new URL(u).host; } catch (_) { return ''; } };
     const seenDoc = new Set();
     for (const d of docs) {
       const id = String(d.id);
       if (seenDoc.has(id)) continue;
       seenDoc.add(id);
-      if (streak >= MAX_FAILURES) break; // 多半斷線了
+      if (aborted()) break;
       const entry = await store.get(account, id);
       if (!entry) continue; // 文章沒存成功就不存圖（putImages 也會擋）
       const html = entry.doc && entry.doc.html_content;
@@ -96,11 +111,16 @@
       const missing = urls.filter((u) => !have.has(u));
       if (!missing.length) continue;
       const got = [];
+      let docStreak = 0;
       await mapLimit(missing, IMAGE_CONCURRENCY, async (u) => {
-        if (streak >= MAX_FAILURES) return;
+        if (aborted() || docStreak >= MAX_FAILURES) return;
         const isThumb = u.indexOf(RC.THUMB_PREFIX) === 0;
-        const blob = await fetchImageBlob(fetchFn, isThumb ? u.slice(RC.THUMB_PREFIX.length) : u);
-        if (blob) { streak = 0; got.push({ url: u, blob }); } else { streak++; out.failed++; }
+        const real = isThumb ? u.slice(RC.THUMB_PREFIX.length) : u;
+        const res = await fetchImageResult(fetchFn, real);
+        if (!res.offline) { streak = 0; docStreak = 0; streakHosts.clear(); } // 伺服器有回應＝網路是通的
+        if (res.blob) { got.push({ url: u, blob: res.blob }); return; }
+        out.failed++;
+        if (res.offline) { streak++; docStreak++; streakHosts.add(hostOf(real)); }
       });
       if (got.length) out.saved += await store.putImages(account, id, got);
     }
@@ -154,6 +174,11 @@
     if (!ids || !ids.length) return '';
     const sig = ids.slice().sort().join(',');
     return sig === String(lastSig || '') ? '' : sig;
+  }
+  // review 2026-12-03 D-16：簽章各分頁各記一把（CATCHUP_KEY 存 { 分頁 id: 簽章 }）。原本只有一把，
+  // Inbox 與 Later 各有一篇存不起來的文章時，簽章互相蓋掉，每切一次分頁就重跑整輪。舊格式（字串）當成沒記過
+  function catchUpMap(stored) {
+    return (stored && typeof stored === 'object' && !Array.isArray(stored)) ? stored : {};
   }
 
   // 剛載入的分頁（listed：{ tabId, docs }）是 Inbox / Later 時，查它前 OFFLINE_ITEMS 篇有沒有沒存過的。
@@ -284,9 +309,11 @@
         if (ctx.force || shouldRun({ isApp, service: ctx.service, lastRunAt, now })) { go(lastRunAt); return; }
         // v3.17.2：間隔還沒到——剛載入的清單有沒存過的文章就立刻補（同一批只補一次）
         return listedUncached(ctx).then((ids) => {
-          const sig = catchUpSignature(ids, v && v[CATCHUP_KEY]);
+          const map = catchUpMap(v && v[CATCHUP_KEY]);
+          const tabId = ctx.listed && ctx.listed.tabId;
+          const sig = catchUpSignature(ids, map[tabId]);
           if (!sig) return;
-          return Promise.resolve(storage.set({ [CATCHUP_KEY]: sig })).catch(() => {}).then(() => {
+          return Promise.resolve(storage.set({ [CATCHUP_KEY]: Object.assign({}, map, { [tabId]: sig }) })).catch(() => {}).then(() => {
             if (typeof ctx.log === 'function') ctx.log('補抓沒存過的文章', { tab: ctx.listed.tabId, count: ids.length });
             go(lastRunAt, true);
           });
@@ -298,7 +325,7 @@
 
   const api = {
     OFFLINE_TABS, OFFLINE_ITEMS, MIN_INTERVAL_MS, LAST_RUN_KEY, CATCHUP_KEY, CONCURRENCY,
-    shouldRun, pickMissing, uncachedIds, catchUpSignature, run, schedule, imageUrlsOf, prefetchImages, MAX_IMAGES_PER_DOC, MAX_IMAGE_BYTES,
+    shouldRun, pickMissing, uncachedIds, catchUpSignature, catchUpMap, fetchImageResult, run, schedule, imageUrlsOf, prefetchImages, MAX_IMAGES_PER_DOC, MAX_IMAGE_BYTES,
     _isRunning: () => running
   };
 

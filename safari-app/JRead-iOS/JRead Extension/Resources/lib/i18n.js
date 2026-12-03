@@ -612,6 +612,7 @@
     "儲存中": "Saving",
     "儲存失敗": "Couldn't save",
     "已儲存修改": "Changes saved",
+    "這篇在別處改過，請取消編輯、重新抓取文章後再改": "This article was changed elsewhere. Cancel editing and re-fetch it before editing again",
     "最近畫重點": "Recently highlighted",
     "存入日期": "Date saved",
     "（沒有標題）": "(Untitled)",

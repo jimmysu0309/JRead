@@ -330,13 +330,19 @@
   }
 
   // 改寫整份 feed 快取。mutate(cache) 直接改 cache.lists；回傳寫入結果的 promise
+  // review 2026-12-03 D-12：讀改寫排成一條（同一頁的所有呼叫端都經這支）。原本各自讀、各自寫，
+  // 並行時後寫的蓋掉先寫的（連續封存兩張卡片，其中一篇留在離線清單；離線預載與切分頁的寫入互蓋）
+  let feedWriteChain = Promise.resolve();
   function updateFeedCache(storage, account, mutate) {
     if (!storage || typeof storage.set !== 'function') return Promise.resolve(false);
-    return readFeedCache(storage).then((c) => {
+    const run = () => readFeedCache(storage).then((c) => {
       const cache = (c && c.account === account) ? c : { v: FEED_VERSION, account, lists: {} };
       mutate(cache);
       return Promise.resolve(storage.set({ [FEED_KEY]: cache })).then(() => true);
     }).catch(() => false);
+    const p = feedWriteChain.then(run, run);
+    feedWriteChain = p;
+    return p;
   }
 
   function writeFeed(storage, account, listKey, docs, maxItems) {
