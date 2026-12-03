@@ -539,7 +539,7 @@
     }
 
     // 先畫快取，再背景全量同步
-    HL.readStoredCache(storage, creds.token).then((cached) => {
+    HL.readStoredCache(storage, creds.token, creds.base).then((cached) => {
       if (cached && setCache(cached) && entries.length) { loaded = true; render(); }
       sync();
     });

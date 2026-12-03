@@ -632,7 +632,7 @@
   //   - 還沒讀完、位置到 PROGRESS_DONE_RATIO：立刻送 1（不等間隔），標成讀完
   //   - 讀完之後：不再送（往回翻找東西不把進度倒回；頂端進度條保持滿格、用一個點標目前位置）
   //   - 文章資訊面板「設為未讀 / 設為已閱讀」改了讀完狀態（帶 sent）：「上次送出的值」跟著換，記一筆自己寫的時刻
-  //     設為未讀後照一般規則從目前位置重新記進度
+  //     設為未讀後照一般規則從目前位置重新記進度；按下時人在文末的話，等位置離開文末才恢復（E-02）
   //   原本的「往回重讀也寫」（v2.5.0 裁定）只剩沒讀完的文章適用
   const PROGRESS_SYNC_INTERVAL_MS = 30000;
   const PROGRESS_READING_MIN_DELTA = 0.01;
@@ -656,8 +656,12 @@
     let lastSent = Number.isFinite(initial) ? initial : NaN;
     let lastSentAt = 0;
     const readState = deps && deps.readState;
+    // review 2026-12-03 E-02：在文末按「設為未讀」後，畫面還停在 PROGRESS_DONE_RATIO 以上——
+    // 位置離開文末之前不自動標讀完、也不送（否則下一次寫回，含退出時那次，立刻又送 1 變回已讀）
+    let unreadHold = false;
     if (readState && typeof readState.subscribe === 'function') {
       readState.subscribe((done, info) => {
+        unreadHold = !done;
         if (!info || !Number.isFinite(info.sent)) return;
         lastSent = info.sent;
         lastSentAt = now();
@@ -670,6 +674,10 @@
       if (readState && readState.isDone()) return false; // 讀完後不倒回
       const r = Math.max(0, Math.min(1, ratio));
       const t = now();
+      if (unreadHold) {
+        if (r >= PROGRESS_DONE_RATIO) return false;
+        unreadHold = false;
+      }
       if (readState && r >= PROGRESS_DONE_RATIO) {
         lastSent = 1;
         lastSentAt = t;
@@ -1583,6 +1591,10 @@
 
     async function trigger() {
       if (inFlight || done) return null;
+      // review 2026-12-03 E-04：編輯文章中不封存（封存成功會導回清單，還沒儲存的修改直接不見）。
+      // 與 reader-info blockedByEditing 同一個訊號（<html data-jread-editing>）、同一句提示
+      const de = win.document && win.document.documentElement;
+      if (de && de.hasAttribute('data-jread-editing')) { toast(_t('請先儲存或取消編輯'), 'info'); return null; }
       // 已在封存區就不再送（成功 = 什麼都沒變，使用者會以為按了沒反應或被導回 feed
       // 找不到文章）。兩層：
       //   1. 2026-11-15 review D-06：來源分頁（網址 &tab=，feed 卡片帶入）在 FEED_TABS

@@ -1288,7 +1288,10 @@
   // data＝{ id, title, word_count, updated_at }。html＝改好的整份主文（伺服器照 save 的路過濾、存檔、重新定位重點、
   // 更新搜尋索引）；兩欄至少帶一個。逾時用送出的 90 秒（整篇 HTML 跟存文章同一個量級）
   // v3.10.1：highlights＝[{ id, text }]（要跟 html 一起）——改到的重點換成新文字，伺服器重新定位前寫入
-  async function updateJReaderContent({ token, base, id, html, title, highlights, fetchImpl, timeoutMs } = {}) {
+  // v3.17.3（review 2026-12-03 E-03）：baseUpdatedAt＝這次修改所根據的那份原稿的 updated_at。JReader 發現它比
+  // 這篇最近一次修改 / 復原還舊（另一台裝置或另一個分頁改過，而這頁是舊快取畫的）回 409 → { ok:false, error:'CONFLICT' }，
+  // 不讓舊稿蓋掉別處的修改。只改標題不檢查；舊版 JReader 不認得這欄、照舊存
+  async function updateJReaderContent({ token, base, id, html, title, highlights, baseUpdatedAt, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
     const r = await readwiseRequest({
       token, fetchImpl, timeoutMs, defaultTimeoutMs: SAVE_FETCH_TIMEOUT_MS, method: 'PUT',
@@ -1305,10 +1308,12 @@
         if (typeof html === 'string' && Array.isArray(highlights) && highlights.length) {
           b.highlights = highlights.map((h) => ({ id: String(h.id), text: String(h.text) }));
         }
+        if (typeof html === 'string' && typeof baseUpdatedAt === 'string' && !isNaN(Date.parse(baseUpdatedAt))) b.base_updated_at = baseUpdatedAt;
         return b;
       }
     });
     if (r.result) return r.result;
+    if (r.res.status === 409) return { ok: false, status: 409, error: 'CONFLICT' };
     if (!r.res.ok) return { ok: false, status: r.res.status, error: r.res.status === 413 ? 'TOO_LARGE' : 'HTTP' };
     return { ok: true, status: r.res.status, data: await readJsonBody(r.res) };
   }

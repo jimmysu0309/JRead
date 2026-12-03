@@ -430,7 +430,10 @@ fields.forEach((id) => {
       : browser.storage.sync.set({ [id]: readFieldFromDom(id) });
     const saved = write.then(flashSaved).catch(flashSaveError);
     // v3.13.1：AI 設定改了 → 同步到 JReader（存檔完才送，送的是 storage 裡的那份）
-    if (AI_SYNC_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(scheduleAiSync);
+    if (AI_SYNC_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(() => scheduleAiSync());
+    // review 2026-12-03 F-01：服務憑證改了（切到 JReader、填好網址與 token）也是同步時機——先填 AI key、
+    // 之後才連 JReader 的人，AI 欄位不會再動，原本永遠不會送
+    else if (AI_SYNC_TRIGGER_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(() => scheduleAiSync({ onlyIfKeys: true }));
   });
 });
 
@@ -569,6 +572,9 @@ if (aiProviderGroup) aiProviderGroup.addEventListener('change', updateAiVisibili
 // 稍後閱讀服務是 JReader（有網址與 token）時，AI 欄位一改就把整份 AI 設定送到 JReader（popup-core.syncAiSettingsJReader），
 // 停頓 AI_SYNC_DELAY_MS 再送（連改幾欄只送一次）。結果顯示在「AI 供應商」下方；服務不是 JReader 就不送、不顯示
 const AI_SYNC_FIELDS = ['aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel'];
+// F-01：這幾欄決定「服務是不是 JReader、憑證齊不齊」，改了就補送一次。只在這台有填 AI key 時才送
+//（onlyIfKeys）：沒有 key 的新裝置連上 JReader 不該把一份空設定送上去
+const AI_SYNC_TRIGGER_FIELDS = ['storageService', 'jreaderUrl', 'jreaderToken'];
 const AI_SYNC_DELAY_MS = 800;
 let aiSyncTimer = null;
 function setAiSyncStatus(kind, text) {
@@ -577,17 +583,21 @@ function setAiSyncStatus(kind, text) {
   el.textContent = text;
   el.className = 'token-test-result' + (kind ? ' is-' + kind : '');
 }
-function scheduleAiSync() {
+function scheduleAiSync(opts) {
   if (aiSyncTimer) clearTimeout(aiSyncTimer);
-  aiSyncTimer = setTimeout(() => { aiSyncTimer = null; syncAiToJReader(); }, AI_SYNC_DELAY_MS);
+  aiSyncTimer = setTimeout(() => { aiSyncTimer = null; syncAiToJReader(opts); }, AI_SYNC_DELAY_MS);
 }
-async function syncAiToJReader() {
+function hasAnyAiKey(s) {
+  return AI_SYNC_FIELDS.some((f) => /ApiKey$/.test(f) && typeof (s || {})[f] === 'string' && s[f].trim());
+}
+async function syncAiToJReader(opts) {
   const P = window.__JReadPopup;
   if (!P || typeof P.syncAiSettingsJReader !== 'function' || typeof P.saveSettingsQuery !== 'function') return;
   let s;
   try { s = await browser.storage.sync.get(P.saveSettingsQuery()); } catch (_) { return; }
   const c = P.resolveServiceCredentials(s || {});
   if (c.service !== 'jreader' || !c.ok) { setAiSyncStatus('', ''); return; }
+  if (opts && opts.onlyIfKeys && !hasAnyAiKey(s)) return;
   setAiSyncStatus('pending', _t('同步到 JReader 中…'));
   let r;
   try { r = await P.syncAiSettingsJReader({ token: c.creds.token, base: c.creds.base, settings: s }); } catch (_) { r = { ok: false, error: 'NETWORK' }; }

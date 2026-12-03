@@ -1065,7 +1065,9 @@
       // v3.1.0：「載入更多」。paging＝目前這份清單的翻頁狀態：limit＝顯示幾篇、cursor＝API 下一頁、
       // all＝已抓到的整份（未過濾）。第一屏 MAX_ITEMS 篇、之後每次多 MORE_STEP 篇；已抓的不夠就
       // 帶 nextPageCursor 再抓一頁接在後面。只有 API 回來的新資料才有 cursor（快取沒有）
-      const paging = { limit: MAX_ITEMS, cursor: null, gen: 0, loading: false };
+      // tail＝「載入更多」向 API 抓回來的第 2 頁以後（review 2026-12-03 D-02：背景更新只重抓第一頁，
+      // 這些要留著接回去，cursor 也不能被第一頁的蓋掉）
+      const paging = { limit: MAX_ITEMS, cursor: null, gen: 0, loading: false, tail: [] };
       let moreBtn = null;
       if (listEl && listEl.parentNode) {
         moreBtn = doc.createElement('button');
@@ -1107,6 +1109,10 @@
           } catch (_) { r = null; }
           card.classList.remove('is-busy');
           if (!r || !r.ok) { toast(archiveErrorMessage(r, label), 'error'); return; }
+          // review 2026-12-03 D-01：這篇剛被搬到新位置，本頁先前記的「移走」遮罩已經不是事實（例如先在 Inbox
+          // 封存、再從搜尋結果移回 Inbox）；留著會把它在原分頁藏到整頁重新載入
+          removedIds.delete(String(d.id));
+          removedIds.delete(d.id);
           // 各分頁快取裡這篇的位置都過期了：拿掉，回到分頁時由網路結果補回正確的地方
           if (RC) { try { await RC.removeFromFeed(local, account, d.id); } catch (_) {} }
           if (kind !== 'trash' && RC && typeof RC.noteLocations === 'function') RC.noteLocations(account, [{ id: d.id, location: TO[kind] }]);
@@ -1263,7 +1269,9 @@
           }
           paging.cursor = r.nextPageCursor || null;
           const seen = new Set(shown.all.map((d) => d && d.id));
-          showDocs(shown.all.concat((r.results || []).filter((d) => d && !seen.has(d.id))), cfg);
+          const added = (r.results || []).filter((d) => d && !seen.has(d.id));
+          paging.tail = paging.tail.concat(added);
+          showDocs(shown.all.concat(added), cfg);
           return;
         }
         showDocs(shown.all, cfg);
@@ -1314,7 +1322,7 @@
         const gen = ++loadGen;
         if (!refresh) tabGen++;
         const listKey = listKeyFor(cfg);
-        if (!refresh) { paging.limit = MAX_ITEMS; paging.cursor = null; paging.loading = false; }
+        if (!refresh) { paging.limit = MAX_ITEMS; paging.cursor = null; paging.loading = false; paging.tail = []; }
         if (!refresh && selectHook) selectHook.exit(); // 換清單就離開多選
         updateTrashUi(cfg);
         let freshArrived = false;
@@ -1365,9 +1373,15 @@
             return;
           }
           // v3.1.0：整頁（最多 100 篇）留著給「載入更多」，快取與「沒變不重畫」的比對只看第一屏
-          const all = r.results || [];
-          const docs = all.slice(0, FEED_CACHE_ITEMS);
-          paging.cursor = r.nextPageCursor || null;
+          // D-02：背景更新時清單已經用「載入更多」翻過頁——第一頁用新的，後面幾頁沿用（去掉已經出現在
+          // 第一頁的），cursor 維持在原本翻到的地方
+          const firstPage = r.results || [];
+          const keepTail = refresh && paging.tail.length > 0;
+          const firstIds = keepTail ? new Set(firstPage.map((d) => d && d.id)) : null;
+          if (keepTail) paging.tail = paging.tail.filter((d) => d && !firstIds.has(d.id));
+          const all = keepTail ? firstPage.concat(paging.tail) : firstPage;
+          const docs = firstPage.slice(0, FEED_CACHE_ITEMS);
+          if (!keepTail) paging.cursor = r.nextPageCursor || null;
           if (cfg.subview) { subCount = typeof r.count === 'number' ? r.count : null; renderHeadCount(); }
           if (useCache) RC.writeFeed(local, account, listKey, docs, FEED_CACHE_ITEMS);
           scheduleOffline(cfg, docs);
@@ -1526,6 +1540,8 @@
           },
           refresh: () => (lib.isSearching() ? lib.refreshSearch() : loadList(currentTab || initialTab)),
           invalidate: async (ids, req) => {
+            // review 2026-12-03 D-01：多選批次成功後伺服器已是事實，先前卡片動作留下的遮罩一併作廢
+            for (const id of ids) { removedIds.delete(id); removedIds.delete(String(id)); }
             if (!RC) return;
             // v3.4.10：批次搬資料夾成功 → 文章快取記新位置
             if (req && req.action === 'move' && typeof RC.noteLocations === 'function') {

@@ -753,7 +753,15 @@
     // 刪除 / 還原 / 永久刪除。刪除與永久刪除先確認（reader-dialog.js），成功後：刪掉的回清單並留提示
     //（RC.setFeedNotice），還原的留在這頁、面板更新
     const TRASH_FN = { trash: 'trashJReaderDocument', restore: 'restoreJReaderDocument', purge: 'purgeJReaderDocument' };
+    // review 2026-12-03 E-04：編輯文章中（<html data-jread-editing>，reader-edit.js）會離開或重新整理頁面的動作
+    // 一律先擋——還沒儲存的修改會直接不見，iOS 又沒有 beforeunload 對話框兜底。復原版本、刪除、重新抓取共用
+    function blockedByEditing() {
+      if (!doc.documentElement.hasAttribute('data-jread-editing')) return false;
+      toast(_t('請先儲存或取消編輯'), 'info');
+      return true;
+    }
     async function trashAction(kind) {
+      if (blockedByEditing()) return null;
       const D = o.dialog || global.__JReadReaderDialog;
       const text = D && typeof D.trashConfirmText === 'function' ? D.trashConfirmText(kind, data) : null;
       if (text && !(D && typeof D.confirm === 'function' && await D.confirm(text))) return null;
@@ -1095,7 +1103,7 @@
           tools.appendChild(b);
         };
         if (canEdit) tool(_t('編輯文章'), 'edit', o.onEdit);
-        if (canRefetch) tool(_t('重新抓取文章'), 'refetch', o.onRefetch);
+        if (canRefetch) tool(_t('重新抓取文章'), 'refetch', () => { if (!blockedByEditing()) o.onRefetch(); });
         // v3.11.0：編輯過的文章可以復原（JReader 舊版本，Jimmy 2026-12-01 選「上一版和原文都留」）。剛改第一次時原文＝
         // 上一版（同一份），只列「復原上一版」
         if (canRefetch && !data.deleted_at && versions) {
@@ -1380,7 +1388,7 @@
     }
     // 復原：先確認（說清楚會換回哪一版、目前的內容會變成上一版），成功後走「重新抓取文章」同一條路重新整理
     async function restoreVersion(kind) {
-      if (doc.documentElement.hasAttribute('data-jread-editing')) { toast(_t('請先儲存或取消編輯'), 'info'); return null; }
+      if (blockedByEditing()) return null;
       const D = o.dialog || global.__JReadReaderDialog;
       const v = versions && versions[kind];
       const when = v && v.saved_at ? versionTime(v.saved_at) : '';

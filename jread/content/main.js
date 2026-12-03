@@ -124,8 +124,9 @@
     // v1.7.41（M3）：懸浮圖示長按面板開啟時，ESC 讓 floating-icon 的
     // panelKeyHandler 關面板——本 listener 註冊早、capture phase 先執行，
     // 不讓位會 stopPropagation + 同時退出閱讀模式（一顆 ESC 撞兩層 UI）。
-    if (NS.floating && typeof NS.floating.isPanelOpen === 'function' &&
-        NS.floating.isPanelOpen()) return;
+    // v3.17.3（review C2-03）：改問 isOverlayOpen——連 v3.3.0 的 App 設定頁浮層一起讓位
+    if (NS.floating && typeof NS.floating.isOverlayOpen === 'function' &&
+        NS.floating.isOverlayOpen()) return;
     // v2.5.27：圖片預覽開著時 Esc 只關預覽（image-viewer 自己的 keydown 處理），
     // 不退出閱讀模式——同一顆 Esc 不撞兩層
     if (NS.imageViewer && NS.imageViewer.isOpen()) return;
