@@ -131,6 +131,12 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
         leftBand.isHidden = false
         rightBand.isHidden = false
         layoutTopBand()
+        // v3.17.1：狀態列文字色跟著色帶深淺走（時間與電池在左右兩端，壓在 side 那段上）
+        let style = Self.statusBarStyle(over: side)
+        if style != statusBarStyle {
+            statusBarStyle = style
+            setNeedsStatusBarAppearanceUpdate()
+        }
     }
 
     private func layoutTopBand() {
@@ -162,6 +168,22 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     }()
     override var prefersStatusBarHidden: Bool { statusBarHidden }
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
+
+    // v3.17.1：狀態列文字色明確指定，不交給系統。原本沒覆寫＝.default，iOS 依系統外觀選字色：
+    // 系統淺色＋JRead 深色 / 夜間主題時，點一下叫出狀態列會先淡入黑字（深底上看不見），約 0.4 秒後
+    // 系統取樣底下內容才改白字＝「閃一下才出現」（Jimmy 2026-12-03 回報；模擬器錄影逐格確認）。
+    // 改成依頂端色帶底色（applyChromeColor）選：WCAG 相對亮度下白字對比較高就用白字
+    private var statusBarStyle: UIStatusBarStyle = .default
+    override var preferredStatusBarStyle: UIStatusBarStyle { statusBarStyle }
+
+    static func statusBarStyle(over color: UIColor) -> UIStatusBarStyle {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        guard color.getRed(&r, green: &g, blue: &b, alpha: &a) else { return .default }
+        func linear(_ c: CGFloat) -> CGFloat { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        let lum = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        // 白字對比 1.05 / (L + 0.05) ≥ 黑字對比 (L + 0.05) / 0.05 ⇔ L ≤ 約 0.179
+        return 1.05 / (lum + 0.05) >= (lum + 0.05) / 0.05 ? .lightContent : .darkContent
+    }
 
     // v2.2.16：WebView 上緣固定在「狀態列顯示時」的頂端安全區域下方，WebView 自己的頂端安全區域恆為 0。
     // iPad（與無瀏海機型）的頂端安全區域就是狀態列本身，藏掉會從 32pt 縮成 0。v2.2.3 用
