@@ -313,9 +313,6 @@
       box-shadow: 0 0 0 3px var(--jr-primary-50);
     }
 
-    /* v0.8.154：懸浮按鈕透明度滑桿——整寬，滑桿吃剩餘寬、右側固定寬 % 讀數
-       用 tabular-nums 不跳動。 */
-
     /* 懸浮按鈕尺寸：水平 radio 群（小 / 中 / 大），比照 Shinkansen floating-size-options
        風格——非下拉選單，三個選項一字排開即見即選。內層 label 覆寫 .field label 的
        block / font-weight:500（更高 specificity 勝出），維持 inline + 一般字重。 */
@@ -426,7 +423,7 @@
       filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.55));
     }
 
-    /* 稍後閱讀服務：兩顆並排分段 toggle（Readwise / Instapaper 都可見、二擇一）。
+    /* 稍後閱讀服務：並排分段 toggle（各服務都可見、擇一）。
        radio 語意（互斥），視覺做成分段按鈕：選中填品牌色。讓使用者一眼看到有哪些選擇
        而非藏在下拉。內層 label 覆寫 .field label 的 block / font-weight:500。 */
     .field .service-toggle {
@@ -1006,7 +1003,7 @@
     </div>
     <div class="field" data-app-hide>
       <label>送到稍後閱讀服務</label>
-      <span class="desc" data-i18n>送到你選的稍後閱讀服務（Readwise / Instapaper）。內建預設 <strong>⌥⇧R</strong></span>
+      <span class="desc" data-i18n>送到你選的稍後閱讀服務。內建預設 <strong>⌥⇧R</strong></span>
       <div class="shortcut-controls">
         <button type="button" class="shortcut-recorder" id="sc-send-to-readwise" data-command="send-to-readwise"></button>
         <button type="button" class="shortcut-clear" id="sc-clear-send-to-readwise" data-command="send-to-readwise" title="還原預設">✕</button>
@@ -1085,7 +1082,7 @@
 
   <section class="tab-panel" id="panel-services" data-tab-panel="services" role="tabpanel" aria-labelledby="tab-services" hidden>
     <p class="section-desc">
-      選一個「稍後閱讀」服務並二擇一連結。啟用後在工具列圖示選單點「送到<服務>」會把 JRead 處理過的乾淨內容存進去，也能在 JReader 內直接讀取該服務的文章。憑證僅儲存在你本機的瀏覽器同步空間，不會上傳到任何第三方伺服器
+      選一個稍後閱讀服務並連結。啟用後在工具列圖示選單點「送到<服務>」會把 JRead 處理過的乾淨內容存進去，也能在 JReader 內直接讀取該服務的文章。憑證儲存在瀏覽器的同步空間，只會送到你連結的服務
     </p>
     <div class="field-group">
       <div class="field">
@@ -1195,7 +1192,7 @@
       <!-- v3.13.0：AI 供應商（摘要與 JReader AI 搜尋共用）。四家各存一把 key 與模型名，切換只換顯示哪一組 -->
       <div class="field">
         <label>AI 供應商</label>
-        <span class="desc">摘要與 JReader 的 AI 搜尋都用這裡的設定。API key 存在你的瀏覽器同步空間，只會送到你選的 AI 供應商；稍後閱讀服務選 JReader 時，這裡的 AI 設定與 key 會同步到你的 JReader（加密保存），網頁版與 JReader 總覽頁也用同一份。這裡留空的 key 不會清掉 JReader 上的</span>
+        <span class="desc">摘要與 JReader 的 AI 搜尋都用這裡的設定。API key 存在你的瀏覽器同步空間，只會送到你選的 AI 供應商；稍後閱讀服務選 JReader 時，這裡的 AI 設定與 key 會同步到你的 JReader（加密儲存），網頁版與 JReader 總覽頁也用同一份。這裡留空的 key 不會清掉 JReader 上的</span>
         <div class="service-toggle" id="aiProvider" role="radiogroup" aria-label="AI 供應商">
           <label><input type="radio" name="aiProvider" value="gemini"><span>Gemini</span></label>
           <label><input type="radio" name="aiProvider" value="claude"><span>Claude</span></label>
@@ -1304,7 +1301,7 @@
     <div class="reset-row">
       <div class="reset-text">
         <span class="reset-label">回復預設設定</span>
-        <span class="reset-desc">把所有設定複寫回預設值，並清掉已儲存的設定檔、自動啟動網域清單與自訂快速鍵，清掉後無法復原（Readwise 與各家 AI 的 API key、Instapaper 連結會保留）</span>
+        <span class="reset-desc">把所有設定複寫回預設值，並清掉已儲存的設定檔、自動啟動網域清單與自訂快速鍵，清掉後無法復原（稍後閱讀服務的連結與各家 AI 的 API key 會保留）</span>
       </div>
       <button type="button" id="resetDefaults" class="reset-btn">回復預設</button>
     </div>

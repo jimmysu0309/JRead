@@ -65,9 +65,10 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
         label.font = .preferredFont(forTextStyle: .body)
         label.textColor = .label
 
-        closeButton.setTitle(L10n.t("關閉"), for: .normal)
+        // review 2026-12-03 G-02：進行中就有「取消」可按（原本失敗後才出現「關閉」——等收件匣、送出中這兩段
+        // 最長數分鐘，畫面上沒有任何可按的東西）
+        closeButton.setTitle(L10n.t("取消"), for: .normal)
         closeButton.titleLabel?.font = .preferredFont(forTextStyle: .headline)
-        closeButton.isHidden = true
         closeButton.addTarget(self, action: #selector(closeTapped), for: .touchUpInside)
 
         spinner.startAnimating()
@@ -104,18 +105,24 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
         spinner.isHidden = true
         label.text = message
         tearDownWebView()
+        closeButton.setTitle(L10n.t("關閉"), for: .normal)
+        closeButton.isHidden = ok
         if ok {
             DispatchQueue.main.asyncAfter(deadline: .now() + Self.successDismissDelay) { [weak self] in
                 self?.extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
             }
-        } else {
-            closeButton.isHidden = false
         }
     }
 
     @objc private func closeTapped() {
+        finished = true   // 進行中按「取消」：之後晚到的結果、期限都不再動畫面
+        tearDownWebView()
         extensionContext?.completeRequest(returningItems: [], completionHandler: nil)
     }
+
+    /// 送出階段的整體期限（G-02）。JS 那邊每個請求各有自己的逾時（摘要 30 秒、送出 90 秒、圖片內嵌多個請求），
+    /// 加起來沒有上限；到這個時間還沒回來就當逾時
+    static let sendTimeout: TimeInterval = 180
 
     // MARK: - 1. 前置 JS 的結果 → 收件匣取件
 
@@ -234,6 +241,9 @@ final class ShareViewController: UIViewController, WKNavigationDelegate, WKScrip
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard webView.url == Self.sendPageURL, let json = payloadJSON else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.sendTimeout) { [weak self] in
+            self?.finish(ok: false, message: L10n.t("送出逾時，請到稍後閱讀服務確認有沒有收到"))
+        }
         webView.callAsyncJavaScript("return await window.__jreadShareSend(JSON.parse(p));",
                                     arguments: ["p": json], in: nil, in: .page) { [weak self] result in
             guard let self else { return }
@@ -296,6 +306,8 @@ enum L10n {
         "讀取頁面內容失敗（{detail}）": "Couldn't read the page ({detail})",
         "讀取頁面內容失敗": "Couldn't read the page",
         "關閉": "Close",
+        "取消": "Cancel",
+        "送出逾時，請到稍後閱讀服務確認有沒有收到": "Sending timed out. Check your read-later service to see whether it arrived",
         "讀取頁面內容…": "Reading page…",
         "送出中…": "Sending…",
         "已送出": "Sent",

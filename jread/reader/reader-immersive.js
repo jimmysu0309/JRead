@@ -36,9 +36,11 @@
   const TAP_MAX_MS = 350;
   // touchend / pointerup 之後等 click 的上限（單指點按 click 通常在幾十毫秒內送出）
   const TAP_CLICK_WAIT_MS = 1000;
+  // JRead 注入的 UI 一律是 `__jread-` 開頭的 id（review 2026-12-03 E-13：原本逐一手抄 host id，漏了編輯
+  // 工具列、確認框、快速鍵說明——shadow 內的點擊 target 會被改成 host，對不到 button，點「儲存／取消」
+  // 順便切換了齒輪顯示）。`__jread-style` 這類 <style> 不會是點擊目標，前綴規則不會誤擋
   const TAP_SKIP = 'a, button, input, textarea, select, label, summary, video, audio, iframe, [contenteditable], ' +
-    '#__jread-floating-host, #__jread-panel-host, #__jread-settings-host, #__jread-hl-host, #__jread-toast-host, ' +
-    '#__jread-info-host, #__jread-find-host, #__jread-page-indicator, #__jread-scrub-track';
+    '[id^="__jread-"]';
   const MOUSE_IDLE_MS = 2000;     // = idle-cursor.js IDLE_DELAY_MS
   const MOUSE_MOVE_MIN_PX = 2;    // = idle-cursor.js MOVE_THRESHOLD_PX（捲動觸發的原地 mousemove 不算）
   const KEEP_SHOWN = '#__jread-floating-host:hover';

@@ -169,7 +169,7 @@
       current = { resolve, ok, cancel, host, confirmKey };
       cancel.addEventListener('click', () => finish(false));
       ok.addEventListener('click', () => finish(true));
-      backdrop.addEventListener('pointerdown', (e) => { if (e.target === backdrop) { e.preventDefault(); finish(false); } });
+      backdrop.addEventListener('pointerdown', (e) => { if (e.target === backdrop) { e.preventDefault(); swallowNextClick(host.ownerDocument); finish(false); } });
       (o.danger || o.focusCancel ? cancel : ok).focus();
     });
   }
@@ -194,7 +194,23 @@
     if (win && typeof win.addEventListener === 'function') win.addEventListener('keydown', onKey, true);
   }
 
-  const api = { confirm, install, trashConfirmText, isLetterKey, TRASH_KEY, isOpen: () => !!current, HOST_ID };
+  // review 2026-12-03 D-18：遮罩在 pointerdown 就關，觸控放手後補發的 click 這時依座標 hit-test、
+  // 會落到底下的卡片連結（點框外想取消，卻打開了文章）。關掉後吞掉接下來 CLICK_SWALLOW_MS 內的第一個 click
+  const CLICK_SWALLOW_MS = 400;
+  function swallowNextClick(doc) {
+    const win = doc && doc.defaultView;
+    if (!doc || !win) return;
+    const until = Date.now() + CLICK_SWALLOW_MS;
+    const off = () => doc.removeEventListener('click', onClick, true);
+    function onClick(e) {
+      off();
+      if (Date.now() <= until) { e.preventDefault(); e.stopPropagation(); }
+    }
+    doc.addEventListener('click', onClick, true);
+    win.setTimeout(off, CLICK_SWALLOW_MS);
+  }
+
+  const api = { confirm, install, swallowNextClick, CLICK_SWALLOW_MS, trashConfirmText, isLetterKey, TRASH_KEY, isOpen: () => !!current, HOST_ID };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

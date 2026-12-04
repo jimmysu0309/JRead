@@ -96,7 +96,8 @@ async function ensureDistributionCert() {
   }
   const csrPem = execFileSync('openssl', [
     'req', '-new', '-key', DIST_KEY_PATH,
-    '-subj', '/emailAddress=jimmy.zm.su@gmail.com/CN=Zhimin Su/C=TW',
+    // CSR 的 subject Apple 實際上不採用（憑證上的名字來自帳號）；不把個人資訊寫進公開 repo，要指定用環境變數
+    '-subj', process.env.ASC_CSR_SUBJECT || '/CN=JRead Distribution/C=TW',
   ], { encoding: 'utf8' });
 
   const created = await api('POST', '/v1/certificates', {
@@ -119,7 +120,7 @@ async function ensureDistributionCert() {
 // ---- Step 2: bundle IDs --------------------------------------------------
 async function ensureBundleIds() {
   console.log('[2/4] 確認 bundle IDs...');
-  const existing = await api('GET', '/v1/bundleIds?filter[identifier]=app.jread.ios,app.jread.ios.Extension&limit=200');
+  const existing = await api('GET', `/v1/bundleIds?filter[identifier]=${BUNDLE_IDS.map((b) => b.identifier).join(',')}&limit=200`);
   const have = new Map((existing.data || []).map(b => [b.attributes.identifier, b.id]));
   const ids = {};
   for (const { identifier, name } of BUNDLE_IDS) {

@@ -31,7 +31,7 @@
 //   node tools/corpus.js shot --only '=npr.org_f1767e,womany'   # 逗號分隔多個片段；=<id> 精確比對
 //   node tools/corpus.js shot --only bbc           # 截圖在 ~/.jread-debug/corpus/shots/
 //        （捲動／430 寬拍前 12 屏、翻頁拍前 40 頁，另拍最後 4 屏／頁；--shots N|all、--tail N 調整）
-//   node tools/corpus.js accept [--only <片段>] [--allow-inactive] [--any-run]
+//   node tools/corpus.js accept [--only <片段>] [--allow-inactive] [--any-run] [--allow-unsettled]
 //     預設不收兩種指紋，並以 exit 1 結束：
 //       · 閱讀模式沒進的（基準本來就沒進的頁除外）——收了之後永遠比對相同；本來就不該進閱讀
 //         模式的頁（清單頁之類）才加 --allow-inactive
@@ -321,17 +321,21 @@ function recordRuns(dir, files, hash) {
 // accept 要收哪些指紋。純讀檔、不寫入。回傳 { files, bad, inactive, stale }：
 //   bad      重放出錯的（一律不收）
 //   inactive 閱讀模式沒進、而且基準不是本來就沒進的（要 allowInactive 才收；G-10）
+//   unsettled 量測期間沒穩定下來的（要 allowUnsettled 才收；G-11）
 //   stale    不是現在這版 code 產生的（要 anyRun 才收；G-12）——全量 check 之後改了 code、
 //            只 check --only 幾頁，其餘的檔是改之前的結果，全收進去基準就錯了
 function pickAcceptable(curDir, baseDir, opts) {
   const o = opts || {};
   const all = fs.readdirSync(curDir).filter((n) => n.endsWith('.json') && n !== RUNS_FILE && !/\s/.test(n) && matchOnly(fileId(n), o.only));
   const runs = readRuns(curDir);
-  const out = { files: [], bad: [], inactive: [], stale: [] };
+  const out = { files: [], bad: [], inactive: [], stale: [], unsettled: [] };
   for (const f of all.sort()) {
     const cur = JSON.parse(fs.readFileSync(path.join(curDir, f), 'utf8'));
     if (cur.error) { out.bad.push(f); continue; }
     if (!o.anyRun && runs[f] !== o.codeHash) { out.stale.push(f); continue; }
+    // review 2026-12-03 G-11：連量幾次都沒穩定下來的指紋（fp.unsettled）是中間狀態，收成基準後每輪都可能
+    // 以「有差異 → 重跑相同 → 偶發」出現。預設不收，重跑那一頁；確定就是這樣才加 --allow-unsettled
+    if (cur.unsettled && !o.allowUnsettled) { out.unsettled.push(f); continue; }
     if (!cur.active && !o.allowInactive) {
       const bp = path.join(baseDir, f);
       let baseInactive = false;
@@ -340,6 +344,23 @@ function pickAcceptable(curDir, baseDir, opts) {
     }
     out.files.push(f);
   }
+  return out;
+}
+
+// 指紋裡「這份可不可信」的訊號（G-11：原本只寫進 JSON、沒有任何地方讀）。回報告要多列的幾行
+function fingerprintNotes(baseDir, curDir, only) {
+  const unsettled = [], errs = [];
+  const files = fs.existsSync(curDir) ? fs.readdirSync(curDir).filter((n) => n.endsWith('.json') && n !== RUNS_FILE && !/\s/.test(n) && matchOnly(fileId(n), only)) : [];
+  for (const f of files.sort()) {
+    let cur, base = null;
+    try { cur = JSON.parse(fs.readFileSync(path.join(curDir, f), 'utf8')); } catch (_) { continue; }
+    try { base = JSON.parse(fs.readFileSync(path.join(baseDir, f), 'utf8')); } catch (_) { base = null; }
+    if (cur.unsettled) unsettled.push(f.replace(/\.json$/, ''));
+    if (base && (cur.pageErrors || 0) > (base.pageErrors || 0)) errs.push(`${f.replace(/\.json$/, '')}（${base.pageErrors || 0} → ${cur.pageErrors}）`);
+  }
+  const out = [];
+  if (unsettled.length) out.push(`⚠️ 量測期間沒穩定下來（指紋可能是中間狀態，accept 預設不收）：${unsettled.join(', ')}`);
+  if (errs.length) out.push(`⚠️ 頁面錯誤數比基準多：${errs.join(', ')}`);
   return out;
 }
 
@@ -641,7 +662,8 @@ async function waitJreadSw(ctx) {
   for (let i = 0; !sw && i < 60; i++) { await sleep(250); sw = ctx.serviceWorkers().find(isJreadSw); }
   if (!sw) throw new Error('JRead service worker 未啟動');
   // 等安裝初始化寫完預設設定，否則接下來寫的 pagedMode 會被蓋掉（見 audit-lib 註解）
-  await require(path.join(__dirname, 'audit-lib.js')).waitSettingsInitialized(sw);
+  const inited = await require(path.join(__dirname, 'audit-lib.js')).waitSettingsInitialized(sw);
+  if (!inited) console.log('⚠️ 等不到安裝初始化寫完預設設定（5 秒）：接下來寫的設定可能被蓋回預設，翻頁模式的結果要另外確認');
   return sw;
 }
 
@@ -1001,7 +1023,7 @@ function parseArgs(argv) {
     variants: get('--variants', 'scroll').split(',').map((s) => s.trim()).filter(Boolean),
     shots: get('--shots', null) === 'all' ? Infinity : (parseInt(get('--shots', ''), 10) || null),
     tail: get('--tail', null) === null ? undefined : Math.max(0, parseInt(get('--tail', '0'), 10) || 0),
-    allowInactive: argv.includes('--allow-inactive'), anyRun: argv.includes('--any-run'),
+    allowInactive: argv.includes('--allow-inactive'), anyRun: argv.includes('--any-run'), allowUnsettled: argv.includes('--allow-unsettled'),
     force: argv.includes('--force'), translate: argv.includes('--translate'), scroll: argv.includes('--scroll'),
     set: argv.reduce((acc, a, i) => { if (a === '--set' && argv[i + 1]) { const [k, ...v] = argv[i + 1].split('='); let val = v.join('='); try { val = JSON.parse(val); } catch (_) { /* 字串 */ } acc[k] = val; } return acc; }, {})
   };
@@ -1055,6 +1077,8 @@ async function main() {
       }
       let report = formatReport(result, { styleChanged: styleChangedAcross(BASELINE_DIR, CURRENT_DIR) });
       if (flaky.length) report += `\n偶發（第一次有差異、重跑後與基準相同，不計入）：${flaky.join(', ')}`;
+      const notes = fingerprintNotes(BASELINE_DIR, CURRENT_DIR, args.only);
+      if (notes.length) report += '\n' + notes.join('\n');
       console.log(report);
       fs.writeFileSync(path.join(RUN_ROOT, 'report.txt'), report);
       const c = result.counts;
@@ -1073,9 +1097,10 @@ async function main() {
       if (!fs.existsSync(CURRENT_DIR)) { console.error('還沒有這次的結果：先跑 check'); return 2; }
       fs.mkdirSync(BASELINE_DIR, { recursive: true });
       const ext = path.resolve(args.ext || path.join(PROJECT_ROOT, 'jread'));
-      const { files, bad, inactive, stale } = pickAcceptable(CURRENT_DIR, BASELINE_DIR, { only: args.only, allowInactive: args.allowInactive, anyRun: args.anyRun, codeHash: codeHash(ext) });
+      const { files, bad, inactive, stale, unsettled } = pickAcceptable(CURRENT_DIR, BASELINE_DIR, { only: args.only, allowInactive: args.allowInactive, anyRun: args.anyRun, allowUnsettled: args.allowUnsettled, codeHash: codeHash(ext) });
       for (const f of files) fs.copyFileSync(path.join(CURRENT_DIR, f), path.join(BASELINE_DIR, f));
       if (bad.length) console.log(`⚠️ ${bad.length} 份是重放出錯的結果，沒有收進基準：${bad.join(', ')}`);
+      if (unsettled.length) console.log(`⚠️ ${unsettled.length} 份量測期間沒穩定下來，沒有收進基準：${unsettled.join(', ')}\n   用 check --only 重跑那幾頁；確定這頁就是不會穩定才加 --allow-unsettled`);
       if (inactive.length) console.log(`⚠️ ${inactive.length} 份閱讀模式沒進，沒有收進基準（收了之後這頁永遠比對相同、對回歸沒有保護力）：${inactive.join(', ')}\n   先查為什麼沒進；這頁本來就不該進閱讀模式才加 --allow-inactive`);
       if (stale.length) console.log(`⚠️ ${stale.length} 份不是現在這版 jread/ 產生的（更早一輪留下的、或 check 之後又改了 code），沒有收進基準：${stale.slice(0, 12).join(', ')}${stale.length > 12 ? ` …等 ${stale.length} 份` : ''}\n   重跑 check 再 accept；確定要照收才加 --any-run`);
       // 語料庫已不存在的頁面，基準一併移除（只在全量 accept 時）
@@ -1084,7 +1109,7 @@ async function main() {
         for (const f of fs.readdirSync(BASELINE_DIR)) if (f.endsWith('.json') && !ids.has(f.split('.').slice(0, -2).join('.'))) fs.rmSync(path.join(BASELINE_DIR, f));
       }
       console.log(`已收為基準：${files.length} 份指紋 → ${BASELINE_DIR}`);
-      return (inactive.length || stale.length) ? 1 : 0;
+      return (inactive.length || stale.length || unsettled.length) ? 1 : 0;
     }
     case 'compare': {
       const [a, b] = args.positional;

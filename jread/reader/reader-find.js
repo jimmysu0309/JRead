@@ -506,6 +506,8 @@
       if (!opened) return;
       opened = false;
       if (inputTimer) { win.clearTimeout(inputTimer); inputTimer = null; }
+      // 沒有 Highlight API 時目前結果是用選取標的：關閉時收掉，不留一段選取在文章上（review 2026-12-03 E-15）
+      if (!HL && ranges.length) { try { win.getSelection().removeAllRanges(); } catch (_) { /* */ } }
       clearMarks();
       if (hostEl) hostEl.style.display = 'none';
       doc.documentElement.removeAttribute(OPEN_ATTR);

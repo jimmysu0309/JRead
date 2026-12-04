@@ -421,6 +421,47 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     if (typeof d === 'object') return v !== null && typeof v === 'object' && !Array.isArray(v);
     return typeof v === typeof d;
   }
+  // 設定值的消毒，匯入設定與設定橋（host-bridge）共用（review 2026-12-03 F-05：原本兩套判準）。
+  // 回消毒後的值；不合格回 undefined。規則：
+  //   - JSON 化後不超過 SETTING_ITEM_MAX_BYTES（storage.sync 單項上限 8KB）
+  //   - profiles 走 sanitizeProfiles、customShortcuts 走 shortcut-utils 的 sanitizeTable（逐項驗過）
+  //   - activeProfile：null 或字串；floatingIcon：布林；floatingIconPos：{ edge, offsetY }
+  //     （opts.allowNull：這兩個 runtime 欄位也收 null＝「沒設過」，匯出檔會有）
+  //   - 其餘照預設值的型別：數字要是有限值、陣列只留字串元素、物件／字串／布林同型別
+  const SETTING_ITEM_MAX_BYTES = 8192;
+  function utf8Bytes(str) {
+    try { return new TextEncoder().encode(str).length; } catch (_) { return String(str).length * 3; }
+  }
+  function cleanSettingValue(k, v, opts) {
+    let json;
+    try { json = JSON.stringify(v); } catch (_) { return undefined; }
+    // review 2026-12-03 C-04：storage.sync 的單項上限算的是 key＋JSON 的 UTF-8 位元組，不是字元數
+    if (json === undefined || utf8Bytes(json) + String(k).length > SETTING_ITEM_MAX_BYTES) return undefined;
+    const allowNull = !!(opts && opts.allowNull);
+    if (k === 'profiles') return Array.isArray(v) ? sanitizeProfiles(v) : undefined;
+    if (k === 'customShortcuts') {
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return undefined;
+      // shortcut-utils 比這支晚載入，用到時才讀；呼叫端（設定橋）可自己帶進來。沒有消毒表時至少只留字串值
+      const SC = (opts && opts.shortcuts) || global.__JReadShortcuts;
+      if (SC && typeof SC.sanitizeTable === 'function') return SC.sanitizeTable(v);
+      const out = {};
+      for (const a of Object.keys(v)) if (typeof v[a] === 'string') out[a] = v[a];
+      return out;
+    }
+    if (k === 'activeProfile') return v === null || typeof v === 'string' ? v : undefined;
+    if (k === 'floatingIcon') return typeof v === 'boolean' || (allowNull && v === null) ? v : undefined;
+    if (k === 'floatingIconPos') {
+      if (allowNull && v === null) return null;
+      return v && typeof v === 'object' && (v.edge === 'left' || v.edge === 'right') && typeof v.offsetY === 'number' && isFinite(v.offsetY)
+        ? { edge: v.edge, offsetY: v.offsetY } : undefined;
+    }
+    if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, k)) return undefined;
+    const def = DEFAULT_SETTINGS[k];
+    if (def === null) return v;
+    if (typeof def === 'number') return typeof v === 'number' && isFinite(v) ? v : undefined;
+    if (Array.isArray(def)) return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : undefined;
+    return typeof v === typeof def && v !== null && !Array.isArray(v) ? v : undefined;
+  }
   // storage.sync.get(null) 的結果 → 要寫進檔案的物件
   function buildSettingsExport(all, meta) {
     const settings = {};
@@ -442,7 +483,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     const skipped = [];
     for (const k of Object.keys(obj.settings)) {
       const v = obj.settings[k];
-      if (isTransferableSettingKey(k) && isValidSettingValue(k, v)) settings[k] = v;
+      // review 2026-12-03 F-05：值過同一支消毒（cleanSettingValue，設定橋也用它）——設定檔清單、自訂快速鍵
+      // 逐項驗過、陣列只留字串、單項超過 8KB 的略過（原本只驗型別；超過上限的一項會讓整批寫入失敗）
+      const cv = isTransferableSettingKey(k) && isValidSettingValue(k, v) ? cleanSettingValue(k, v, { allowNull: true }) : undefined;
+      if (cv !== undefined) settings[k] = cv;
       else skipped.push(k);
     }
     if (!Object.keys(settings).length) return { ok: false, error: 'EMPTY', skipped };
@@ -452,7 +496,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     FILE_KIND: SETTINGS_FILE_KIND,
     isTransferableKey: isTransferableSettingKey,
     build: buildSettingsExport,
-    parse: parseSettingsImport
+    parse: parseSettingsImport,
+    cleanValue: cleanSettingValue,
+    ITEM_MAX_BYTES: SETTING_ITEM_MAX_BYTES
   });
 
   // ─── 設定檔（profile，v1.9.0）────────────────────────────────────────────
@@ -616,6 +662,19 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       else next[k] = patch[k];
     }
     return sanitizeDeviceSettings(next);
+  }
+
+  // 匯入設定後這台要清哪些本機狀態（review 2026-12-03 F-06）：只清檔案裡有對應欄位的。
+  //   profileState：檔案含版面欄位或設定檔清單 → 這台改成「自訂」，匯入的版面才看得到
+  //   device：檔案含字級／J 大小／J 位置的哪幾項，就只清本機設定的那幾項（值 null＝移除、回到共用值）
+  function importResetPlan(settings) {
+    const has = (k) => !!settings && Object.prototype.hasOwnProperty.call(settings, k);
+    const profileState = PROFILE_KEYS.some(has) || has('profiles') || has('activeProfile');
+    const device = {};
+    if (has('fontSize')) device.fontSize = null;
+    if (has('floatingIconSize')) device.floatingIconSize = null;
+    if (has('floatingIconPos')) device.floatingIconY = null;
+    return { profileState, device: Object.keys(device).length ? device : null };
   }
 
   // sync 讀回的設定 + 本機狀態 → 有效設定（新物件）。activeProfile 改寫成解析後
@@ -836,6 +895,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     deviceArea,
     readDevice: readDeviceSettings,
     writeDevice: writeDeviceSettings,
+    importResetPlan,
     clearDevice: clearDeviceSettings,
     deviceChangeOf
   };

@@ -250,7 +250,9 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
   // 非 --paged 也明確寫 false——profile 跨 run 重用，上一輪 --paged 殘留的
   // true 會讓後續普通驗收意外跑進翻頁模式。
   // 先等安裝初始化寫完預設設定，否則這裡寫的值可能被蓋掉（見 audit-lib 註解）
-  await audits.waitSettingsInitialized(sw);
+  // review 2026-12-03 G-15：回 false＝逾時，下面寫的 pagedMode 可能被初始化蓋回預設——說出來，不當成正常
+  const settingsInited = await audits.waitSettingsInitialized(sw);
+  if (!settingsInited) console.log('⚠️ 等不到安裝初始化寫完預設設定（5 秒）：pagedMode 可能被蓋回預設' + (PAGED ? '，這一輪的翻頁驗收要看 PAGED AUDIT 有沒有真的進翻頁' : ''));
   await sw.evaluate((on) => chrome.storage.sync.set({ pagedMode: on }), PAGED);
   if (PAGED) console.log('paged: settings.pagedMode = true');
 

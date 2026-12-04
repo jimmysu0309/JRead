@@ -349,6 +349,11 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
                                   isMainFrame: Bool, userClicked: Bool) -> NavigationVerdict {
         if scheme == Self.scheme {
             guard host == Self.appHost else { return .block }
+            // review 2026-12-03 G-01：路徑帶 `.`／`..` 一律擋。傳進來的是 Foundation 的 url.path——它把 %2F 解成 `/`
+            // 而且不摺疊 `..`，`/reader/..%2Foptions/options.html` 在這裡是 `/reader/../options/options.html`，
+            // 前綴檢查會過、取檔那邊再把它摺成 options/（文章裡的連結就能把 App 帶進設定頁）。App 自己的頁面
+            // 沒有任何一條路徑需要 `..`
+            guard !JReadHostBridge.hasDotSegment(path) else { return .block }
             if path.hasPrefix("/reader/") { return .allow }
             if !isMainFrame && path.hasPrefix("/popup/") { return .allow }
             // v3.4.5：設定頁（J 選單「設定」以 iframe 開 options/options.html，v3.3.0）。v3.3.0 加入口時
@@ -476,8 +481,7 @@ extension ViewController {
             }
             return
         }
-        let name = (body["name"] as? String) ?? "JRead.png"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let url = Self.safeTempURL(name: body["name"] as? String, fallback: "JRead.png")
         let items: [Any] = (try? data.write(to: url)) != nil ? [url] : [image]
         let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let pop = vc.popoverPresentationController {
@@ -493,6 +497,17 @@ extension ViewController {
 // MARK: - 文字檔分享（v3.12.0 文章重點匯出）
 
 extension ViewController {
+    /// 分享用暫存檔的位置：檔名只留最後一段、路徑字元換成空白，一定落在 tmp/ 裡
+    /// （review 2026-12-03 G-03：shareImage 原本直接用傳進來的名字，防線只在 JS 一側）
+    static func safeTempURL(name: String?, fallback: String) -> URL {
+        var n = ((name ?? "") as NSString).lastPathComponent
+            .replacingOccurrences(of: "/", with: " ")
+            .replacingOccurrences(of: ":", with: " ")
+            .trimmingCharacters(in: .whitespaces)
+        if n.isEmpty || n == "." || n == ".." { n = fallback }
+        return FileManager.default.temporaryDirectory.appendingPathComponent(n)
+    }
+
     /// body：{ text, name }。把文字寫成暫存檔（UTF-8）、開系統分享面板——存到「檔案」、AirDrop、傳給其他 App。
     /// 檔名去掉路徑字元；寫檔失敗退回分享純文字。iPad 要指定 popover 錨點，否則當掉。回 JSON 字串 { ok }
     func shareFile(_ body: [String: Any], reply: @escaping (String) -> Void) {
@@ -500,11 +515,7 @@ extension ViewController {
             reply("{\"ok\":false}")
             return
         }
-        var name = ((body["name"] as? String) ?? "JRead.md")
-            .replacingOccurrences(of: "/", with: " ")
-            .replacingOccurrences(of: ":", with: " ")
-        if name.isEmpty { name = "JRead.md" }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let url = Self.safeTempURL(name: body["name"] as? String, fallback: "JRead.md")
         let items: [Any] = (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil ? [url] : [text]
         let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let pop = vc.popoverPresentationController {

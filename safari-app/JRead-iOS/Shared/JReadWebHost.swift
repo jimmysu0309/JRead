@@ -13,6 +13,11 @@ import WebKit
 // MARK: - bridge 共用 op（syncLoad / syncPut / localLoad / localPut / fetch）
 
 enum JReadHostBridge {
+    /// 路徑裡有沒有 `.`／`..` 這種段（review 2026-12-03 G-01；導覽決策與 scheme handler 取檔共用）
+    static func hasDotSegment(_ path: String) -> Bool {
+        return path.split(separator: "/", omittingEmptySubsequences: true).contains { $0 == "." || $0 == ".." }
+    }
+
     static let scheme = "jread-app"
     static let appHost = "app"
 
@@ -100,8 +105,8 @@ final class ExtensionResourceSchemeHandler: NSObject, WKURLSchemeHandler {
         }
         let rel = url.path.hasPrefix("/") ? String(url.path.dropFirst()) : url.path
         let file = root.appendingPathComponent(rel).standardizedFileURL
-        // 擋 ../ 跳出 appex 目錄
-        guard file.path.hasPrefix(root.path + "/"), let data = try? Data(contentsOf: file) else {
+        // 擋 ../ 跳出 appex 目錄；路徑帶 `.`／`..` 的一律 404（G-01：導覽決策與取檔用同一個判準）
+        guard !JReadHostBridge.hasDotSegment(url.path), file.path.hasPrefix(root.path + "/"), let data = try? Data(contentsOf: file) else {
             let resp = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/plain"])!
             urlSchemeTask.didReceive(resp)
             urlSchemeTask.didReceive(Data())

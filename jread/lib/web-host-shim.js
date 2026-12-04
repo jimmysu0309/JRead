@@ -243,8 +243,9 @@
     w.setTimeout(() => { if (!gotSnapshot) setBridgedFlag(false); }, BRIDGE_PROBE_MS);
   }
 
-  // 同源其他分頁改了 localStorage → 更新本頁 cache、發 onChanged（同頁的 frame 之間走核心的
-  // 廣播，storage 事件只在「別的分頁」寫入時觸發）
+  // 同源的其他 Document 改了 localStorage → 更新本頁 cache、發 onChanged。storage 事件發給共用同一個
+  // localStorage 的所有其他 Document——別的分頁，以及同分頁的同源 iframe／父頁；同頁 frame 之間另有核心的
+  // 廣播，兩條路會各到一次，由 applyRemote 比對 cache 去重（review 2026-12-03 F-02）
   try {
     w.addEventListener('storage', (e) => {
       if (!e || !e.key || e.key.indexOf(prefix) !== 0) return;

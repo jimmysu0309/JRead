@@ -847,15 +847,16 @@ if (resetBtn) {
     // 別台裝置殘留的 profileState 指到已不存在的名稱時 resolveProfileState 視同
     // 自訂（既有行為），不需跨裝置清。
     const PROFILES = window.__JReadProfiles;
-    if (PROFILES && browser.storage.local) {
-      browser.storage.local.set({ [PROFILES.STATE_KEY]: null }).catch(() => {});
-    }
-    // v3.13.2：這台的本機設定（字級、J 大小 / 位置）一併清掉，回到預設
-    if (PROFILES) PROFILES.clearDevice();
     payload.floatingIcon = null;  // 回復三態（未設過 → 預設開）
     payload.floatingIconPos = null; // 清掉拖移位置
     // v0.8.164：browser.storage.sync.set 原生 Promise——reject（失敗）走錯誤訊息。
     browser.storage.sync.set(payload).then(() => {
+      // review 2026-12-03 F-06：這台的套用狀態與本機設定（字級、J 大小 / 位置）等 sync 寫成功才清——
+      // 原本先清，sync 寫入失敗時畫面顯示「回復失敗」但這台的本機設定已經沒了
+      if (PROFILES && browser.storage.local) {
+        browser.storage.local.set({ [PROFILES.STATE_KEY]: null }).catch(() => {});
+      }
+      if (PROFILES) PROFILES.clearDevice();
       load(); // 重讀 storage 刷新整個表單顯示
       resetStatusEl.textContent = _t('已回復預設設定');
       setTimeout(() => { resetStatusEl.textContent = ''; }, 2000);
@@ -982,12 +983,15 @@ if (importBtn && importFile && TRANSFER) {
       return browser.storage.sync.set(r.settings).then(() => {
         // 版面欄位在這台裝置套用設定檔時讀 storage.local 草稿、不讀 sync——匯入後改成
         //「自訂」，匯入的版面才看得到（與回復預設同一處理）
+        // review 2026-12-03 F-06：只清檔案裡有的——原本不看內容一律清，匯入一份只含主題的檔，這台自己的
+        // 字級、J 位置、套用中的設定檔都被洗掉
         const PROFILES = window.__JReadProfiles;
-        if (PROFILES && browser.storage.local) {
+        const plan = PROFILES && typeof PROFILES.importResetPlan === 'function' ? PROFILES.importResetPlan(r.settings) : null;
+        if (plan && plan.profileState && browser.storage.local) {
           browser.storage.local.set({ [PROFILES.STATE_KEY]: null }).catch(() => {});
         }
-        // v3.13.2：字級、J 大小在這台讀本機設定——清掉，匯入的值才看得到（J 位置跟著回最下方）
-        if (PROFILES) PROFILES.clearDevice();
+        // v3.13.2：字級、J 大小在這台讀本機設定——清掉對應的那幾項，匯入的值才看得到
+        if (plan && plan.device) PROFILES.writeDevice(plan.device).catch(() => {});
         flashSaved();
         load();
         const n = Object.keys(r.settings).length;

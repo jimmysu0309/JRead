@@ -329,8 +329,9 @@
     let locServer = data.location;
     // 本機編輯計數：打開面板的重抓期間有編輯過，就不採用伺服器回來的標籤 / 資料夾 / 筆記（2026-11-24 審核 B-2）
     let editGen = 0;
+    let ownerLink = null; // { key: share_url, p: Promise }（E-08）
     // 跨 render 保留的節點：標籤輸入框與筆記輸入框不能被 render 重建——重建會打斷注音選字、
-    // 而重建到補回焦點之間焦點落在 body，這時打的 e 會被當成封存鍵（2026-11-24 審核 B-4）
+    // 而重建到補回焦點之間焦點落在 body，這時打的字母會被當成快速鍵（當時 E 是封存）（2026-11-24 審核 B-4）
     let tagsRow = null;
     let tagChips = null;
     let notesRow = null;
@@ -389,8 +390,9 @@
       };
     }
 
-    async function saveNotes() {
-      if (notesTimer) { win.clearTimeout(notesTimer); notesTimer = null; }
+    // review 2026-12-03 E-06：筆記存檔比照標籤與資料夾排成一條（latestOnly）。原本停頓自動存、失焦、
+    // 關面板各自送，前一筆還沒回來時兩筆同時在途，在伺服器端亂序落地就留下舊內容而畫面顯示「已儲存」
+    const pushNotes = latestOnly(async () => {
       const value = notesDraft;
       if (value === notesSaved) return;
       setNotesStatus(_t('儲存中…'));
@@ -400,7 +402,17 @@
       notesSaved = value;
       if (o.docData) o.docData.notes = value;
       setNotesStatus(notesDraft === value ? _t('已儲存') : '');
+    });
+    function saveNotes() {
+      if (notesTimer) { win.clearTimeout(notesTimer); notesTimer = null; }
+      if (notesDraft === notesSaved) return Promise.resolve();
+      return pushNotes();
     }
+    // 重抓期間本機改過的欄位（E-07）：touched 記下「第幾次本機修改動了哪一欄」，refresh 回來時
+    // 這段期間動過的欄位留本機的值
+    let touchSeq = 0;
+    const touchedAt = {};
+    function touched(keys) { touchSeq++; for (const k of keys) touchedAt[k] = touchSeq; }
     // v3.13.1：「產生摘要／重新產生摘要」（Jimmy 2026-12-01）。JReader 伺服器產生並存進文件（POST /api/v1/documents/<id>/summary，
     // 網頁版沒有本機 key 也能用）；設定頁選的 AI 有 key 就經 header 帶上（同 AI 搜尋）。成功：面板換新摘要、文章頁的
     // 標題下摘要與快取跟著換（o.onSummary）、清單更新卡片（onChanged kind 'summary'）
@@ -432,6 +444,7 @@
       summaryBusy = false;
       if (r && r.ok) {
         data.summary = r.summary;
+        touched(['summary']);
         if (o.docData) o.docData.summary = r.summary;
         if (typeof o.onSummary === 'function') { try { o.onSummary(r.summary); } catch (_) { /* 頁面沒換到不影響面板 */ } }
         if (typeof o.onChanged === 'function') o.onChanged({ kind: 'summary', doc: Object.assign({}, data) });
@@ -534,6 +547,7 @@
       if (nd.updated_at) patch.updated_at = nd.updated_at;
       if (nd.default_image_url) patch.default_image_url = nd.default_image_url;
       data = Object.assign({}, data, patch);
+      touched(Object.keys(patch));
       if (o.docData) Object.assign(o.docData, patch);
       metaForm = null;
       metaBase = null;
@@ -684,6 +698,7 @@
         return;
       }
       data.reading_progress = target;
+      touched(['reading_progress']);
       if (o.docData) o.docData.reading_progress = target;
       if (o.readState && typeof o.readState.set === 'function') o.readState.set(!unread, { sent: target });
       // 清單快取裡這篇的進度已過時：拿掉，回清單時重抓（同搬資料夾）
@@ -754,6 +769,7 @@
         return r;
       }
       data.share_url = kind === 'create' ? (r.data && r.data.url) || null : null;
+      touched(['share_url']);
       if (o.docData) o.docData.share_url = data.share_url;
       render();
       if (kind === 'create' && data.share_url) {
@@ -787,6 +803,7 @@
       }
       if (kind === 'restore') {
         data.deleted_at = null;
+        touched(['deleted_at', 'purge_at']);
         if (o.docData) o.docData.deleted_at = null;
         render();
         toast(doneText('restore'), 'success');
@@ -1085,8 +1102,15 @@
             // v3.6.6：點連結改開「主人網址」（帶短效記號）——分享頁在那個瀏覽器記住是你，之後自己打開不記統計。
             // 面板顯示時先拿好（點擊當下才拿的話，非同步之後的 window.open 會被 Safari 擋）；拿不到就維持一般網址。
             // 顯示的文字照舊是一般網址（「複製連結」也是一般網址，給別人的不帶記號）
+            // review 2026-12-03 E-08：同一條分享連結只取一次。render 的觸發點很多（重抓回來、版本清單回來、
+            // 每次改標籤…），原本每 render 一次就 POST 一次、各產生一個短效記號
             if (typeof PC.jreaderShareOwnerLink === 'function') {
-              Promise.resolve(PC.jreaderShareOwnerLink(Object.assign({ id }, rw))).then((r) => {
+              if (!ownerLink || ownerLink.key !== data.share_url) {
+                ownerLink = { key: data.share_url, p: Promise.resolve().then(() => PC.jreaderShareOwnerLink(Object.assign({ id }, rw))) };
+                const mine = ownerLink;
+                mine.p.then((r) => { if (!(r && r.ok) && ownerLink === mine) ownerLink = null; }, () => { if (ownerLink === mine) ownerLink = null; });
+              }
+              ownerLink.p.then((r) => {
                 const u = r && r.ok && r.data && safeHttpUrl(r.data.url);
                 if (u && a.isConnected !== false) a.href = u;
               }, () => {});
@@ -1480,6 +1504,7 @@
     // 打開時重抓一次：文章快取裡的 doc 是精簡版（沒有標籤、字數、存入時間）
     async function refresh() {
       const gen = editGen;
+      const seqAtStart = touchSeq;
       let r;
       try { r = await PC.getJReaderDocument(Object.assign({ id }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok || !r.doc) return;
@@ -1487,7 +1512,11 @@
       // 原本只在回來那刻比 notesDraft === notesSaved——期間已存檔的話兩者相等，舊值照樣蓋回（審核 B-2）
       const edited = gen !== editGen;
       const keepLoc = data.location;
+      const local = data;
       data = Object.assign({}, data, r.doc);
+      // review 2026-12-03 E-07：重抓期間做的其他操作（產生／停止分享、產生摘要、改文章資訊、還原、設為已讀）
+      // 不被這份較早發出的快照蓋回——原本只保護筆記／標籤／資料夾
+      for (const k of Object.keys(touchedAt)) if (touchedAt[k] > seqAtStart) data[k] = local[k];
       if (edited) {
         data.location = keepLoc;
       } else {
@@ -1501,7 +1530,16 @@
 
     // 離開頁面（關分頁、從懸浮選單回清單、重新整理）時還沒存的筆記：同步送出
     //（setJReaderNotes 帶 keepalive，頁面卸載後請求照樣送完；2026-11-24 審核 B-3）
-    const onPageHide = () => { if (notesDraft !== notesSaved) saveNotes(); };
+    // E-06：這一筆不排隊、直接送——排在在途那筆後面的話，頁面卸載時在途的被中止、排隊的永遠不會送
+    const onPageHide = () => {
+      if (notesTimer) { win.clearTimeout(notesTimer); notesTimer = null; }
+      if (notesDraft === notesSaved) return;
+      const value = notesDraft;
+      try {
+        Promise.resolve(PC.setJReaderNotes(Object.assign({ id, notes: value, keepalive: true }, rw)))
+          .then((r) => { if (r && r.ok) notesSaved = value; }).catch(() => {});
+      } catch (_) {}
+    };
     win.addEventListener('pagehide', onPageHide);
 
     // 拆掉這個面板（清單頁換一篇開時用）：存筆記、拿掉監聽與節點

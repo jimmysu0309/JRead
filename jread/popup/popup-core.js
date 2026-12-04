@@ -1404,10 +1404,18 @@
   }
 
   // 文章筆記：PATCH <base>/api/v3/update/<id>/ { notes }（空字串＝清掉；JReader 不動 updated_at）
-  async function setJReaderNotes({ token, base, id, notes, fetchImpl, timeoutMs } = {}) {
+  // keepalive：只在頁面卸載那一次帶（呼叫端傳 keepalive: true）。review 2026-12-03 E-06／F2-04：原本每次都帶，
+  // 而 keepalive 請求的 body 上限約 64KB——筆記超過約 2 萬個中文字就永遠存不進去、錯誤還顯示成網路問題。
+  // 太大的筆記卸載時也不帶（帶了一定失敗；不帶至少有機會在卸載前送完）
+  const KEEPALIVE_BODY_MAX = 60000;
+  function bodyBytes(s) {
+    try { return new TextEncoder().encode(String(s)).length; } catch (_) { return String(s).length * 3; }
+  }
+  async function setJReaderNotes({ token, base, id, notes, keepalive, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
     const r = await readwiseRequest({
-      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'PATCH', keepalive: true,
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'PATCH',
+      keepalive: !!keepalive && typeof notes === 'string' && bodyBytes(notes) <= KEEPALIVE_BODY_MAX,
       precheck: () => {
         if (!id || typeof id !== 'string' || !id.trim()) return { ok: false, error: 'NO_ID' };
         if (typeof notes !== 'string') return { ok: false, error: 'NO_NOTES' };
@@ -1846,6 +1854,12 @@
     return serviceSettingsQuery(Object.assign({ readwiseSummary: false }, AI_SETTINGS_DEFAULTS));
   }
   // creds → Readwise 系函式的 { token, base }（readwise 的 base 是 undefined＝readwise.io）
+  // review 2026-12-03 F-03：Readwise 相容的共用函式（清單、搬移、進度、畫重點…）在 base 無效時由 apiUrl
+  // 退回 readwise.io。服務是 JReader 而網址無效時不能往下走——JReader 的 token 會被送到 readwise.io。
+  // 目前的呼叫端都先看 resolveServiceCredentials 的 ok，這裡是 dispatcher 自己的防線
+  function noReaderCreds(service, c) {
+    return !c || !c.token || (service === 'jreader' && !normalizeApiBase(c.base));
+  }
   function rwArgs(creds) {
     const c = creds || {};
     return { token: c.token, base: c.base };
@@ -1913,10 +1927,19 @@
       // fetchImpl 本身（lib 端零改動），逾時的 abort 會被它歸類成網路錯誤，
       // 至少不再是永遠 pending 的 promise
       const ipFetch = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
-      return IP.saveToInstapaper({
+      // review 2026-12-03 F2-03：比照另外兩個服務記送出前後（大小、狀態、耗時、Instapaper 的錯誤碼）；
+      // 逾時用呼叫端給的 timeoutMs（原本固定 90 秒）
+      const ipBytes = typeof body.content === 'string' ? body.content.length : 0;
+      const ipT0 = Date.now();
+      jlog('POST Instapaper', { bytes: ipBytes, hasSummary: !!(payload && payload.summary) });
+      const ipRes = await IP.saveToInstapaper({
         token: c.token, tokenSecret: c.tokenSecret, payload: body,
-        fetchImpl: ipFetch ? withFetchTimeout(ipFetch, SAVE_FETCH_TIMEOUT_MS) : ipFetch
+        fetchImpl: ipFetch ? withFetchTimeout(ipFetch, timeoutMs || SAVE_FETCH_TIMEOUT_MS) : ipFetch
       });
+      jlog('POST Instapaper 回應', {
+        ok: !!(ipRes && ipRes.ok), status: ipRes && ipRes.status, error: ipRes && ipRes.error, code: ipRes && ipRes.code, ms: Date.now() - ipT0
+      }, ipRes && ipRes.ok ? 'info' : 'error');
+      return ipRes;
     }
     if (service === 'jreader') {
       if (!c.token || !c.base) return { ok: false, error: 'NO_CREDENTIALS' };
@@ -1933,7 +1956,7 @@
         res.ok ? 'info' : 'error');
       return res;
     }
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     // v1.7.74：翻譯頁（should_clean_html=false 的 raw HTML 模式）送出前把內文圖
     // 內嵌成 data: URI——Readwise 端不會替 raw HTML 改寫 imgproxy，防盜連 CDN 的
     // 圖在 reader 端會被導成 1×1（見 inlineRawHtmlImages 註解）。非翻譯頁不做：
@@ -2019,7 +2042,7 @@
       // v1.9.22（E-3）：instapaper.js 只收 fetchImpl——時限包進 fetchImpl 本身（同 sendDocument）
       return IP.listInstapaper({ token: c.token, tokenSecret: c.tokenSecret, folderId: q.folderId, limit: limit || 20, fetchImpl: readFetch(fetchImpl) });
     }
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     // v3.1.0：pageCursor＝「載入更多」翻下一頁（Readwise 相容 API 的 nextPageCursor）
     return listReaderDocuments(Object.assign(rwArgs(c), { location: q.location, tag: q.tag, pageCursor: q.pageCursor, inProgress: q.inProgress, author: q.author, domain: q.domain, fetchImpl }));
   }
@@ -2048,7 +2071,7 @@
       if (!doc.html_content) return { ok: false, error: 'EMPTY' };
       return { ok: true, doc };
     }
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     const r = await listReaderDocuments(Object.assign(rwArgs(c), { id, withHtmlContent: true, fetchImpl }));
     if (!r || !r.ok) return { ok: false, error: (r && r.error) || 'HTTP', status: r && r.status };
     const doc = (r.results || [])[0];
@@ -2065,7 +2088,7 @@
       if (!c.token || !c.tokenSecret) return { ok: false, error: 'NO_CREDENTIALS' };
       return IP.archiveInstapaper({ token: c.token, tokenSecret: c.tokenSecret, id, fetchImpl: readFetch(fetchImpl) });
     }
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     return archiveReaderDocument(Object.assign(rwArgs(c), { id, fetchImpl }));
   }
 
@@ -2082,7 +2105,7 @@
   async function updateReadingProgress({ service, creds, id, progress, fetchImpl } = {}) {
     if (!supportsProgressWrite(service)) return { ok: false, error: 'UNSUPPORTED' };
     const c = creds || {};
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     return updateReaderProgress(Object.assign(rwArgs(c), { id, progress, fetchImpl }));
   }
 
@@ -2096,7 +2119,7 @@
       if (!c.token || !c.tokenSecret) return { ok: false, error: 'NO_CREDENTIALS' };
       return IP.starInstapaper({ token: c.token, tokenSecret: c.tokenSecret, id, fetchImpl: readFetch(fetchImpl) });
     }
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     return moveReaderDocument(Object.assign(rwArgs(c), { id, location: 'later', fetchImpl }));
   }
 
@@ -2112,7 +2135,7 @@
   async function inboxDocument({ service, creds, id, fetchImpl } = {}) {
     if (!isReadwiseCompatible(service)) return { ok: false, error: 'UNSUPPORTED' };
     const c = creds || {};
-    if (!c.token) return { ok: false, error: 'NO_CREDENTIALS' };
+    if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
     return moveReaderDocument(Object.assign(rwArgs(c), { id, location: 'new', fetchImpl }));
   }
 
@@ -2219,7 +2242,7 @@
     if (result && result.error === 'NETWORK') {
       return isDeviceOffline() ? _t('沒有網路連線，{action}失敗', { action }) : _t('連不上伺服器，{action}失敗，請稍後再試', { action });
     }
-    if (result && result.error === 'RATE_LIMIT') return _t('{service} 請求太頻繁，{action}失敗，請稍候一分鐘再試', { service: (opts && opts.service === 'jreader') ? 'JReader' : 'Readwise', action });
+    if (result && result.error === 'RATE_LIMIT') return _t('{service} 請求太頻繁，{action}失敗，請稍候一分鐘再試', { service: (opts && opts.service === 'jreader') ? 'JReader' : (opts && opts.service === 'instapaper') ? 'Instapaper' : 'Readwise', action });
     const detail = result && result.status ? _t('（HTTP {status}）', { status: result.status }) : '';
     return _t('{action}失敗{detail}', { action, detail });
   }

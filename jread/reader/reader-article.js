@@ -178,7 +178,7 @@
     if (body) body.style.display = open ? 'block' : 'none';
   }
   // 結構：<div data-jread-reader-summary="open|closed"><div role=button>摘要 ›</div><div>摘要文字</div></div>。
-  // 不用 <button>（cleaner 一律清互動按鈕）、不用 <details>（styler / 翻頁模組沒處理它的展開重排）。
+  // 不用 <button>（文章頁不載 cleaner；限制來自 sanitizer 與 styler 對互動元素的處理）、不用 <details>（styler / 翻頁模組沒處理它的展開重排）。
   // 樣式全 inline：字級 0.85em、淡字色（currentColor 降透明度，四主題通用）
   function buildSummaryBlock(document, text, open) {
     const block = document.createElement('div');
@@ -261,7 +261,7 @@
 
   // v3.15.0：文章末尾「封存這篇」（Jimmy 2026-12-02「文章末尾加入 archive 按鈕」，選「置中外框鈕」）。
   // 主文 body 之外（不進重點定位與閱讀位置的文字索引）；按了走 E 鍵同一支 trigger（attachArchiveEnd）。
-  // 結構同摘要折疊：不用 <button>（cleaner 一律清互動按鈕）、樣式全 inline。分隔線與按鈕用 <span>＋display: block：
+  // 結構同摘要折疊：不用 <button>（理由同上）、樣式全 inline。分隔線與按鈕用 <span>＋display: block：
   // styler 的「清水平內距」（div / p / section… 的左右 margin、padding 寫成 0 !important）不掃 span，div 的話
   // margin: auto 置中與按鈕左右內距都會被清掉（Chromium probe 實測按鈕貼左、字貼框）。翻頁模式會把 inline 盒
   // 改成 block，直接用 block＋fit-content 置中，兩種模式長得一樣。顏色用 currentColor（四主題通用）
@@ -288,7 +288,7 @@
     wrap.appendChild(btn);
     return wrap;
   }
-  // 什麼時候放：跟 E 鍵封存能不能用同一組條件（非公開分享頁、服務有封存 API、這篇不在封存區、來源分頁可封存）
+  // 什麼時候放：跟 A 鍵封存能不能用同一組條件（非公開分享頁、服務有封存 API、這篇不在封存區、來源分頁可封存）
   function archiveEndAllowed(docData, ctx, RCx) {
     if (!ctx || ctx.readOnly || !docData || docData.id == null || docData.id === '') return false;
     const PC = ctx.PC;
@@ -964,7 +964,7 @@
             : _t('尚未設定 Readwise token，請到擴充功能的進階設定填入'), true);
         return;
       }
-      // review D-06：tab＝來源分頁 id，E 鍵封存用它查這個分頁可不可封存
+      // review D-06：tab＝來源分頁 id，A 鍵封存用它查這個分頁可不可封存
       // v3.12.0：hl＝文章重點頁點進來的那條重點 id（進場後跳過去，jumpToHighlight）
       const ctx = { NS, doc, PC, service, creds, backHref, tab: params.get('tab'), jumpHl: params.get('hl') || '' };
       const fetchT0 = Date.now();
@@ -999,11 +999,11 @@
         }
         renderArticle(r.doc, ctx, { progress: r.doc.reading_progress, progressAt: r.doc.updated_at });
         if (store) store.put(account, r.doc);
-      }, (err) => {
-        // v1.7.41（R1）：getArticle reject（iOS 偶發 / renderArticle 上游同步 throw
-        // 包成 rejection）要 surface，不要永遠卡「載入中」——與 reader-feed.js
-        // listDocuments 的雙 handler 同一教訓。外層 .catch 只接得到 storage 讀取
-        // 那段（本 Promise 沒 return 進外層 chain）。
+      }).catch((err) => {
+        // v1.7.41（R1）：getArticle reject（iOS 偶發）或組裝（renderArticle）拋例外都要 surface，不要永遠卡
+        // 「載入中」或留一張空白頁。review 2026-12-03 E-09：原本寫成 .then(onOk, onErr)，onErr 接不到 onOk
+        // 自己丟的例外——renderArticle 第一步就拿掉狀態列，組裝中途拋例外＝空白頁、沒訊息也沒記錄。
+        // 改成 .catch 才兩種都接得到（本 Promise 沒 return 進外層 chain，外層 .catch 只接 storage 讀取那段）。
         rlog('內容取得或組裝拋出例外', { id, reason: String(err && err.message || err).slice(0, 120), ms: Date.now() - fetchT0 }, 'error');
         // 狀態列還在＝還沒開始組裝（getArticle 本身失敗）才換快取；組裝到一半的例外不再畫第二份
         if (doc.getElementById('jr-status') && renderStale(stale)) return;
@@ -1149,9 +1149,9 @@
     // v2.6.0：公開唯讀模式（ctx.readOnly）只標 host 給的重點（定位＋標記層）；不掛 E 鍵
     // 封存、不寫回閱讀進度——這兩支與畫重點都會打 API
     // v3.1.0：文章資訊面板最先掛——它的 window capture 按鍵接手（面板內的輸入框：筆記、標籤）必須比
-    // H 鍵畫重點、E 鍵封存早註冊。面板在 shadow DOM，那兩支看到的 target 是 host 不是輸入框，晚掛的話
+    // H 鍵畫重點、A 鍵封存早註冊。面板在 shadow DOM，那兩支看到的 target 是 host 不是輸入框，晚掛的話
     // 在筆記裡打 e 會被當成封存鍵吃掉、還真的去封存（Jimmy 2026-11-24 實測打字後跳回清單）
-    // v3.10.0：編輯文章（M 鍵；同樣要比 keyguard 早註冊——編輯中的 Esc / ⌘S 要先收到）。文章資訊面板的
+    // v3.10.0：編輯文章（E 鍵；同樣要比 keyguard 早註冊——編輯中的 Esc / ⌘S 要先收到）。文章資訊面板的
     // 「編輯文章」「重新抓取文章」按鈕接這裡
     const refetch = () => refetchArticle(docData, ctx);
     const editCtl = editable ? attachEdit(docData, container, ctx, refetch) : null;
@@ -1178,7 +1178,7 @@
     logHighlightSync(hl, docData, container);
     // v3.11.3：搜尋內文（F 或 / 鍵、右下角圓鈕）。公開分享頁也有。Esc 收搜尋列要比 main.js 的 Esc 退出早註冊
     attachFind(container, ctx);
-    // v2.1.0：E 鍵封存（同樣要比 keyguard 早註冊）
+    // v2.1.0：A 鍵封存（v3.10.0 前是 E）（同樣要比 keyguard 早註冊）
     // v3.15.0：文章末尾「封存這篇」接同一支 trigger（拿不到就把按鈕拿掉）
     attachArchiveEnd(container, ctx.readOnly ? null : attachArchiveKey(docData, ctx));
     // v3.1.0：V 鍵開啟原始網址（公開分享頁也有：只是開連結）
@@ -1554,7 +1554,7 @@
     return { frame, data, close };
   }
 
-  // v2.1.0：E 鍵封存這篇（Readwise / Instapaper 都走 PC.archiveDocument）。成功
+  // v2.1.0：A 鍵封存這篇（Readwise / Instapaper 都走 PC.archiveDocument）。成功
   // → 從 feed 快取移除（否則回 feed 會先閃出已封存的卡片）+ 回 feed；失敗 →
   // toast、留在本頁。window capture、須在 enterFromContainer 之前註冊（main.js
   // keyguard 同階段 stopImmediatePropagation，同 reader-highlights H 鍵）。

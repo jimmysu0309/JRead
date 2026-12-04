@@ -174,7 +174,7 @@
     if (by) info.push(by);
     const pub = formatDate(m.published_date);
     if (pub) info.push(pub);
-    if (m.source_url) info.push('[' + _t('原文') + '](' + m.source_url + ')');
+    if (m.source_url) info.push('[' + _t('原文') + '](' + mdLinkUrl(m.source_url) + ')'); // 網址含括號／空白要跳脫（review 2026-12-03 E-10）
     if (info.length) lines.push('', info.join(' · '));
     if (m.summary) lines.push('', prefixLines(String(m.summary).trim(), '> ', '> '));
     if (m.note) lines.push('', h + '# ' + _t('筆記'), '', String(m.note).trim());

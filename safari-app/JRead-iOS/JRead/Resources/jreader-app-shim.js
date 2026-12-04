@@ -91,17 +91,31 @@
       };
       try { walk(w.top); } catch (_) { /* 拿不到 top 就只通知自己 */ }
     }
+    function sameJson(a, b) {
+      try { return JSON.stringify(a) === JSON.stringify(b); } catch (_) { return false; }
+    }
     function applyRemote(changes, area) {
       const map = cache[area];
       if (!map) return;
       ready.then(() => {
+        // review 2026-12-03 F-02：cache 已經是這個值的項目略過，整批都沒變就不發 onChanged。同一頁的 frame 之間
+        // 一次寫入會到兩次——核心的 frame 廣播一次、localStorage 的 storage 事件一次（storage 事件發給共用
+        // 同一個 localStorage 的所有其他 Document，同分頁的同源 iframe 與父頁也算）——原本兩次都發，
+        // 外層文章頁每改一格設定重套兩次
+        const applied = {};
         for (const k of Object.keys(changes)) {
           if (pinned[area].has(k)) continue;
           const c = changes[k];
-          if (c && 'newValue' in c) map.set(k, clone(c.newValue));
-          else map.delete(k);
+          if (c && 'newValue' in c) {
+            if (map.has(k) && sameJson(map.get(k), c.newValue)) continue;
+            map.set(k, clone(c.newValue));
+          } else {
+            if (!map.has(k)) continue;
+            map.delete(k);
+          }
+          applied[k] = c;
         }
-        onChanged._fire(clone(changes), area);
+        if (Object.keys(applied).length) onChanged._fire(clone(applied), area);
       });
     }
 

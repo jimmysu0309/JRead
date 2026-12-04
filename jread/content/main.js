@@ -1850,7 +1850,14 @@
     try { JLog.log(level || 'info', 'save', message, data); } catch (_) { /* log 不可影響主流程 */ }
   }
 
+  // review 2026-12-03 F2-02：頁面直送（Safari）進行中再觸發不開第二輪（SW 軌的守門在 service-worker.js）
+  let sendingToService = false;
   async function sendCurrentPageToService() {
+    if (sendingToService) { logSave('送出進行中，略過重複觸發（content 直送軌）', {}); return; }
+    sendingToService = true;
+    try { return await sendCurrentPageToServiceOnce(); } finally { sendingToService = false; }
+  }
+  async function sendCurrentPageToServiceOnce() {
     const P = (typeof window !== 'undefined' && window.__JReadPopup) || null;
     const toastId = P ? P.SAVE_PROGRESS_TOAST_ID : 'jread-save';
     const progressMs = P ? P.SAVE_PROGRESS_TOAST_MS : 15000;
@@ -2834,15 +2841,10 @@
     try {
       if (window.top !== window.self) return;
       if (!NS.injectCssText) return;
+      // review 2026-12-03 C-01：改用前綴（與 NS.isInjectedUiTarget 同一個判準）。原本逐一列 id，之後新增的
+      // 圖片預覽、搜尋列、文章資訊面板等都沒補進來，開著列印會印在每一頁上
       NS.injectCssText('__jread-print-guard', `@media print {
-  #__jread-floating-host,
-  #__jread-panel-host,
-  #__jread-toast-host,
-  #__jread-editmode-host,
-  #__jread-page-indicator,
-  #__jread-scrub-track,
-  #__jread-focus-bar,
-  #__jread-progress { display: none !important; }
+  [id^="__jread-"] { display: none !important; }
 }`);
     } catch (_) { /* 注入失敗不阻斷其他功能 */ }
   })();

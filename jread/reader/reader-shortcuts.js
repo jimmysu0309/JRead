@@ -154,7 +154,13 @@
       shadow.appendChild(style);
       const backdrop = doc.createElement('div');
       backdrop.className = 'backdrop';
-      backdrop.addEventListener('pointerdown', (e) => { if (e.target === backdrop) { e.preventDefault(); close(); } });
+      backdrop.addEventListener('pointerdown', (e) => {
+        if (e.target !== backdrop) return;
+        e.preventDefault();
+        const DLG = global.__JReadReaderDialog; // 吞掉放手後補發的 click（review 2026-12-03 D-18）
+        if (DLG && typeof DLG.swallowNextClick === 'function') DLG.swallowNextClick(doc);
+        close();
+      });
       const card = doc.createElement('div');
       card.className = 'card';
       card.setAttribute('role', 'dialog');

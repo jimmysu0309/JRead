@@ -65,6 +65,22 @@ if [ ! -f "$ASC_PRIVATE_KEY_PATH" ]; then
   echo "ERROR: ASC API key 不存在：$ASC_PRIVATE_KEY_PATH" >&2
   exit 1
 fi
+# review 2026-12-03 G-09：altool 不收金鑰路徑，自己到下面四個位置找 AuthKey_<id>.p8——上面那個檢查過了
+# 不代表上傳階段找得到（archive＋export 跑完十幾分鐘後才在最後一步失敗）。要上傳就先確認
+if [ "${SKIP_UPLOAD:-0}" != "1" ]; then
+  ALTOOL_KEY_FOUND=0
+  for d in "./private_keys" "$HOME/private_keys" "$HOME/.private_keys" "$HOME/.appstoreconnect/private_keys"; do
+    [ -f "$d/AuthKey_${ASC_KEY_ID}.p8" ] && ALTOOL_KEY_FOUND=1
+  done
+  if [ "$ALTOOL_KEY_FOUND" != "1" ]; then
+    echo "ERROR: altool 找不到 AuthKey_${ASC_KEY_ID}.p8（它只找 ./private_keys、~/private_keys、~/.private_keys、~/.appstoreconnect/private_keys）" >&2
+    exit 1
+  fi
+fi
+# 打包的是工作目錄的 jread/：有還沒 commit 的修改就提醒（單獨重傳時容易把改到一半的內容打進 build）
+if [ -n "$(git status --porcelain -- jread 2>/dev/null)" ]; then
+  echo "⚠️  jread/ 有還沒 commit 的修改，這次打包會包含它們" >&2
+fi
 
 VERSION=$(jq -r '.version' jread/manifest.json)
 if [ -z "$VERSION" ] || [ "$VERSION" = "null" ]; then
