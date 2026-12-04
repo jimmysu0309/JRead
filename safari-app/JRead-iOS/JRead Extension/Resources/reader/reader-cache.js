@@ -3,8 +3,8 @@
 // 目的：Article Feed 重新整理 / 切分頁、Article View 換頁回來時不必每次重打 API
 //（Readwise list 20/min 限流，withHtmlContent 那支更重）。兩層：
 //
-//   1. feed 清單 → storage.local `readerFeedCache`（每分頁最多 10 篇的精簡
-//      metadata，約 5K）。feed 頁先畫快取、背景抓新的再替換（stale-while-revalidate）。
+//   1. feed 清單 → storage.local `readerFeedCache`（每分頁最多 FEED_CACHE_ITEMS 篇、欄位見 FEED_FIELDS，
+//      含摘要）。feed 頁先畫快取、背景抓新的再替換（stale-while-revalidate）。
 //   2. 文章 HTML → IndexedDB `jread-reader-cache`（實測一般文章 6–54K，翻譯頁內嵌
 //      圖可達 1.9M，storage.local 的 10M 上限裝不下）。總量上限 ARTICLE_BUDGET
 //      （50M，Jimmy 2026-10-27 裁定；v3.4.7 放寬到 300M，Jimmy 2026-11-25：App 離線連圖一起存），
@@ -262,7 +262,7 @@
   function slimDoc(doc) { return pickFields(doc, SLIM_FIELDS); }
   function feedDoc(doc) { return pickFields(doc, FEED_FIELDS); }
 
-  // v3.1.0：跨頁提示。文章頁做完動作就跳回清單（E 鍵封存），當頁的 toast 跟著頁面消失、
+  // v3.1.0：跨頁提示。文章頁做完動作就跳回清單（A 鍵封存），當頁的 toast 跟著頁面消失、
   // 使用者看不到任何回饋（Jimmy 2026-11-24「按了 e 封存，螢幕沒有任何提示」）。動作頁先記一筆，
   // 清單頁載入時取出顯示一次。sessionStorage：只活在這個分頁、關掉就沒了；不能用就略過
   const FEED_NOTICE_KEY = 'jread:feedNotice';
@@ -284,6 +284,10 @@
   // 日期 → YYYY-MM-DD（ISO 字串或 epoch 秒 / 毫秒）；壞值回 ''。feed 卡片與文章資訊面板共用
   function formatDay(raw) {
     if (raw == null || raw === '') return '';
+    // review 2026-12-03 B-05：純日期字串原樣用。new Date('2026-11-30') 依規格當 UTC 午夜，再用本機時區取年月日，
+    // 在 UTC 以西的時區會少一天
+    const pure = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(String(raw));
+    if (pure && +pure[2] >= 1 && +pure[2] <= 12 && +pure[3] >= 1 && +pure[3] <= 31) return pure[1] + '-' + pure[2] + '-' + pure[3];
     const n = typeof raw === 'number' ? raw : (/^\d+$/.test(String(raw)) ? Number(raw) : NaN);
     const d = Number.isFinite(n) ? new Date(n < 1e12 ? n * 1000 : n) : new Date(String(raw));
     if (isNaN(d.getTime())) return '';
@@ -354,12 +358,15 @@
 
   // 封存成功後把該篇從所有分頁快取移除（否則下次開 feed 會先閃出已封存的卡片）。
   // v2.4.0：onlyListKey 指定時只動該分頁（右滑移到 Later：只離開 Inbox，JRead 分頁仍在）
+  // id 可以是單一 id 或陣列（review 2026-12-03 D-11：多選批次一次讀改寫，原本每個 id 各讀寫整份快取一次）
   function removeFromFeed(storage, account, id, onlyListKey) {
+    const ids = Array.isArray(id) ? id : [id];
+    if (!ids.length) return Promise.resolve();
     return updateFeedCache(storage, account, (cache) => {
       for (const k of Object.keys(cache.lists)) {
         if (onlyListKey && k !== onlyListKey) continue;
         const e = cache.lists[k];
-        if (e && Array.isArray(e.docs)) e.docs = e.docs.filter((d) => d.id !== id);
+        if (e && Array.isArray(e.docs)) e.docs = e.docs.filter((d) => ids.indexOf(d.id) < 0);
       }
     });
   }
@@ -378,11 +385,12 @@
   }
 
   // 清單內容是否實質相同（決定背景抓回來要不要重畫，避免無謂閃動）
+  // review 2026-12-03 D-04：欄位直接由 FEED_FIELDS 產生（存進快取的欄位＝會影響畫面與選單的欄位）。
+  // 原本另外手抄一份，漏了 reading_progress（右鍵「設為已閱讀／設為未讀」看它）與 deleted_at
   function feedSignature(docs) {
     return (docs || []).map((d) => {
       const s = feedDoc(d);
-      return [s.id, s.updated_at || '', s.title || '', s.author || '', s.site_name || '', s.image_url || '',
-        s.default_image_url || '', s.summary || '', s.published_date || '', s.saved_at || '', s.location || ''].join('\u0001');
+      return FEED_FIELDS.map((k) => (s[k] == null ? '' : (typeof s[k] === 'object' ? JSON.stringify(s[k]) : String(s[k])))).join('\u0001');
     }).join('\u0002');
   }
 

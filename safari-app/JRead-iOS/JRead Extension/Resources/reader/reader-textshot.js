@@ -6,7 +6,7 @@
 //
 // 架構：閱讀頁（article.html）點重點 →「圖卡」→ 在 <html> 直下掛全螢幕 iframe 開 reader/textshot.html，
 // 由這支在 iframe 裡畫 UI 與 canvas。用 iframe 隔開：鍵盤、點擊、觸控都留在 iframe 文件裡，閱讀頁的
-// 快速鍵（H 畫重點、E 封存、方向鍵翻頁、keyguard）、沉浸閱讀、styler 都碰不到它，content script 不必
+// 快速鍵（H 畫重點、A 封存、方向鍵翻頁、keyguard）、沉浸閱讀、styler 都碰不到它，content script 不必
 // 為它開讓位的口。資料由父頁同源直接呼叫 iframe 裡的 __JReadTextshot.mount(data)。
 //
 // 圖是自己在 canvas 上排版畫的，不用「HTML 轉圖片」：WebKit 把含 foreignObject 的 SVG 畫進 canvas 後
@@ -153,7 +153,9 @@
       }
       push(false);
       for (const x of carry) { cur.push(x); width += x.w; }
-      if (tok.kind === 'word' && w > maxWidth && tok.t.length > 1 && !cur.length) {
+      // 超長詞逐字拆。review 2026-12-03 E-12：條件是「連同帶下來的字仍放不下」，不要求這一行是空的——
+      // 「（」被帶到新行後緊接長網址時，原本因為這行已經有「（」就不拆，整個網址畫出卡片右緣
+      if (tok.kind === 'word' && tok.t.length > 1 && width + w > maxWidth + 0.01) {
         const chars = Array.from(tok.t).map((c) => ({ t: c, kind: 'word' }));
         queue.splice(k, 1, ...chars);
         k--;

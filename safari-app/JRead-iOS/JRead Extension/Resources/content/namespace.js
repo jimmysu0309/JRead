@@ -1060,6 +1060,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     META_LINE_SEP: '　·　',
     formatDay(raw) {
       if (raw == null || raw === '') return '';
+      // review 2026-12-03 B-05：純日期字串原樣用。new Date('2026-11-30') 依規格當 UTC 午夜，再用本機時區取年月日，
+      // 在 UTC 以西的時區會少一天
+      const pure = /^\s*(\d{4})-(\d{2})-(\d{2})\s*$/.exec(String(raw));
+      if (pure && +pure[2] >= 1 && +pure[2] <= 12 && +pure[3] >= 1 && +pure[3] <= 31) return pure[1] + '-' + pure[2] + '-' + pure[3];
       const n = typeof raw === 'number' ? raw : (/^\d+$/.test(String(raw)) ? Number(raw) : NaN);
       const d = Number.isFinite(n) ? new Date(n < 1e12 ? n * 1000 : n) : new Date(String(raw));
       if (isNaN(d.getTime())) return '';

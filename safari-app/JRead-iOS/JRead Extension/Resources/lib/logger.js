@@ -68,7 +68,10 @@
     try {
       if (typeof window === 'undefined') return 'sw';
       const href = (window.location && window.location.href) || '';
-      if (/^(chrome|moz|safari)-extension:/.test(href)) {
+      // review 2026-12-03 F-04：Safari 擴充頁是 safari-web-extension:、App 是 jread-app:——原本只認
+      // chrome／moz／safari-extension:，Safari 的 popup、設定頁落到 'content'，跟 content script 共用同一把
+      // ring key（兩邊幾乎同時讀改寫，後寫的蓋掉前者）
+      if (/^[a-z-]+-extension:|^jread-app:/.test(href)) {
         const file = href.split('/').pop().split('?')[0];
         return file.replace(/\.html$/, '') || 'page';
       }

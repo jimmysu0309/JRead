@@ -369,6 +369,7 @@ let settingsReady = false;
 
 // v1.9.14：設定檔的本機狀態（資料模型見 settings-defaults 設定檔區塊）。current
 // 是「有效版面」= flatLayout ⊕ 套用中設定檔快照 ⊕ 草稿，render 只看 current。
+let syncDeviceBase = {}; // storage.sync 的版面欄位（沒疊這台的本機設定）
 let flatLayout = {};    // storage.sync 的 flat 版面欄位＝「自訂」那一組
 let localState = null;  // storage.local profileState：null = 自訂；{ name, draft } = 套用中
 let pendingLocal;       // 待寫入 storage.local 的 profileState（undefined = 沒有待寫）
@@ -525,6 +526,7 @@ Promise.all([
     // sync.activeProfile，升級當下 select 與版面都不變
     const st = PROFILES.resolveState(synced, rawLocal);
     flatLayout = PROFILES.snapshot(synced);
+    syncDeviceBase = PROFILES.snapshot({ ...DEFAULT_SETTINGS, ...values }); // 沒疊本機設定的共用值（F-09）
     localState = st.profile ? { name: st.name, draft: st.draft } : null;
     current = PROFILES.effective(synced, rawLocal);
   } else {
@@ -910,6 +912,9 @@ if (PROFILES && profileSelect && profileSaveBtn && profileDeleteBtn && profileNa
       // v3.13.2：本機設定被別的 context 改了（設定頁、網頁版 / App 經橋寫進來）→ 自訂組跟著更新
       const dc = PROFILES.deviceChangeOf(changes, area);
       if (dc && !Object.keys(pendingDevice).length) {
+        // review 2026-12-03 F-09：先退回共用值再疊新的本機設定。原本只往上疊——本機設定整個被清掉
+        //（設定頁回復預設／匯入）時舊的本機字級還留著，接著按一下 ＋ 又把它寫回去
+        for (const k of PROFILES.DEVICE_KEYS) if (k in flatLayout && k in syncDeviceBase) flatLayout[k] = syncDeviceBase[k];
         Object.assign(flatLayout, PROFILES.sanitizeDevice(dc.value));
         touched = true;
       }
@@ -1288,6 +1293,16 @@ editBtn.addEventListener('click', async () => {
 // 列停在「送出中…」）。popup 自己只留：tab / EXTRACT 前置、讀設定、狀態列的
 // kind 轉換（success/error → ok/err）。fetch 仍在 popup（extension 頁）執行、不繞
 // background（iOS Safari 背景頁掛起會 silently 失敗，見 popup-core 註解）。
+const IS_SAFARI_EXT = (() => {
+  try { return PLATFORM.runtimeKindOf(browser.runtime.getURL('')) === 'safari'; }
+  catch (_e) { return false; }
+})();
+// 這次送出要不要留在選單這份文件裡做（true）還是交給頁面（false）
+function sendFromPopupOnly(readerActive, isSafariExt, storageService) {
+  const P = window.__JReadPopup;
+  const service = P && typeof P.normalizeStorageService === 'function' ? P.normalizeStorageService(storageService) : storageService;
+  return !!(readerActive && isSafariExt && service === 'instapaper');
+}
 async function sendCurrentPageFromPopup() {
   const P = window.__JReadPopup;
   const tabId = await getActiveTabId();
@@ -1301,7 +1316,11 @@ async function sendCurrentPageFromPopup() {
   // v3.4.9：還沒進閱讀模式 → 交給頁面的送出流程（content NS.sendCurrentPageToService：
   // 先進閱讀模式再抽取送出，進度與結果顯示在頁面 toast；與懸浮按鈕「送到 …」同一條）。
   // popup 收起來，使用者才看得到頁面上的 toast
-  if (!readerActiveForSend) {
+  // review 2026-12-03 F2-01：已在閱讀模式也交給頁面送。原本這種情況摘要與送出的 fetch 都在選單這份文件裡跑，
+  // 選單一關（工具列 popup 失焦、頁內選單點外面）進行中的請求跟著被取消——文章沒送出、頁面沒有任何提示。
+  // 唯一留在選單裡送的是「Safari＋Instapaper」：頁面沒有簽章金鑰、iOS 背景頁不可靠（sendFromPopupOnly）
+  const cfg = await browser.storage.sync.get(P.saveSettingsQuery()).then((v) => v || {}).catch(() => ({})); // v3.13.0：含 AI 供應商設定
+  if (!sendFromPopupOnly(readerActiveForSend, IS_SAFARI_EXT, cfg.storageService)) {
     const r = await P.sendWithInjectionFallback(tabId, {
       type: 'DISPATCH_COMMAND', payload: { command: 'send-to-service' }
     }, {
@@ -1317,8 +1336,6 @@ async function sendCurrentPageFromPopup() {
     window.close();
     return;
   }
-
-  const cfg = await browser.storage.sync.get(P.saveSettingsQuery()).then((v) => v || {}).catch(() => ({})); // v3.13.0：含 AI 供應商設定
 
   let extracted;
   try {

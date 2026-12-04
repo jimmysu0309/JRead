@@ -143,6 +143,13 @@
       });
     }
 
+    function noteSkipped(keys, e) {
+      try {
+        const L = globalThis.__JReadLogger;
+        if (L && typeof L.log === 'function') L.log('warn', 'system', 'App 同步：有設定寫不進擴充的同步空間', { keys, reason: String(e && e.message || e).slice(0, 120) });
+      } catch (_) { /* */ }
+    }
+
     async function doPull() {
       lastPull = now();
       const entries = await send({});
@@ -167,7 +174,25 @@
       const syncRemove = plan.remove.filter((k) => k !== DEVICE_KEY);
       const deviceRemove = syncRemove.length !== plan.remove.length;
       try {
-        if (Object.keys(syncSet).length) await browser.storage.sync.set(syncSet);
+        if (Object.keys(syncSet).length) {
+          try {
+            await browser.storage.sync.set(syncSet);
+          } catch (e) {
+            // review 2026-12-03 F-07：整批寫不進去時退成逐項寫。原因固定的失敗（某一項超過單項上限；App 端
+            // 沒有這個上限）會讓每一輪都整批失敗，其他正常的項目（主題、憑證）也永遠套不進擴充。
+            // 寫不進去的那幾項不推進 meta（下次再試；planReconcile 對沒看過的鏡像寫入不會回推）並記一筆
+            const failed = [];
+            for (const k of Object.keys(syncSet)) {
+              try { await browser.storage.sync.set({ [k]: syncSet[k] }); } catch (_) { failed.push(k); }
+            }
+            if (failed.length === Object.keys(syncSet).length) throw e;
+            for (const k of failed) {
+              delete applying[k];
+              if (Object.prototype.hasOwnProperty.call(meta, k)) plan.meta[k] = meta[k]; else delete plan.meta[k];
+            }
+            noteSkipped(failed, e);
+          }
+        }
         if (syncRemove.length) await browser.storage.sync.remove(syncRemove);
         if (deviceSet) await browser.storage.local.set({ [DEVICE_KEY]: deviceVal });
         if (deviceRemove) await browser.storage.local.remove(DEVICE_KEY);

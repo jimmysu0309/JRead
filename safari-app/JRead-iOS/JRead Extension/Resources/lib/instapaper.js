@@ -283,7 +283,7 @@
         bodyParams, fetchImpl, signImpl, keys, nonce, timestamp,
       });
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'AUTH' };
-      if (!res.ok) return { ok: false, error: 'HTTP', status: res.status };
+      if (!res.ok) return httpFailure(res);
       const text = await res.text();
       const parsed = parseTokenResponse(text);
       if (!parsed) return { ok: false, error: 'AUTH' };
@@ -291,6 +291,34 @@
     } catch (err) {
       return { ok: false, error: 'NETWORK', message: err && err.message };
     }
+  }
+
+  // review 2026-12-03 F2-05：Instapaper Full API 的錯誤是 HTTP 400＋JSON 陣列
+  // [{ "type": "error", "error_code": 1040, "message": "Rate-limited" }]（1040 限流、1041 需要訂閱、
+  // 1220 需要完整內容、1240 網址無效、1500 伺服器錯誤…；依官方文件，沒有用真帳號驗過回應形狀）。
+  // 原本不讀 body，一律回 HTTP＋狀態碼——限流顯示成「HTTP 400」，除錯記錄也沒有原因。
+  // 讀得到錯誤元素就帶 code／detail，1040 歸成 RATE_LIMIT；讀不到（不是 JSON、形狀不同）照舊只回 HTTP
+  const INSTAPAPER_RATE_LIMIT_CODE = 1040;
+  function parseInstapaperError(data) {
+    const arr = Array.isArray(data) ? data : (data && typeof data === 'object' ? [data] : []);
+    const e = arr.find((x) => x && x.type === 'error');
+    if (!e) return null;
+    const code = typeof e.error_code === 'number' ? e.error_code : parseInt(e.error_code, 10);
+    const out = {};
+    if (Number.isFinite(code)) out.code = code;
+    if (typeof e.message === 'string' && e.message) out.detail = e.message.slice(0, 200);
+    return out;
+  }
+  async function httpFailure(res) {
+    const out = { ok: false, error: 'HTTP', status: res.status };
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    const e = parseInstapaperError(data);
+    if (e) {
+      Object.assign(out, e);
+      if (e.code === INSTAPAPER_RATE_LIMIT_CODE) out.error = 'RATE_LIMIT';
+    }
+    return out;
   }
 
   // 送一篇 bookmark。payload 由 buildInstapaperPayload 產出。
@@ -310,7 +338,7 @@
         bodyParams: payload, fetchImpl, signImpl, keys, nonce, timestamp,
       });
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'AUTH', status: res.status };
-      if (!res.ok) return { ok: false, error: 'HTTP', status: res.status };
+      if (!res.ok) return httpFailure(res);
       let data = null;
       try { data = await res.json(); } catch (_) { /* 非 JSON 也算成功，data 留 null */ }
       return { ok: true, status: res.status, data };
@@ -340,7 +368,7 @@
         bodyParams, fetchImpl, signImpl, keys, nonce, timestamp,
       });
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'AUTH', status: res.status };
-      if (!res.ok) return { ok: false, error: 'HTTP', status: res.status };
+      if (!res.ok) return httpFailure(res);
       let data = null;
       try { data = await res.json(); } catch (_) { /* 非 JSON → 空清單 */ }
       const arr = Array.isArray(data) ? data : [];
@@ -372,7 +400,7 @@
         bodyParams: { bookmark_id: String(id) }, fetchImpl, signImpl, keys, nonce, timestamp,
       });
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'AUTH', status: res.status };
-      if (!res.ok) return { ok: false, error: 'HTTP', status: res.status };
+      if (!res.ok) return httpFailure(res);
       const html = await res.text();
       return { ok: true, status: res.status, html };
     } catch (err) {
@@ -397,7 +425,7 @@
         bodyParams: { bookmark_id: String(id) }, fetchImpl, signImpl, keys, nonce, timestamp,
       });
       if (res.status === 401 || res.status === 403) return { ok: false, error: 'AUTH', status: res.status };
-      if (!res.ok) return { ok: false, error: 'HTTP', status: res.status };
+      if (!res.ok) return httpFailure(res);
       return { ok: true, status: res.status };
     } catch (err) {
       return { ok: false, error: 'NETWORK', message: err && err.message };
@@ -411,6 +439,7 @@
   function starInstapaper(args) { return bookmarkAction(INSTAPAPER_STAR_URL, args || {}); }
 
   const api = {
+    parseInstapaperError, httpFailure,
     // 常數
     INSTAPAPER_ACCESS_TOKEN_URL,
     INSTAPAPER_ADD_URL,

@@ -850,9 +850,12 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       return !!(ED && ED.EDITING_ATTR && doc.documentElement && doc.documentElement.hasAttribute(ED.EDITING_ATTR));
     }
 
+    // 搜尋內文開著：選取是搜尋列自己設的（沒有 CSS Custom Highlight API 的瀏覽器用選取標出目前結果），
+    // 不是使用者要畫重點（review 2026-12-03 E-15）
+    function findOpen() { return doc.documentElement.hasAttribute('data-jread-find-open'); }
     function onSelectionMaybeChanged() {
       if (busy) return;
-      if (editingArticle()) { if (mode) hide(); return; }
+      if (editingArticle() || findOpen()) { if (mode) hide(); return; }
       const cur = currentSelection();
       if (cur) {
         setActive(null);

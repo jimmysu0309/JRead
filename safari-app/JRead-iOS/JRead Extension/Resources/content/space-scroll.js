@@ -490,7 +490,8 @@
     }
     barEl.style.top = (window.scrollY + top) + 'px';
     barEl.style.left = (barIsRtl()
-      ? window.scrollX + barAnchorRight() + 10
+      // review 2026-12-03 C2-07：右側也夾在視窗內（左側那支本來就有）；4＝指示條寬（styler #__jread-focus-bar）
+      ? Math.min(window.scrollX + document.documentElement.clientWidth - 4, window.scrollX + barAnchorRight() + 10)
       : Math.max(0, window.scrollX + barAnchorLeft() - 14)) + 'px';
     barEl.style.height = height + 'px';
   }

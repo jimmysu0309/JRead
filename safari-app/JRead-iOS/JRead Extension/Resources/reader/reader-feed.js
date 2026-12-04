@@ -1,7 +1,7 @@
 // JRead — Reader feed（v1.0.22）
 //
-// reader.html（擴充自有頁）的 feed 模式：列 Readwise inbox（location=new）最新
-// 十篇。v2.4.0 起卡片不再有「封存」鈕（Jimmy 2026-11-07）：觸控左滑＝封存、右滑＝
+// reader.html（擴充自有頁）的 feed 模式：依儲存服務（JReader／Readwise／Instapaper）列各分頁的文章，
+// 第一屏 MAX_ITEMS 篇、可「載入更多」。v2.4.0 起卡片不再有「封存」鈕（Jimmy 2026-11-07）：觸控左滑＝封存、右滑＝
 // 加入 Later（Instapaper 為加星）；滑鼠右鍵開同樣兩項的選單。點卡片導到
 // article.html?id=<docId> 用 JRead 版型閱讀。
 //
@@ -16,14 +16,26 @@
   // v3.4.8：App 離線預載存下的清單卡片縮圖（Map 文章 id → { url, blob }，reader-cache getThumbs）。
   // 只在 App 讀（init 的 loadLocalThumbs）；其餘環境一直是空的。createCard 看到同網址的就用本機那份
   let localThumbs = new Map();
-  const thumbObjectUrls = new Map(); // 文章 id → blob 網址（同一份 blob 只建一次）
+  const thumbObjectUrls = new Map(); // 文章 id → { src: 縮圖原網址, url: blob 網址 }（同一張縮圖只建一次）
+  function revokeThumbUrl(u) { try { if (u && u.url) global.URL.revokeObjectURL(u.url); } catch (_) {} }
+  // 換一批本機縮圖：縮圖網址沒變的沿用已建的 blob 網址，其餘收掉
+  function setLocalThumbs(m) {
+    localThumbs = m || new Map();
+    for (const [id, u] of Array.from(thumbObjectUrls)) {
+      const t = localThumbs.get(id);
+      if (!t || t.url !== u.src) { revokeThumbUrl(u); thumbObjectUrls.delete(id); }
+    }
+  }
   function localThumbSrc(doc) {
     const t = doc && localThumbs.get(String(doc.id));
     if (!t || t.url !== doc.image_url || !t.blob) return '';
     let u = thumbObjectUrls.get(String(doc.id));
-    if (u && u.blob === t.blob) return u.url;
+    // review 2026-12-03 D-07：重用判斷比縮圖網址，不比 Blob 物件——每次從 IndexedDB 讀回來都是新的 Blob，
+    // 比物件身分的話每輪離線預載後每張卡片都重建一個 blob 網址、舊的又沒收
+    if (u && u.src === t.url) return u.url;
     try {
-      u = { blob: t.blob, url: global.URL.createObjectURL(t.blob) };
+      if (u) revokeThumbUrl(u);
+      u = { src: t.url, url: global.URL.createObjectURL(t.blob) };
       thumbObjectUrls.set(String(doc.id), u);
       return u.url;
     } catch (_) { return ''; }
@@ -33,7 +45,7 @@
   const FEED_CACHE_ITEMS = 20;
 
   // 2026-11-15 review D-06：分頁表正本搬到 reader-cache.js（reader.html 與
-  // article.html 都載）——文章頁的 E 鍵封存要查來源分頁可不可封存，不能各寫一份。
+  // article.html 都載）——文章頁的 A 鍵封存要查來源分頁可不可封存，不能各寫一份。
   // 本檔只引用；jsdom spec 以 require 載入時沒有頁面全域，改 require 同一份。
   const RC_MOD = global.__JReadReaderCache ||
     (typeof module !== 'undefined' && module.exports && typeof require === 'function'
@@ -42,7 +54,7 @@
   const formatDay = (RC_MOD && RC_MOD.formatDay) || (() => '');
   const locationLabel = (RC_MOD && RC_MOD.locationLabel) || (() => '');
 
-  // v3.1.0：「載入更多」每次多顯示幾篇（第一屏仍是 MAX_ITEMS，快取也只存第一屏）
+  // v3.1.0：「載入更多」每次多顯示幾篇（第一屏仍是 MAX_ITEMS；快取存 FEED_CACHE_ITEMS 篇）
   const MORE_STEP = 20;
 
   // v3.1.0：垃圾桶動作（右鍵選單 kind → popup-core 函式 / 錯誤文案的動詞 / 成功提示）
@@ -286,7 +298,7 @@
 
     card.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || e.isPrimary === false) return;
-      if (card.classList.contains('is-busy')) return;
+      if (card.classList.contains('is-busy') || singleActionsPaused()) return;
       st = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: 0, horizontal: false };
     });
 
@@ -452,6 +464,9 @@
 
   // v3.1.0：清單多選（reader-select.js，JReader 才有）。有它時卡片右鍵多一項「選取」
   let selectHook = null;
+  // 多選中單篇動作暫停（review 2026-12-03 D-17）：鍵盤、觸控滑動、長按／右鍵選單共用這一個判斷。
+  // 原本只有鍵盤擋——手機上勾卡片時手指橫移過門檻就把那張單獨封存，批次名單少一篇
+  function singleActionsPaused() { return !!(selectHook && selectHook.isActive()); }
   // v3.7.14：卡片右鍵「文章資訊」（Jimmy 2026-11-28；reader-info.js 的面板以清單模式開，JReader 才有）
   let infoHook = null;
   // v3.8.5：卡片右鍵「設為已閱讀」（Jimmy 2026-11-29「右鍵選單也加上設為已閱讀」）。能寫閱讀進度的服務
@@ -502,7 +517,7 @@
     const lpClear = () => { if (lp && lp.timer && win) win.clearTimeout(lp.timer); lp = null; };
     card.addEventListener('pointerdown', (e) => {
       if (e.pointerType !== 'touch' || e.isPrimary === false || !win) return;
-      if (card.classList.contains('is-busy')) return;
+      if (card.classList.contains('is-busy') || singleActionsPaused()) return;
       lpClear();
       const x = e.clientX, y = e.clientY;
       lp = { id: e.pointerId, x, y, timer: win.setTimeout(() => {
@@ -525,6 +540,7 @@
     card.addEventListener('contextmenu', (e) => {
       if (card.classList.contains('is-busy')) return;
       e.preventDefault();
+      if (singleActionsPaused()) return;
       clearSelectionInCard(card);
       if (Date.now() - lpOpenedAt < LONG_PRESS_CLICK_GUARD_MS) return;
       openCardMenu(card, e.clientX, e.clientY, menuItems(), pick);
@@ -623,8 +639,8 @@
   // v2.2.10：reader.html?tab=<id> 指定初始分頁（文章頁退出帶回來的來源分頁）。
   // 不認得的 id（例如切換過儲存服務、舊網址）退回第一個分頁。
   // v3.1.0：清單鍵盤操作（Jimmy 2026-11-24）。J / K 下一張 / 上一張（選到的卡片有外框、捲進畫面）、
-  // Enter 打開、E 封存、L 加入 Later（Instapaper：加星）、V 開啟原始網址。能不能做照卡片的右鍵選單
-  //（CARD_ACTIONS）：封存區沒有 E、沒有原始網址沒有 V。動作讓卡片離開清單時選取移到下一張。
+  // Enter 打開、A 封存、L 加入 Later（Instapaper：加星）、V 開啟原始網址。能不能做照卡片的右鍵選單
+  //（CARD_ACTIONS）：封存區沒有 A、沒有原始網址沒有 V。動作讓卡片離開清單時選取移到下一張。
   // 輸入框裡、選字中、帶修飾鍵、事件已被別人處理（右鍵選單、確認框、快速鍵說明開著）都不收
   // v3.4.4：D＝刪除（移到垃圾桶，JReader 才有這個動作；走右鍵選單同一份 'trash'，先跳確認框、再按 D 確認）
   // v3.10.0：封存 E → A（Jimmy 2026-12-01「E 是編輯，A 是存檔」；文章頁 E 改成編輯文章，清單頁跟著換，同一個動作兩頁同一個鍵）
@@ -662,7 +678,7 @@
       // （原本整個略過，點完分頁 J / K 就失效——2026-11-24 審核 A-9）
       if (tag === 'BUTTON' && cmd === 'open') return;
       // 多選中只收移動（J / K）；勾選用 X（reader-select），單篇動作暫停
-      if (selectHook && selectHook.isActive() && cmd !== 'next' && cmd !== 'prev') return;
+      if (singleActionsPaused() && cmd !== 'next' && cmd !== 'prev') return;
       const list = cards();
       if (!list.length) return;
       const cur = find(selId);
@@ -703,7 +719,7 @@
   }
 
   // spec 用：注入本機縮圖（正式流程由 init 的 loadLocalThumbs 設）
-  function setLocalThumbsForTest(m) { localThumbs = m || new Map(); thumbObjectUrls.clear(); }
+  function setLocalThumbsForTest(m, keepUrls) { if (keepUrls) setLocalThumbs(m); else { localThumbs = m || new Map(); thumbObjectUrls.clear(); } }
   // ---- 列表卡片文字（v3.7.0，Jimmy 2026-11-26：整體縮放、標題與摘要行數、字型跟文章）----
   // 設定 → <html> 的 CSS 變數（reader.html 的 .jr-card-* 讀）：--jr-feed-scale、--jr-title-lines、--jr-summary-lines、
   // --jr-summary-display、--jr-feed-font。字型＝文章同一個組合（settings-defaults composeFontStack），內嵌字型的 @font-face
@@ -816,7 +832,7 @@
     // v1.9.14：theme 讀有效值（這台裝置套用中的設定檔會蓋過 sync flat）
     const PROFILES = global.__JReadProfiles;
     const readSettings = (d) => (PROFILES ? PROFILES.readEffective(d) : browser.storage.sync.get(d));
-    // v3.1.0：文章頁做完動作跳回來（E 鍵封存）留下的提示，顯示一次
+    // v3.1.0：文章頁做完動作跳回來（A 鍵封存）留下的提示，顯示一次
     const RCN = global.__JReadReaderCache;
     if (RCN && typeof RCN.takeFeedNotice === 'function') {
       let session = null;
@@ -928,7 +944,7 @@
         if (!isAppPage || !RC || typeof RC.openArticleStore !== 'function') return Promise.resolve();
         return Promise.resolve(RC.openArticleStore()).then((store) => {
           if (!store || typeof store.getThumbs !== 'function') return;
-          return store.getThumbs(account).then((m) => { localThumbs = m || new Map(); store.close(); });
+          return store.getThumbs(account).then((m) => { setLocalThumbs(m); store.close(); });
         }).catch(() => {});
       }
       // v3.17.2：帶上剛載入的分頁與清單（listed），間隔內清單有沒存過的文章就立刻補抓
@@ -1362,6 +1378,10 @@
           if (silent) return;
           cacheRead.then((docs) => {
             if (gen !== loadGen) return;
+            // review 2026-12-03 D-06：更新（refresh）時畫面上真的有這份清單就只跳 toast，不靠「快取讀得到」
+            // 推斷——沒有快取的子清單（同作者／同網域，cfg.noCache）下拉更新失敗時整份被換成錯誤訊息
+            const onScreen = refresh && shown && shown.gen === tabGen && listKeyFor(shown.cfg) === listKeyFor(cfg) && listEl.children.length > 0;
+            if (onScreen) { if (!offline()) toast(withCache, 'error'); return; }
             if (usable(docs) || (refresh && docs)) { // 背景更新：畫面上已經是清單（可能真的是空的），只跳 toast
               if (cachedSig === null) { cachedSig = RC.feedSignature(docs); showDocs(docs, cfg); }
               if (offline()) return;
@@ -1533,7 +1553,9 @@
           },
           // 背景更新目前的分頁清單（貼網址抓完時）：不清畫面、不離開多選（refresh 模式）
           refreshView: () => loadList(currentTab || initialTab, { refresh: true }),
-          cancelPending: () => { loadGen++; }
+          // review 2026-12-03 D-05：搜尋接手清單＝換一份清單，tabGen 也要前進——進行中的卡片動作晚回來時
+          // 才不會把原分頁的卡片插回搜尋結果、或把「找不到」蓋成「目前沒有文章」
+          cancelPending: () => { loadGen++; tabGen++; }
         });
       }
 
@@ -1542,6 +1564,7 @@
       // v3.1.0：清單多選（JReader；reader-select.js）
       const SEL = global.__JReadReaderSelect;
       if (SEL && lib) {
+        let batchIds = null; // 剛做完批次動作的 id：AI 搜尋畫面只重抓這幾篇（D-09）
         selectHook = SEL.attach({
           doc, win: global, listEl, PC, creds, toast,
           keepDays: () => keepDays,
@@ -1552,16 +1575,20 @@
             if (t.subview || (t.query && t.query.inProgress)) return { kind: 'sub' };
             return { kind: 'tab', location: t.query && t.query.location };
           },
-          refresh: () => (lib.isSearching() ? lib.refreshSearch() : loadList(currentTab || initialTab)),
+          refresh: () => {
+            const ids = batchIds; batchIds = null;
+            return lib.isSearching() ? lib.refreshSearch(ids) : loadList(currentTab || initialTab);
+          },
           invalidate: async (ids, req) => {
             // review 2026-12-03 D-01：多選批次成功後伺服器已是事實，先前卡片動作留下的遮罩一併作廢
             for (const id of ids) { removedIds.delete(id); removedIds.delete(String(id)); }
+            batchIds = ids.slice();
             if (!RC) return;
             // v3.4.10：批次搬資料夾成功 → 文章快取記新位置
             if (req && req.action === 'move' && typeof RC.noteLocations === 'function') {
               RC.noteLocations(account, ids.map((id) => ({ id, location: req.location })));
             }
-            for (const id of ids) await RC.removeFromFeed(local, account, id);
+            await RC.removeFromFeed(local, account, ids);
           }
         });
       }
@@ -1577,7 +1604,7 @@
         const onInfoChanged = (ev) => {
           const d = ev && ev.doc;
           if (!d || d.id == null) return;
-          if (lib && lib.isSearching()) { lib.refreshSearch(); return; }
+          if (lib && lib.isSearching()) { lib.refreshSearch([d.id]); return; }
           const trashCfg = tabs.find((t) => t.trash);
           const cfg = currentTab || initialTab;
           if (ev.kind === 'trash') removedIds.set(d.id, trashCfg ? EXCEPT_PREFIX + scopeKeyFor(trashCfg) : '*');
@@ -1585,7 +1612,7 @@
           else if (ev.kind === 'restore') { if (cfg && cfg.trash) removedIds.set(d.id, scopeKeyFor(cfg)); }
           else if (ev.kind === 'move' && ev.location) removedIds.set(d.id, LEFT_FOR_PREFIX + ev.location);
           if (shown && shown.cfg === cfg) {
-            // v3.8.3：設為已閱讀（kind 'progress'）＝卡片的進度條換成 100%
+            // v3.8.3：設為已閱讀（kind 'progress'）＝清單這份資料的進度改成 100%（卡片不畫進度；右鍵選單在「設為已閱讀／設為未讀」之間切換看它）
             // v3.13.1：產生摘要（kind 'summary'）＝卡片的摘要換新
             // v3.14.0：編輯文章資訊（kind 'meta'）＝卡片的標題、作者、網站、日期、封面、摘要換新
             const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress }

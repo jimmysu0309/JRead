@@ -6,7 +6,7 @@
     "message": "切換純閱讀模式"
   },
   "cmdSendToReadwise": {
-    "message": "送到儲存服務（Readwise / Instapaper，必要時自動啟動閱讀模式）"
+    "message": "送到你選的稍後閱讀服務（必要時自動啟動閱讀模式）"
   },
   "cmdToggleYoutubeBorderless": {
     "message": "切換 YouTube 無邊模式"

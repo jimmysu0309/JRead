@@ -6,7 +6,7 @@
     "message": "Toggle reader mode"
   },
   "cmdSendToReadwise": {
-    "message": "Send to read-later service (Readwise / Instapaper; turns on reader mode if needed)"
+    "message": "Send to your read-later service (turns on reader mode if needed)"
   },
   "cmdToggleYoutubeBorderless": {
     "message": "Toggle YouTube borderless mode"

@@ -736,7 +736,22 @@ function raceTimeout(promise, ms, stage) {
 // 使用者只看得到「送出中…」自己淡掉——失敗連提示都沒有（Jimmy 2026-08-20 回報
 // 的正是這個形貌）。這裡把例外接住並轉成錯誤 toast：訊息帶原因前 60 字，
 // 真機回報時一眼看得出卡在哪一層。
+// review 2026-12-03 F2-02：同一個分頁的送出進行中再觸發（等太久以為卡住、再按一次快速鍵）不開第二輪——
+// 原本整條流程再跑一遍：重新抽取、再打一次 AI 摘要、再送一份。SW 被回收後 Set 自然清空，不會卡死
+const sendInFlight = new Set();
 async function sendToReadwiseFromCommand(tabId) {
+  if (sendInFlight.has(tabId)) {
+    logSave('送出進行中，略過重複觸發（SW 軌）', { tabId });
+    return;
+  }
+  sendInFlight.add(tabId);
+  try {
+    await sendToReadwiseOnce(tabId);
+  } finally {
+    sendInFlight.delete(tabId);
+  }
+}
+async function sendToReadwiseOnce(tabId) {
   const startedAt = Date.now();
   logSave('觸發送出（SW 軌）', { tabId });
   try {

@@ -719,7 +719,9 @@
         const card = resultCard(d, r.terms);
         if (card) env.listEl.appendChild(card);
       }
-      current.offset = offset + r.results.length;
+      // review 2026-12-03 D-10：用相對值。原本拿送出前記下的 offset 覆寫，請求進行中刪除／搬走卡片
+      // 做的減一（resultCard 的 changed）被蓋掉，下一頁就跳過一篇
+      current.offset = (more ? current.offset : 0) + r.results.length;
       current.count = r.count;
       current.done = current.offset >= r.count || !r.results.length;
       armMore();
@@ -1087,6 +1089,30 @@
       });
       return card;
     }
+    // review 2026-12-03 D-09：AI 搜尋畫面做完多選批次／文章資訊面板的動作後，重抓有變動的文章、
+    // 更新對話裡的卡片（原本 refreshSearch 在 AI 模式什麼都不做：刪掉的文章還留在對話裡可以點）。
+    // ids 不給就重抓對話裡全部文章。垃圾桶裡的、已不存在的從對話拿掉；抓不到（斷線）的不動
+    async function refreshAi(ids) {
+      const thread = aiThread;
+      if (!thread || typeof PC.getJReaderDocument !== 'function') return;
+      const inThread = new Set();
+      for (const t of thread.turns) for (const it of (Array.isArray(t.items) ? t.items : [])) inThread.add(String(it.id));
+      const want = (Array.isArray(ids) && ids.length ? ids.map(String) : Array.from(inThread)).filter((id) => inThread.has(id));
+      if (!want.length) return;
+      const got = await Promise.all(want.map((id) => Promise.resolve(PC.getJReaderDocument(Object.assign({ id }, rw))).then((r) => [id, r], () => [id, null])));
+      if (aiThread !== thread) return;
+      for (const [id, r] of got) {
+        const gone = !!(r && ((r.ok && r.doc && r.doc.deleted_at) || r.error === 'NOT_FOUND'));
+        if (!gone && !(r && r.ok && r.doc)) continue;
+        for (const t of thread.turns) {
+          if (!Array.isArray(t.items)) continue;
+          if (gone) t.items = t.items.filter((it) => String(it.id) !== id);
+          else for (const it of t.items) if (String(it.id) === id) it.doc = r.doc;
+        }
+      }
+      saveAi();
+      renderAi();
+    }
     function renderAi() {
       env.listEl.textContent = '';
       const turns = aiThread ? aiThread.turns : [];
@@ -1385,7 +1411,7 @@
       submitUrl,
       runSearch,
       // 多選做完批次動作後重跑目前的查詢（同一頁、同排序與資料夾）
-      refreshSearch: () => (current ? runSearch(current.q, false) : null),
+      refreshSearch: (ids) => (aiMode ? refreshAi(ids) : (current ? runSearch(current.q, false) : null)),
       setTag,
       openTagMenu,
       closeTagMenu,

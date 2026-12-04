@@ -98,36 +98,21 @@
   //   - DEFAULT_SETTINGS 有的欄位：型別要跟預設值一樣（數字要是有限值；activeProfile 可為 null 或字串）
   //   - 預設值裡沒有的兩個 runtime 欄位：floatingIcon 布林、floatingIconPos { edge, offsetY }
   //   不合格的那一項丟掉，其他照收
-  const MAX_ITEM_BYTES = 8192;
+  // review 2026-12-03 F-05：消毒規則的本體搬到 settings-defaults.js 的 cleanSettingValue（匯入設定共用），
+  // 這裡只多處理「本機設定」那個鍵（它不在 DEFAULT_SETTINGS、也不進匯出檔）
+  const TRANSFER = globalThis.__JReadSettingsTransfer;
+  const MAX_ITEM_BYTES = (TRANSFER && TRANSFER.ITEM_MAX_BYTES) || 8192;
   function cleanValue(k, v) {
-    let json;
-    try { json = JSON.stringify(v); } catch (_) { return undefined; }
-    if (json === undefined || json.length > MAX_ITEM_BYTES) return undefined;
-    if (k === 'profiles') {
-      const P = globalThis.__JReadProfiles;
-      return Array.isArray(v) && P && typeof P.sanitize === 'function' ? P.sanitize(v) : undefined;
-    }
-    if (k === 'customShortcuts') {
-      const SC = globalThis.__JReadShortcuts;
-      return v && typeof v === 'object' && !Array.isArray(v) && SC && typeof SC.sanitizeTable === 'function' ? SC.sanitizeTable(v) : undefined;
-    }
-    if (k === 'activeProfile') return v === null || typeof v === 'string' ? v : undefined;
-    if (k === 'floatingIcon') return typeof v === 'boolean' ? v : undefined;
     if (k === DEVICE_KEY) {
+      let json;
+      try { json = JSON.stringify(v); } catch (_) { return undefined; }
+      if (json === undefined || json.length > MAX_ITEM_BYTES) return undefined;
       const P = globalThis.__JReadProfiles;
       if (!v || typeof v !== 'object' || Array.isArray(v) || !P || typeof P.sanitizeDevice !== 'function') return undefined;
       const d = P.sanitizeDevice(v);
       return Object.keys(d).length ? d : undefined;
     }
-    if (k === 'floatingIconPos') {
-      return v && typeof v === 'object' && (v.edge === 'left' || v.edge === 'right') && typeof v.offsetY === 'number' && isFinite(v.offsetY)
-        ? { edge: v.edge, offsetY: v.offsetY } : undefined;
-    }
-    const D = globalThis.__JReadSettingsDefaults;
-    if (!D || !(k in D)) return undefined;
-    const def = D[k];
-    if (typeof def === 'number') return typeof v === 'number' && isFinite(v) ? v : undefined;
-    return typeof v === typeof def && v !== null && !Array.isArray(v) ? v : undefined;
+    return TRANSFER && typeof TRANSFER.cleanValue === 'function' ? TRANSFER.cleanValue(k, v, { shortcuts: globalThis.__JReadShortcuts }) : undefined;
   }
   function cleanItems(obj) {
     const out = {};
@@ -179,8 +164,12 @@
     }
     const syncRemove = keys.filter((k) => k !== DEVICE_KEY);
     if (syncRemove.length !== keys.length && localArea) Promise.resolve(localArea.remove(DEVICE_KEY)).catch(() => {});
-    if (Object.keys(items).length) Promise.resolve(api.storage.sync.set(items)).catch(() => {});
-    if (syncRemove.length) Promise.resolve(api.storage.sync.remove(syncRemove)).catch(() => {});
+    // review 2026-12-03 C-04：寫不進去（單項超過配額、撞到每分鐘寫入上限）時不可吞掉——網頁版畫面已是新值、
+    // 擴充還是舊值。清掉這批的「自己寫的」紀錄，重送一份擴充的真實值讓網頁版收斂回來（單一資料源是擴充）
+    const failed = (ks) => () => { for (const k of ks) ownWrites.delete(k); sendSnapshot(); };
+    const setKeys = Object.keys(items);
+    if (setKeys.length) Promise.resolve().then(() => api.storage.sync.set(items)).catch(failed(setKeys));
+    if (syncRemove.length) Promise.resolve().then(() => api.storage.sync.remove(syncRemove)).catch(failed(syncRemove));
   }
   function scheduleFlush() {
     if (flushTimer) clearTimeout(flushTimer);
