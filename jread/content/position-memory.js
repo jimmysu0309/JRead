@@ -301,6 +301,8 @@
 
   // ---- DOM 模組 ----
 
+  let syncOnly = false;    // review 2026-12-03 C-02：位置記憶停用時的進場對位 session（不追蹤、不寫入）
+  const SYNC_ONLY_KEY = '__jread-sync-only__';
   let sessionKey = null;   // 進入閱讀模式時的 urlKey（SPA 換頁後 location 已變，flush 必須用進場時的 key）
   let memMap = null;       // 進場 restore 時 seed 的 readingPositions 整包記憶體副本——
                            // 讓 flush 能同步算 payload + 同步發 set（iOS 背景凍結 event
@@ -432,7 +434,7 @@
   }
 
   function persistNow(force) {
-    if (!sessionKey || !(days > 0)) return;
+    if (!sessionKey || syncOnly || !(days > 0)) return;
     noteMovement();                     // 停放中先看使用者是不是已經從那裡動了
     if (searchHold || parkSpot) return; // v3.11.3：搜尋帶到的位置不寫（見 searchHold 註解）
     if (!contextValid()) return;  // 擴充 context 失效（reload / 更新後舊分頁孤兒）→ 安靜略過
@@ -858,9 +860,22 @@
     if (!(days > 0) || !key) {
       // 位置記憶停用（days=0）時進場同步仍要套——那不是跨 session 記憶，
       // 是「接續使用者剛才在原頁讀到的位置」的當下對位，不受記憶開關管
-      if (override && el) applyEntry(override, el);
+      // review 2026-12-03 C-02：只套一次不夠——進場後 0.3–1.5 秒版面還在變（v2.5.18），二次對位與
+      // 翻頁重排後的重量錨點都掛在 session 上。這裡開一個「只對位、不寫入」的 session（syncOnly）：
+      // 有 sessionKey 供那兩道閘門用、裝互動監聽來取消對位，persistNow 見到 syncOnly 不寫盤
+      if (override && el) {
+        sessionKey = key || SYNC_ONLY_KEY;
+        syncOnly = true;
+        articleEl = el;
+        userInput = false;
+        moved = false;
+        touchDragging = false;
+        installListeners();
+        applyWithReassert(sessionKey, override, el);
+      }
       return;
     }
+    syncOnly = false;
     sessionKey = key;
     articleEl = el || null;
     userInput = false;
@@ -896,6 +911,7 @@
     parkSpot = null;
     jumped = false;
     sessionKey = null;
+    syncOnly = false;
     articleEl = null;
     memMap = null; // 下次進場 restore 重新 seed（避免跨 session 用到舊快照）
   }
@@ -973,7 +989,7 @@
     holdForSearch,
     jumpTo,
     isSearchHeld: () => searchHold || !!parkSpot,
-    isTracking: () => !!sessionKey,
+    isTracking: () => !!sessionKey && !syncOnly,
     STORAGE_KEY, DIAG_KEY, DEFAULT_DAYS, MAX_DAYS, MAX_ENTRIES, MIN_RATIO, REST_FRACTION, FALLBACK_LEAD_MIN, REMOTE_CHANGE_EPS,
     MIN_WRITE_INTERVAL_MS, MOVE_TOLERANCE_PX
   };

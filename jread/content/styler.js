@@ -374,6 +374,8 @@
   // 外面某一層、掉到圖下方圖說那行（天下雜誌 span.imgzoom::after，cw_icon 字型 U+E93D，
   // v2.5.40 cage 真站量到）。見 passAspectPseudoReset 尾段
   const ICON_PSEUDO_ATTR = 'data-jread-icon-pseudo';
+  // review 2026-12-03 B3-09：進度條漸層的色標與停駐點（CSS 字串與讀完圓點的取色共用，原本各寫一份）
+  const PROGRESS_STOPS = [{ hex: '#6FD6FF', at: 25 }, { hex: '#6D28D9', at: 75 }];
   // v3.7.13：圖說裡左右邊距不對稱的區塊（newrepublic 署名），見 markCaptionAsymMargins
   const CAP_ASYM_ATTR = 'data-jread-cap-asym';
   // v3.7.11：只靠背景圖畫圖示的空行內元素（plos 通訊作者 `span.email`），背景被清掉後整個
@@ -462,6 +464,9 @@
   const DEFLOAT_TEXT_ATTR = 'data-jread-defloat-text';
   // v3.7.7：清單縮排不夠放外側項目符號（見 markListMarkerIndent）
   const LIST_INDENT_ATTR = 'data-jread-list-indent';
+  // review 2026-12-03 B3-02：兩格列的標籤格太長（一句話）時不套「不逐字斷行」，見 markLongRowLabels
+  const TH_LONG_ATTR = 'data-jread-th-long';
+  const TH_LABEL_MAX_WEIGHT = 20; // cjkWeightedLen；10 個全形字以內才算短標籤
   // v3.7.7：站方 ::before / ::after 寫的操作提示字（「Tap or hover # to scale」），值 before / after /
   // both（見 markUiHintPseudo）
   const UI_HINT_PSEUDO_ATTR = 'data-jread-ui-hint';
@@ -2949,7 +2954,7 @@ html [${ARTICLE_ATTR}="1"] *:not([${PLAYER_ATTR}="1"]) {
    空白與標點處換行，標籤維持一行；拉丁文字本來就不會從單字中間斷，不受影響。只收
    兩格列的第一格是 <th> 的形狀（資訊框、規格表）——多欄表的表頭不在此列，免得把
    寬表撐得更寬。 */
-[${ARTICLE_ATTR}="1"] tr > th:first-child:nth-last-child(2) {
+[${ARTICLE_ATTR}="1"] tr > th:first-child:nth-last-child(2):not([${TH_LONG_ATTR}]) {
   word-break: keep-all !important;
 }
 /* v2.5.14：直向 flex 容器的直接子 <pre> 不置中（標記見 markFlexColumnPres）。block
@@ -4212,7 +4217,9 @@ ${scope}[${ARTICLE_ATTR}] ${C} {
     // span，被蓋成 inherit 後減號等符號字寬變了、語料庫 distill 量到 <mo> 消失）
     const mathNot = String(NS.MATH_RENDER_SEL || 'math, mjx-container, .katex').split(',')
       .map((x) => x.trim()).filter(Boolean).map((x) => `:not(${x}):not(${x} *)`).join('');
-    const CAP_KEEP_FONT = ':not(code):not(pre):not(kbd):not(samp):not(code *):not(pre *):not(svg):not(svg *)' + mathNot;
+    const CAP_KEEP_FONT = ':not(code):not(pre):not(kbd):not(samp):not(code *):not(pre *):not(svg):not(svg *)' +
+      // review 2026-12-03 B3-03：上下標與 <small> 維持自己的字級（維基圖說的引用編號、化學式）
+      ':not(sup):not(sub):not(small):not(sup *):not(sub *)' + mathNot;
     // 一般網站版不併進主 CSS、另放一張樣式表（CAPTION_STYLE_ID，passInjectCss 注入）：
     // 多支 typography spec 守「預設設定下主 CSS 不注入 font-family / line-height /
     // 後代 font-size: inherit」不變式（尊重原站內文 typography），用字串比對主 CSS；
@@ -4287,7 +4294,7 @@ html.${HTML_CLASS}.jread-orion body {
     // 條長就能從色彩分布感覺到讀了多少。鎖死 background-size 會讓它退化成純色平移。
     // 停在 25% / 75% 使前四分之一為純亮端、後四分之一為純深端，短條也保有兩端。
     const PROGRESS_GRADIENT =
-      'background: linear-gradient(100deg, #6FD6FF 25%, #6D28D9 75%);';
+      'background: linear-gradient(100deg, ' + PROGRESS_STOPS.map((x) => x.hex + ' ' + x.at + '%').join(', ') + ');';
     let progressSkin = '';
     if (opts.progressBarStyle === 'gradient') {
       progressSkin = `
@@ -4352,9 +4359,11 @@ html.${HTML_CLASS}.jread-orion body {
   // 漸層皮膚在 pct 處的顏色：PROGRESS_GRADIENT 是 #6FD6FF 25% → #6D28D9 75%，條子滿格時漸層鋪滿畫面寬，
   // 角度 100deg 在 3px 高的條上近乎水平，以水平比例內插（sRGB，同 CSS 漸層預設）
   function progressGradientColorAt(pct) {
-    const a = [0x6F, 0xD6, 0xFF];
-    const b = [0x6D, 0x28, 0xD9];
-    const t = Math.max(0, Math.min(1, (Number(pct) / 100 - 0.25) / 0.5)) || 0;
+    const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const a = rgb(PROGRESS_STOPS[0].hex);
+    const b = rgb(PROGRESS_STOPS[1].hex);
+    const from = PROGRESS_STOPS[0].at, to = PROGRESS_STOPS[1].at;
+    const t = Math.max(0, Math.min(1, (Number(pct) - from) / (to - from))) || 0;
     const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
     return 'rgb(' + c.join(', ') + ')';
   }
@@ -5518,7 +5527,8 @@ html.${HTML_CLASS}.jread-orion body {
       // 語境、把作者名之間的「, 」轉成「，」），不補空白、不轉標點
       if (p.hasAttribute && p.hasAttribute(META_LINE_ATTR)) return true;
       const ce = p.getAttribute && p.getAttribute('contenteditable');
-      if (ce === 'true' || ce === '') return true;
+      // review 2026-12-03 E-14：plaintext-only 等其他非 false 的值也是可編輯區
+      if (ce != null && ce !== 'false') return true;
       if (p === articleEl) break;
       p = p.parentElement;
     }
@@ -6043,6 +6053,19 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   // 0.9 倍（放不下一個圓點，圓點掛到文字欄外面）。普查 182 頁 × 1280 / 430 寬只有 requests
   // 430 寬（原文、翻譯後）命中
   const LIST_INDENT_MIN_EM = 0.9;
+  // review 2026-12-03 B3-02：「標籤＋值」兩格列的標籤格只有短標籤才不逐字斷行（CSS 的 keep-all 規則排除這個標記）。
+  // 原本不看長度：左欄是一句話的兩欄表（名詞解釋、FAQ、長規格名；英文譯成中文後沒有空白可斷）整段不能折行，
+  // 值欄被擠成一個字寬——正是那條規則想修的症狀搬到另一欄
+  function markLongRowLabels(articleEl, marked) {
+    const len = (t) => (NS && NS.cjkWeightedLen ? NS.cjkWeightedLen(t) : t.length);
+    for (const th of articleEl.querySelectorAll('tr > th:first-child')) {
+      const tr = th.parentElement;
+      if (!tr || tr.children.length !== 2) continue;
+      if (len(String(th.textContent || '').replace(/\s+/g, ' ').trim()) <= TH_LABEL_MAX_WEIGHT) continue;
+      th.setAttribute(TH_LONG_ATTR, '1');
+      marked.push(th);
+    }
+  }
   function markListMarkerIndent(articleEl, marked) {
     const _win = articleEl.ownerDocument && articleEl.ownerDocument.defaultView;
     if (!_win || !_win.getComputedStyle) return;
@@ -7782,6 +7805,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         markSiteFloatSideEffects(articleEl, defloatTextMarked);
         // v3.7.7：清單縮排、pseudo 操作提示字（同一份還原清單）
         markListMarkerIndent(articleEl, defloatTextMarked);
+        markLongRowLabels(articleEl, defloatTextMarked);
         markUiHintPseudo(articleEl, defloatTextMarked);
         // v2.5.23：圖說上方的媒體與圖說標記（見 markCaptionMedia；要在 PLAYER / INLINE_IMG
         // 標記之後——兩者都在更早的 pass）
@@ -8901,7 +8925,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
                       span.textContent = rest;
                       textNode.nodeValue = orig.slice(0, end);
                       textNode.parentNode.insertBefore(span, textNode.nextSibling);
-                      bylineTimeSplits.push({ textNode, span, orig });
+                      bylineTimeSplits.push({ textNode, span, orig, head: textNode.nodeValue });
                       setMark(span, BYLINE_TIME_ATTR);
                     }
                   }
@@ -10105,6 +10129,12 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         }
       };
 
+      // review 2026-12-03 B2-07：帶 size containment 的容器（contain: size / strict）盒子尺寸不看內容，
+      // 拆掉它的撐高機制（aspect-ratio、固定高、absolute 殼）後 height:auto 解析成 0。內圖已載入時下面三條
+      // 的 collapse guard 會還原；還沒載入（高度 0）時 guard 不擋，容器塌成 0、圖載入後也撐不回來。
+      // 這種容器三條都不碰（結果同「guard 還原」）。cleaner resetMediaPlaceholderPadding 處理的是媒體的
+      // 直接父層，那邊是連 containment 一起解
+      const hasSizeContainment = (cs) => /\b(size|strict)\b/.test(String((cs && cs.contain) || ''));
       const passAbsFillShellFlow = () => {
         // v2.5.30：媒體容器的高度與內容無關（固定高、視窗高、長寬比），內容放在一層
         // 「絕對定位、四邊貼齊容器」的外殼裡 → 圖被 reader 還原成自然高度後，容器
@@ -10159,6 +10189,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           const cs = gcs(el);
           if (!cs) continue;
           if (cs.display === 'inline' || cs.display === 'none') continue;
+          if (hasSizeContainment(cs)) continue;
           let directText = false;
           for (const n of el.childNodes) {
             if (n.nodeType === 3 && n.nodeValue.trim()) { directText = true; break; }
@@ -10248,6 +10279,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           const win = el.ownerDocument?.defaultView;
           const cs = win && win.getComputedStyle ? win.getComputedStyle(el) : null;
           if (!cs || !cs.aspectRatio || cs.aspectRatio === 'auto') continue;
+          if (hasSizeContainment(cs)) continue;
           const innerMedia = el.querySelector('img, picture, video');
           const imgH = innerMedia ? innerMedia.getBoundingClientRect().height : 0;
           ratioPending.push({
@@ -10319,6 +10351,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           const cs = win && win.getComputedStyle ? win.getComputedStyle(el) : null;
           if (!cs) continue;
           if (cs.display === 'inline' || cs.display === 'none') continue;
+          if (hasSizeContainment(cs)) continue;
           // galleryFlex 已塌成 block + height:auto 的容器不重複處理
           if (el.style.getPropertyValue('height') === 'auto') continue;
           const beforeH = el.getBoundingClientRect().height;
@@ -10459,6 +10492,10 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             if (chars.length >= 1 && chars.length <= 2 && chars.every((c) => /[\uE000-\uF8FF]/.test(c))) which.push(pseudo);
           }
           if (!which.length) continue;
+          // review 2026-12-03 B-03：這個屬性有兩個寫入者（另一個是 markMaskedIconPseudos，先跑）——取聯集、不覆寫
+          for (const side of String(el.getAttribute(ICON_PSEUDO_ATTR) || '').split(/\s+/)) {
+            if (side && which.indexOf(side) === -1) which.push(side);
+          }
           el.setAttribute(ICON_PSEUDO_ATTR, which.join(' '));
           aspectPseudoMarked.push(el);
         }
@@ -12172,6 +12209,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           el.removeAttribute(KEEP_FLOAT_ATTR);
           el.removeAttribute(FLOAT_BLOCK_ATTR);
           el.removeAttribute(LIST_INDENT_ATTR); // v3.7.7
+          el.removeAttribute(TH_LONG_ATTR);
           el.removeAttribute(UI_HINT_PSEUDO_ATTR); // v3.7.7
         }
       }
@@ -12262,10 +12300,15 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       // v2.5.40：拆回日期＋時刻切出來的 span（文字原樣併回原本的文字節點）
       if (Array.isArray(snapshot.bylineTimeSplits)) {
         for (let i = snapshot.bylineTimeSplits.length - 1; i >= 0; i--) {
-          const { textNode, span, orig } = snapshot.bylineTimeSplits[i] || {};
+          const { textNode, span, orig, head } = snapshot.bylineTimeSplits[i] || {};
           if (!textNode || !span) continue;
           try {
-            textNode.nodeValue = orig;
+            // review 2026-12-03 B2-01：以現況為準。進場後文字被改過（Shinkansen 就地翻譯同一顆文字節點）時
+            // 寫回進場當下的原文會把譯文倒回去；兩段都沒被動過才用原文
+            const untouched = typeof head !== 'string' ||
+              (textNode.nodeValue === head && span.textContent === orig.slice(head.length));
+            textNode.nodeValue = untouched ? orig
+              : textNode.nodeValue + (span.parentNode === textNode.parentNode ? span.textContent : '');
             if (span.parentNode) span.parentNode.removeChild(span);
           } catch (_) { /* 節點已被站方移除 */ }
         }
