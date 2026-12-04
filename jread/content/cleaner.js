@@ -14575,18 +14575,55 @@
 
   // 主文段落（仍看得到的）——「文末」位置判定的尺。文末三條規則共用同一份定義
   // （hideTailAuthorBioBlocks / hideTailAuthorNameCards / hideTailEmptiedButtonCards）
+  //
+  // review 2026-12-03 批 5（量測後才改）：一次 clean() 裡文末規則各叫一次（3–4 次），每次都對
+  // 主文全部 <div> 跑 isProseParagraphDiv——外層 div 的 textContent 是整棵子樹，巢狀幾層
+  // 就把全文串接幾次。CDP profile：維基長條目（17K 節點）4 次合計 110–128ms、佔 clean 約
+  // 一成，其中 isProseParagraphDiv 佔 117ms；一般頁 9–32ms。
+  // clean() 期間把「長度與形狀過關的候選」記下來，之後幾次只對候選重驗（含會隨著前面規則
+  // 藏東西而改變的可見性）。依據：clean 期間規則只藏元素、不改段落文字，沒過關的段落不會
+  // 變成過關。clean 之外（動態 observer）不快取——DOM 隨時在變。
+  let _bodyParaCandCache = null; // { articleEl, cands } ；clean() 開頭與結尾清
+  let _bodyParaCacheOn = false;
+  function bodyParagraphCandidateOk(p) {
+    if (p.tagName === 'DIV') {
+      if (!isProseParagraphDiv(p, BIO_TAIL_BODY_P_WEIGHT)) return false;
+    } else if (mainTextLen(norm(p.textContent)) < BIO_TAIL_BODY_P_WEIGHT) return false;
+    return !p.closest('li, figure, blockquote, table');
+  }
+  function bodyParagraphShown(p, articleEl) {
+    return !(p.closest('[data-jread-hidden="1"]') || isSiteHiddenWithin(p, articleEl));
+  }
   function collectVisibleBodyParagraphs(articleEl) {
     const bodyPs = [];
+    const cached = _bodyParaCacheOn && _bodyParaCandCache && _bodyParaCandCache.articleEl === articleEl ? _bodyParaCandCache.cands : null;
+    if (cached) {
+      for (const p of cached) {
+        if (articleEl.contains(p) && bodyParagraphCandidateOk(p) && bodyParagraphShown(p, articleEl)) bodyPs.push(p);
+      }
+      return bodyPs;
+    }
+    const cands = [];
     // <p> 之外也認「div 當段落」（cn.nytimes 的主文是 div.article-paragraph，沒有 <p>）
     for (const p of articleEl.querySelectorAll('p, div')) {
-      if (p.tagName === 'DIV') {
-        if (!isProseParagraphDiv(p, BIO_TAIL_BODY_P_WEIGHT)) continue;
-      } else if (mainTextLen(norm(p.textContent)) < BIO_TAIL_BODY_P_WEIGHT) continue;
-      if (p.closest('li, figure, blockquote, table')) continue;
-      if (p.closest('[data-jread-hidden="1"]') || isSiteHiddenWithin(p, articleEl)) continue;
-      bodyPs.push(p);
+      if (!bodyParagraphCandidateOk(p)) continue;
+      cands.push(p);
+      if (bodyParagraphShown(p, articleEl)) bodyPs.push(p);
     }
+    if (_bodyParaCacheOn) _bodyParaCandCache = { articleEl, cands };
     return bodyPs;
+  }
+  // 最後一個看得到的主文 <p>（不看 div 段落）。給「按鈕後面還有主文段落＝不在文末」的便宜
+  // 先篩用：從後面往前找、碰到第一個就停，不必建整份清單（批 5 A2-05：動態 observer 每個
+  // 帶按鈕的新增節點原本都先建整份清單）。整份清單的最後一項一定在這一段或更後面，
+  // 所以「按鈕在它前面」＝「按鈕在整份清單最後一項前面」
+  function lastVisibleBodyP(articleEl) {
+    const ps = articleEl.querySelectorAll('p');
+    for (let i = ps.length - 1; i >= 0; i--) {
+      const p = ps[i];
+      if (bodyParagraphCandidateOk(p) && bodyParagraphShown(p, articleEl)) return p;
+    }
+    return null;
   }
 
   // v2.5.56：區塊裡有一張小於 200px 的圖，alt 等於作者名（頭像）
@@ -15210,6 +15247,7 @@
     if (root !== articleEl && root.matches && root.matches(TAIL_BTN_CARD_BTN_SEL)) btns.unshift(root);
     if (!btns.length) return;
     let bodyPs = null;
+    let lastP; // undefined＝還沒找
     let articleWeightMemo = -1;
     const articleWeight = () => {
       if (articleWeightMemo < 0) articleWeightMemo = NS.cjkWeightedLen(norm(visibleRenderedText(articleEl)));
@@ -15222,6 +15260,13 @@
       for (const p of picked) { if (p.contains(btn)) { covered = true; break; } }
       if (covered) continue;
       if (!tailBtnIsCleared(btn)) continue;
+      // 便宜的先篩（與 findTailEmptiedButtonCard 裡那道同一個判定，提到建清單之前）
+      if (!bodyPs) {
+        if (lastP === undefined) lastP = lastVisibleBodyP(articleEl);
+        const aside = btn.closest('aside');
+        const asideHost = aside && aside !== articleEl && articleEl.contains(aside) && !aside.contains(articleEl);
+        if (!asideHost && lastP && (btn.compareDocumentPosition(lastP) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+      }
       if (!bodyPs) bodyPs = collectVisibleBodyParagraphs(articleEl);
       const card = findTailEmptiedButtonCard(articleEl, btn, bodyPs, articleWeight);
       if (card) picked.add(card);
@@ -17076,6 +17121,7 @@
       if (!articleEl || articleEl.nodeType !== 1) return hidden;
       // v0.7.144：每次 clean() 重建 element cache（避免 SPA / 多 articleEl 場景共用 stale array）
       _cachedArticleAll = null;
+      _bodyParaCandCache = null; _bodyParaCacheOn = true; // 批 5：見 collectVisibleBodyParagraphs
       // v0.8.36（T3）：per-rule 容錯。30+ 條 heuristic rule 的輸入是任意網站
       // DOM，任一條丟例外的舊行為是整個 clean() 中斷——hidden 陣列不會回傳給
       // caller、observers 沒啟動、已 hide 的元素沒有任何 handle 可 restore
@@ -17361,6 +17407,7 @@
       safeRun(watchHiddenInlineRestyle, hidden);
       // v0.7.144：clean() 結束清 cache、釋放 array refs（避免被 GC root hold 住）
       _cachedArticleAll = null;
+      _bodyParaCandCache = null; _bodyParaCacheOn = false;
       return hidden;
     },
 

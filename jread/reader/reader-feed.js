@@ -954,6 +954,13 @@
       // v2.5.5：畫面上這份清單的來源（未過濾的整份 docs＋分頁設定＋當下的分頁世代）。
       // 動作失敗晚到時用它原地重畫（見 onAction 的 .then）
       let shown = null;
+      // 畫面上那份清單與 all 是不是同一份資料（D-03）。畫面被本機改過（設為已讀、改進度…用
+      // Object.assign 換過的那幾筆）而伺服器還沒跟上時會不同 → 照常重畫，偏保守
+      function sameAsShown(all, cfg) {
+        if (!shown || shown.gen !== tabGen || !Array.isArray(shown.all) || !Array.isArray(all)) return false;
+        if (listKeyFor(shown.cfg) !== listKeyFor(cfg) || shown.all.length !== all.length) return false;
+        try { return JSON.stringify(shown.all) === JSON.stringify(all); } catch (_) { return false; }
+      }
       function showDocs(all, cfg) {
         shown = { all, cfg, gen: tabGen };
         const listKey = listKeyFor(cfg);
@@ -1381,11 +1388,18 @@
           if (keepTail) paging.tail = paging.tail.filter((d) => d && !firstIds.has(d.id));
           const all = keepTail ? firstPage.concat(paging.tail) : firstPage;
           const docs = firstPage.slice(0, FEED_CACHE_ITEMS);
+          const hadMore = !!paging.cursor;
           if (!keepTail) paging.cursor = r.nextPageCursor || null;
           if (cfg.subview) { subCount = typeof r.count === 'number' ? r.count : null; renderHeadCount(); }
           if (useCache) RC.writeFeed(local, account, listKey, docs, FEED_CACHE_ITEMS);
           scheduleOffline(cfg, docs);
           if (cachedSig !== null && RC.feedSignature(docs) === cachedSig && all.length <= MAX_ITEMS && !paging.cursor) return; // 沒變，不重畫
+          // review 2026-12-03 D-03：背景更新拿「畫面上那份」比，一樣就不重畫。上面那行多帶的
+          // `all.length <= MAX_ITEMS && !paging.cursor` 是給第一次載入用的（快取只有第一屏、要把整份交給
+          // 「載入更多」），背景更新共用同一行的結果是：分頁超過 10 篇（幾乎一定）時，每 60 秒、每次
+          // 回前景都清空重建全部卡片——手指正按著的卡片被換掉，長按選單開在已脫離畫面的舊卡片上。
+          // 比的是伺服器回來的整筆資料（不是 feedSignature：它不含閱讀進度，D-04），任何欄位變了都重畫
+          if (refresh && sameAsShown(all, cfg) && hadMore === !!paging.cursor) return;
           if (refresh) {
             paging.limit = Math.max(paging.limit, MAX_ITEMS);
             // 不在頁頂：新文章插在上面時多畫同樣篇數，原本畫面上的卡片不被擠到「載入更多」後面，頁面才有空間捲回原位
