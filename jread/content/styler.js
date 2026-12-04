@@ -11737,15 +11737,94 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           }
           return true;
         };
+        const AUTHOR_ONLY_PREFIX_RE = /^(?:(?:written\s+)?by\s+|(?:作者|記者|撰文|文)\s*[:：／/|｜]\s*|作者\s+)/i;
+        const AUTHOR_ONLY_SPLIT_RE = /\s*(?:,|，|、|&|\band\b|和|與|及)\s*/i;
+        const AUTHOR_ONLY_INSIDE_SEL = `blockquote, pre, table, figure, figcaption, h1, h2, h3, h4, h5, h6, [${BYLINE_ATTR}], [data-jread-reader-byline], [data-jread-promoted-title-source]`;
+        const AUTHOR_ONLY_BIG_MEDIA = 200;
+        const authorKey = (str) => {
+          const t = (str || '').replace(/[\s\u00a0]+/g, ' ').trim().replace(AUTHOR_ONLY_PREFIX_RE, '');
+          return t.split(AUTHOR_ONLY_SPLIT_RE).map(x => x.trim().toLowerCase()).filter(Boolean).sort().join('\u0001');
+        };
+        const shownText = (root) => {
+          const tw = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
+          let n; let out = '';
+          while ((n = tw.nextNode())) {
+            const el = n.parentElement;
+            if (!el || !n.data.trim() || !isVisiblyShown(el, articleEl)) continue;
+            if (/^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(el.tagName)) continue;
+            out += ' ' + n.data;
+          }
+          return out;
+        };
+        const hideAuthorOnlyBlocks = (author) => {
+          const want = authorKey(author);
+          if (!want) return;
+          // 第一段內文：看得到、cjkWeightedLen 120 以上的 <p>，沒有才看段落 div。找不到＝不知道
+          // 作者區到哪為止，整條不做。這裡刻意用 CJK 權重（passBylineKicker 那份是 raw，理由見
+          // 該處 B2-04 註解）：權重讓中文／翻譯後的頁「第一段內文」只會更早出現，這條規則的範圍
+          // 只會更小。raw 的話翻譯後的 thewoksoflife 前面幾段都不到 120 字，範圍一路延伸到文中
+          // 食譜卡，卡片裡的「作者： bill」被藏（語料庫比對實測）
+          const long = (el) => NS.cjkWeightedLen((el.textContent || '').replace(/\s+/g, ' ').trim()) >= 120 && isVisiblyShown(el, articleEl);
+          let firstBody = null;
+          for (const p of articleEl.querySelectorAll('p')) { if (long(p)) { firstBody = p; break; } }
+          if (!firstBody) {
+            for (const d of articleEl.querySelectorAll(`[${TEXT_DIV_ATTR}="1"]`)) { if (long(d)) { firstBody = d; break; } }
+          }
+          if (!firstBody) return;
+          const names = want.split('\u0001');
+          const isBlock = (el) => {
+            let d = '';
+            try { d = win.getComputedStyle(el).display || ''; } catch (_) { d = ''; }
+            return !!d && d.indexOf('inline') !== 0 && d !== 'contents';
+          };
+          const done = new Set();
+          const tw = doc.createTreeWalker(articleEl, 4 /* SHOW_TEXT */);
+          let n;
+          while ((n = tw.nextNode())) {
+            if (!(n.compareDocumentPosition(firstBody) & 4 /* FOLLOWING */)) break;
+            const t = n.data.replace(/[\s\u00a0]+/g, ' ').trim().toLowerCase();
+            // 先粗篩（這段字裡有任一位作者名），精確比對在下面看整個區塊
+            if (!t || !names.some(nm => t.indexOf(nm) >= 0)) continue;
+            const src = n.parentElement;
+            // 內文結構裡的作者名（引言、程式碼、表格、圖與圖說、標題）與已認出的作者列不碰
+            if (!src || src.closest(AUTHOR_ONLY_INSIDE_SEL)) continue;
+            let block = src;
+            while (block && block !== articleEl && !isBlock(block)) block = block.parentElement;
+            if (!block || block === articleEl || done.has(block)) continue;
+            if (authorKey(shownText(block)) !== want) continue;
+            // 往上併到「看得到的字仍然只有作者名」的最外層；外層裡有內文結構就停
+            while (block.parentElement && block.parentElement !== articleEl &&
+                   !block.parentElement.querySelector(AUTHOR_ONLY_INSIDE_SEL) &&
+                   authorKey(shownText(block.parentElement)) === want) block = block.parentElement;
+            if (done.has(block)) continue;
+            done.add(block);
+            // 清單的一項：整條清單都只有作者名時上面已併到 <ul>；停在 <li>＝清單還有別的項目
+            if (block.tagName === 'LI') continue;
+            if (block.contains(firstBody) || block.hasAttribute(META_LINE_ATTR)) continue;
+            if (block.querySelector(AUTHOR_ONLY_INSIDE_SEL)) continue;
+            // 作者名疊在首圖上的版面：區塊裡有內容尺寸的媒體就不是「只有作者名」
+            let big = false;
+            for (const m of block.querySelectorAll('img, picture, video, iframe')) {
+              const r = m.getBoundingClientRect ? m.getBoundingClientRect() : null;
+              if (r && Math.max(r.width, r.height) >= AUTHOR_ONLY_BIG_MEDIA) { big = true; break; }
+            }
+            if (big) continue;
+            block.setAttribute(BYLINE_OFF_ATTR, '1');
+            bylineMarks.push({ el: block, attr: BYLINE_OFF_ATTR });
+            takeOverInlineDisplayForHiddenMark(block, bylineDispSnap);
+          }
+        };
         // 有替代的那一行才藏站方作者列：JReader 文章頁自己那行，或這裡要插的那行。兩個都沒有
         //（抽不到任何欄位、readerMeta 不在）就維持站方作者列，作者資訊不能整個消失
         const hostLine = (NS.state && NS.state.readerHostPage) || !!articleEl.querySelector('[data-jread-reader-byline]');
         let text = '';
         let hasAuthor = false;
+        let authorName = '';
         if (!hostLine && typeof NS.readerMeta === 'function') {
           try {
             const meta = NS.readerMeta(articleEl) || {};
             hasAuthor = !!meta.author;
+            authorName = meta.author || '';
             text = NS.metaLineText(meta);
           } catch (_) { text = ''; }
         }
@@ -11762,6 +11841,19 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           takeOverInlineDisplayForHiddenMark(root, bylineDispSnap);
         }
         if (hostLine) return;
+        // v3.17.5：只寫作者名的站方區塊（Jimmy 2026-12-04 裁定修；CNN 標題下「By＋頭像＋
+        // Pete Muntean」）。passBylineKicker 以日期為錨，作者名與日期分開放的站（CNN、The
+        // Atlantic、Aeon、TechCrunch、CNBC、hashnode、少數派）作者那一塊不在作者列 root 裡，
+        // 照舊顯示、跟新那行重複。新那行已經有作者 → 第一段內文之前、「看得到的字只有作者名
+        //（前面可有 By／作者：）」的整個區塊藏起來（同一個 BYLINE_OFF_ATTR，退出還原）。
+        // 這條驗：區塊看得到的字去掉字首後，跟新那行的作者名單逐一相同（不分大小寫）。
+        // 這條不驗：(1) 作者名之外還帶別的字的區塊（「By X, a features writer」、作者＋日期、
+        //   作者＋職稱）——不藏，寧可重複。(2) 段落、清單項、引言、表格、圖說、標題裡的作者名
+        //   連結——那是內文。(3) 已經是作者列 root（BYLINE_ATTR）裡面的——由上面的 segOk 決定。
+        //   (4) 翻譯後作者名被音譯的頁——比不到、照舊顯示。
+        if (hasAuthor && authorName) {
+          try { hideAuthorOnlyBlocks(authorName); } catch (_) {}
+        }
         const line = doc.createElement('p');
         line.setAttribute(META_LINE_ATTR, '1');
         line.setAttribute('translate', 'no'); // 作者名、網域、日期都不翻（跟 JReader 存的欄位一致）
