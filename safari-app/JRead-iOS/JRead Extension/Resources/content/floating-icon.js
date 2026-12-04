@@ -1577,10 +1577,21 @@
     applyDefaults();
   }
 
+  function siteThemeAffectedBy(changes, area, deviceChanged) {
+    if (deviceChanged) return true;
+    if (area === 'sync') return true;
+    return !!(area === 'local' && PROFILES && changes && changes[PROFILES.STATE_KEY]);
+  }
   browser.storage.onChanged.addListener((changes, area) => {
-    scheduleSiteTheme(300);   // v3.7.2：換主題等設定 → styler 重套後重讀 J 的配色
+    // v3.7.2：換主題等設定 → styler 重套後重讀 J 的配色。
+    // review 2026-12-03 批 5 C2-06：只在可能影響配色的變更時重讀。原本任何 storage 變更都排一次
+    //（含 storage.local 的閱讀位置記憶——捲動／翻頁停下就寫，而且 onChanged 會送到每個分頁）；
+    // 重讀＝hit test＋逐層 computed style，CDP 量到單次 3–30ms（維基長條目 30ms）。
+    // 會影響配色的：sync 的設定（主題、設定檔…）、本機的設定檔套用狀態、本機設定
+    const deviceChanged = !!(PROFILES && PROFILES.deviceChangeOf && PROFILES.deviceChangeOf(changes, area));
+    if (siteThemeAffectedBy(changes, area, deviceChanged)) scheduleSiteTheme(300);
     // v3.13.2：本機設定（J 大小 / 位置；擴充在 local、App 在 sync）變了
-    if (PROFILES && PROFILES.deviceChangeOf && PROFILES.deviceChangeOf(changes, area)) refreshDeviceUi();
+    if (deviceChanged) refreshDeviceUi();
     if (area === 'local') {
       if (PROFILES && changes[PROFILES.STATE_KEY]) applyProfileState(changes[PROFILES.STATE_KEY].newValue);
       return;
@@ -1620,6 +1631,7 @@
     // 之後再加浮層只改這裡（原本 main.js onEscKey 只問 isPanelOpen，設定頁浮層開著按 Esc 連文章一起退回列表）
     isOverlayOpen: () => !!panelHost || !!settingsHost,
     applyEnabled, applyOpacity, applyPos, applySize, sanitizePos,
+    siteThemeAffectedBy,
     applySitePos, sanitizeSiteY, siteYFromClientY, getSiteY: () => siteY,
     cornerClampTop, CORNER_DEADZONE_PX, isIPadOSEnv,
     isMenuOpen: () => menuOpen,

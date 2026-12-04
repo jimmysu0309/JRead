@@ -183,9 +183,23 @@
 
   // 剛載入的分頁（listed：{ tabId, docs }）是 Inbox / Later 時，查它前 OFFLINE_ITEMS 篇有沒有沒存過的。
   // 回沒存過的 id 陣列；不是那兩個分頁、文章快取開不起來都回 []。永不 reject
+  //
+  // review 2026-12-03 D-15：這支在每次清單載入成功後都會跑（含每 60 秒的自動更新），每次開一次
+  // IndexedDB、循序讀 20 筆完整文章（一筆 6K–1.9M）只為了知道「存在與否」。App 停在清單頁時是
+  // 持續的無效讀取。記下「這個帳號這個分頁的這 20 篇上次查過、全部都存了」，下次同一批就不開庫。
+  // 只記「全部都存了」的結果：有沒存的那批每次照查（補抓完結果會變）。快取之後被淘汰的話這裡
+  // 會晚一步知道——每 OFFLINE_INTERVAL 的整輪照樣會補
+  let allCachedMemo = '';
+  function listedMemoKey(ctx, docs) {
+    const ids = [];
+    for (const d of docs.slice(0, OFFLINE_ITEMS)) if (d && d.id != null) ids.push(String(d.id));
+    return String(ctx.account || '') + '\u0001' + String(ctx.listed.tabId) + '\u0001' + ids.join(',');
+  }
   async function listedUncached(ctx) {
     const listed = ctx.listed;
     if (!listed || OFFLINE_TABS.indexOf(listed.tabId) < 0 || !Array.isArray(listed.docs) || !listed.docs.length) return [];
+    const memoKey = listedMemoKey(ctx, listed.docs);
+    if (memoKey === allCachedMemo) return [];
     let store = null;
     try {
       store = await ctx.RC.openArticleStore(ctx.storeOpts);
@@ -196,7 +210,9 @@
         const id = String(d.id);
         if (!(id in cached)) cached[id] = await store.get(ctx.account, id);
       }
-      return uncachedIds(listed.docs, cached);
+      const out = uncachedIds(listed.docs, cached);
+      allCachedMemo = out.length ? '' : memoKey;
+      return out;
     } catch (_) {
       return [];
     } finally {
@@ -326,7 +342,8 @@
   const api = {
     OFFLINE_TABS, OFFLINE_ITEMS, MIN_INTERVAL_MS, LAST_RUN_KEY, CATCHUP_KEY, CONCURRENCY,
     shouldRun, pickMissing, uncachedIds, catchUpSignature, catchUpMap, fetchImageResult, run, schedule, imageUrlsOf, prefetchImages, MAX_IMAGES_PER_DOC, MAX_IMAGE_BYTES,
-    _isRunning: () => running
+    _isRunning: () => running,
+    _listedUncached: listedUncached, _resetListedMemo: () => { allCachedMemo = ''; }
   };
 
   if (typeof module !== 'undefined' && module.exports) {
