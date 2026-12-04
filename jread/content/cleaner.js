@@ -26,6 +26,24 @@
     const path = String(pathname || '');
     return PLATFORM_FOLLOW_HREF_RULES.some(r => r.host === host && r.path.test(path));
   }
+  // (3) 社群平台與創作者平台的 host（review 2026-12-03 A2-07：原本兩條規則各列一份、內容已
+  //     不同）。每項是 regex 片段，比對 hostname 結尾（含子網域）。
+  //     - SOCIAL_PLATFORM_HOST_PARTS：個人頁就是「社群帳號」的平台——作者名底下的「@帳號」
+  //       連結（hideSocialHandleLinks）只認這一組
+  //     - CREATOR_PLATFORM_HOST_PARTS：追蹤列另外會出現的短網址、電子報、贊助、聊天室平台
+  //       ——文末「追蹤我：YouTube | Substack | Gumroad」那種列（hideTailSocialFollowRows）認兩組
+  //       合起來。這一組不進「@帳號」規則：medium.com/@name、name.substack.com 是文章出處，
+  //       不是社群帳號
+  //     要加新平台只改這兩個陣列。
+  const SOCIAL_PLATFORM_HOST_PARTS = [
+    'twitter\\.com', 'x\\.com', 'linkedin\\.com', 'instagram\\.com', 'facebook\\.com',
+    'threads\\.(?:net|com)', 'bsky\\.app', 'tiktok\\.com', 'youtube\\.com', 'mastodon\\.[a-z]+',
+  ];
+  const CREATOR_PLATFORM_HOST_PARTS = [
+    'youtu\\.be', 'substack\\.com', 'patreon\\.com', 'gumroad\\.com', 'ko-fi\\.com',
+    'buymeacoffee\\.com', 'twitch\\.tv', 'pinterest\\.com', 't\\.me', 'discord\\.(?:gg|com)', 'medium\\.com',
+  ];
+  const buildHostSuffixRe = (parts) => new RegExp('(?:^|\\.)(?:' + parts.join('|') + ')$', 'i');
   // (2) 共用主機平台：子網域各是不同作者的站（foo.substack.com 與 bar.substack.com
   //     沒有關係），「主網域品牌段相同＝同一家媒體」在這裡不成立。urlIsSameSiteArticle
   //     的 brand 政策遇到任一端落在這些尾碼下，就退回 hostname 完全相等。
@@ -1442,13 +1460,16 @@
   function headingOtherPageLinkShare(el, sameSiteOnly) {
     const total = norm(el.textContent).length;
     if (!total) return 0;
-    const normPath = p => ((p || '').replace(/\/+$/, '') || '/');
     let linked = 0;
     for (const a of el.querySelectorAll('a[href]')) {
       let u;
       try { u = new URL(a.getAttribute('href'), location.href); } catch (_) { continue; }
-      if (u.origin === location.origin && normPath(u.pathname) === normPath(location.pathname)) continue;
-      if (sameSiteOnly && u.hostname !== location.hostname) continue;
+      if (isSamePageUrl(u, { sameOriginOnly: true })) continue;
+      // review 2026-12-03 A1-06：同站判定走入口、政策明寫 host。報告建議改成 brand（與同流程的
+      // isTeaserCardShape 一致），試作後撤回：公司部落格的產品盤點文每節標題連到自家商店
+      //（blog.example.com → shop.example.com，同品牌不同主機）會被當成推薦卡片牆整區藏掉
+      //（v2526-B 的盤點文反例）。這裡的方向是「命中＝多清」，維持較嚴的 host
+      if (sameSiteOnly && !urlIsSameSiteArticle(u, 'host')) continue;
       linked += norm(a.textContent).length;
     }
     return linked / total;
@@ -1534,15 +1555,54 @@
 
   // 留言標籤（「留言」「留言 2」「留言（全數更新）」「2 則留言」「Comments (12)」）：既是留言區
   // 的標題，也是作者列裡的留言數 chip
-  const COMMENT_COUNT_LABEL_RE = /^(?:\d+\s*[則條個]?\s*(?:回應|回覆|留言|評論)|\d+\s+(?:comments?|responses?|replies)|(?:回應|回覆|留言|評論|댓글|コメント|comments?)\s*(?:\d+|[（(][^)）]*[)）])?)$/i;
-  // el 之前是否已有主文段落（>= 100 權重、未被藏的 <p>）——分辨「標題下的作者列」與
-  // 「文末的卡片」
+  // review 2026-12-03 A1-07：詞表與 NOISE_HEADING_TEXT_RE 的留言分支是同一份事實（那邊是一條
+  // 大 regex 的字面分支，這裡由陣列組）。原本這裡的「名詞在前」分支少了 responses／replies／
+  // discussion：「Responses (3)」命中雜訊標題卻拿不到留言區加寬，只藏掉標題、留言全留著。
+  // 兩邊逐詞對齊由 review-1203-b4.spec.js forcing；加新詞兩邊都要加
+  const COMMENT_LABEL_NOUNS_CJK = ['回應', '回覆', '留言', '評論'];            // 可接在數字後面（「2 則留言」）
+  const COMMENT_LABEL_NOUNS_CJK_BARE = ['댓글', 'コメント'];                    // 只有名詞在前的寫法
+  const COMMENT_LABEL_NOUNS_EN = ['comments?', 'responses?', 'replies'];        // 「12 Comments」「Comments (12)」
+  const COMMENT_LABEL_NOUNS_EN_BARE = ['discussion'];                           // 只有名詞在前（「Discussion (4)」）
+  const COMMENT_COUNT_LABEL_RE = new RegExp('^(?:' +
+    '\\d+\\s*[則條個]?\\s*(?:' + COMMENT_LABEL_NOUNS_CJK.join('|') + ')' +
+    '|\\d+\\s+(?:' + COMMENT_LABEL_NOUNS_EN.join('|') + ')' +
+    '|(?:' + COMMENT_LABEL_NOUNS_CJK.concat(COMMENT_LABEL_NOUNS_CJK_BARE, COMMENT_LABEL_NOUNS_EN, COMMENT_LABEL_NOUNS_EN_BARE).join('|') + ')' +
+      '\\s*(?:\\d+|[（(][^)）]*[)）])?' +
+    ')$', 'i');
+  // review 2026-12-03 A1-03：「這個 <p> 是不是主文段落」的單一入口。原本五處各寫一份、長度
+  // 量法與排除條件都不同（mainParagraphPrecedes 不排除圖說／引言裡的段落、也不看站方有沒有
+  // 藏；TitleEcho 用 raw 80；…）。mainTextLen 只統一了「怎麼量長度」，這裡統一「哪些段落算數」：
+  //   - 長度：CJK 權重 >= opts.min（預設 100）
+  //   - 不在清單項、圖與圖說、引言、表格、側欄裡
+  //   - 不在主文裡另一個巢狀外殼（article／footer／nav）裡——文末推薦卡的摘要段不是主文；
+  //     opts.ref 自己也在那個外殼裡時不排除（問的是同一張卡片裡的相對位置）
+  //   - 沒被 JRead 藏、也沒被站方藏（display／visibility，沿祖先鏈到 articleEl）
+  // 沒收進來的：tailBoundary 那份「p, li 單段 >= 100 或累計 >= 300」是累計量、問的不是單一段落
+  const BODY_PARAGRAPH_EXCLUDE_SEL = 'li, figure, figcaption, blockquote, table, aside';
+  function isBodyParagraph(p, articleEl, opts) {
+    const o = opts || {};
+    if (!p || mainTextLen(norm(p.textContent)) < (o.min === undefined ? 100 : o.min)) return false;
+    const ex = p.closest(BODY_PARAGRAPH_EXCLUDE_SEL);
+    if (ex && ex !== articleEl && articleEl.contains(ex)) return false;
+    const shell = p.closest('article, footer, nav');
+    if (shell && shell !== articleEl && articleEl.contains(shell) && !(o.ref && shell.contains(o.ref))) return false;
+    return isRenderedInChain(p, NS.SITE_HIDDEN_SIGNALS.TEXT, articleEl, true);
+  }
+  function firstBodyParagraph(articleEl, opts) {
+    const skip = opts && opts.skip;
+    for (const p of articleEl.querySelectorAll('p')) {
+      if (p !== skip && isBodyParagraph(p, articleEl, opts)) return p;
+    }
+    return null;
+  }
+  // el 之前是否已有主文段落（isBodyParagraph）——分辨「標題下的作者列」與「文末的卡片」。
+  // A1-03：原本副標 <p>、首圖 <figcaption><p> 長圖說排在作者列之前也被算成主文，作者列保護
+  // 失效、帶留言數 chip 的作者列整列被當留言區藏掉；站方 display:none 的長 <p> 也算
   function mainParagraphPrecedes(el, articleEl) {
     for (const para of articleEl.querySelectorAll('p')) {
       if (el.contains(para)) continue;
       if (!(el.compareDocumentPosition(para) & 2 /* DOCUMENT_POSITION_PRECEDING */)) return false;
-      if (para.closest('[data-jread-hidden="1"]')) continue;
-      if (mainTextLen(norm(para.textContent)) >= 100) return true;
+      if (isBodyParagraph(para, articleEl, { ref: el })) return true;
     }
     return false;
   }
@@ -1585,14 +1645,13 @@
         : mainTextLen(norm(Array.from(para.childNodes).filter(n => n.nodeType === 3).map(n => n.textContent).join('')));
       if (len >= 100 && ++longs > 1) return false;
     }
-    const normPath = p => ((p || '').replace(/\/+$/, '') || '/');
     for (const a of el.querySelectorAll('a[href]')) {
       if (h.contains(a) || a.contains(h)) continue;
       if (norm(a.textContent).length < SINGLE_TEASER_TITLE_MIN) continue;
       if (a.querySelector('p')) continue;
       let u;
       try { u = new URL(a.getAttribute('href'), location.href); } catch (_) { continue; }
-      if (u.origin === location.origin && normPath(u.pathname) === normPath(location.pathname)) continue;
+      if (isSamePageUrl(u, { sameOriginOnly: true })) continue;
       return true;
     }
     return false;
@@ -2385,15 +2444,7 @@
   // h1 放在 display:none 的行動版區塊，看得到的標題是疊圖層裡的 span——拿 sr-only h1 當標題
   // 會把真正的標題當重複藏掉）；有版面時再要求畫面尺寸 > 2px（clip 成 1px 的 sr-only）
   function titleEchoTitleVisible(el) {
-    if (el.closest('[data-jread-hidden="1"]')) return false;
-    const win = el.ownerDocument && el.ownerDocument.defaultView;
-    if (win && win.getComputedStyle) {
-      for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-        let cs;
-        try { cs = win.getComputedStyle(n); } catch (_) { cs = null; }
-        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
-      }
-    }
+    if (!isRenderedInChain(el, NS.SITE_HIDDEN_SIGNALS.HEADING)) return false;
     if (ctaIconHasLayout(el)) {
       const r = el.getBoundingClientRect();
       if (r.width <= 2 || r.height <= 2) return false;
@@ -2425,18 +2476,30 @@
     const keys = titleEchoTitleKeys(articleEl);
     if (!keys.size) return;
     // 第一段長內文：之後的區塊不算「標題下方」
-    let firstBody = null;
-    for (const p of articleEl.querySelectorAll('p')) {
-      if (p.closest('[data-jread-hidden="1"], table, figure, aside')) continue;
-      if (norm(p.textContent || '').length >= 80) { firstBody = p; break; }
+    // A1-03／A1-04：走單一入口（門檻 80 維持、量法改 CJK 權重——原本 raw 80，中文頁段落都在
+    // 50–79 字時找不到）；沒有 <p> 的頁退到段落 div。兩種都找不到＝不知道「標題下方」到哪
+    // 為止，整條不跑——原本退成整篇，內文裡等於標題的 <span>、<td>、小標 <div> 全被挖掉
+    let firstBody = firstBodyParagraph(articleEl, { min: 80 });
+    if (!firstBody) {
+      for (const d of articleEl.querySelectorAll('div')) {
+        if (isProseParagraphDiv(d, 80) && isRenderedInChain(d, NS.SITE_HIDDEN_SIGNALS.TEXT, articleEl, true)) { firstBody = d; break; }
+      }
     }
-    const before = (el) => !firstBody || !!(el.compareDocumentPosition(firstBody) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (!firstBody) return;
+    const before = (el) => !!(el.compareDocumentPosition(firstBody) & Node.DOCUMENT_POSITION_FOLLOWING);
+    // A1-04：句子裡的行內元素不是表頭——父層扣掉它還有別的字就不算
+    const inlineInSentence = (el) => {
+      if (el.tagName !== 'SPAN') return false;
+      const par = el.parentElement;
+      return !!par && norm(par.textContent || '').length > norm(el.textContent || '').length;
+    };
     const BAD_SEL = 'img, picture, video, iframe, svg, figure, table, h1, h2, h3, h4, h5, h6, a, [data-jread-title-clone], [data-jread-injected-title]';
     const done = new Set();
     for (const el of articleEl.querySelectorAll('caption, th, td, div, p, span')) {
       if (!before(el)) break;
       if (el.closest('[data-jread-hidden="1"], h1, h2, h3, h4, h5, h6, a, [data-jread-title-clone], [data-jread-injected-title], [data-jread-promoted-outside]')) continue;
       if (el.querySelector(BAD_SEL)) continue;
+      if (inlineInSentence(el)) continue;
       const first = titleEchoFirstLine(el);
       if (!first || !keys.has(NS.titleKey(normTitle(first)))) continue;
       const cap = first.length + TITLE_ECHO_MAX_EXTRA;
@@ -3942,6 +4005,25 @@
   function isSiteHiddenWithin(el, root) {
     return NS.isSiteHiddenInChain(el, NS.SITE_HIDDEN_SIGNALS.HEADING,
       { stop: root, includeStop: true, skipOwnHidden: true });
+  }
+
+  // review 2026-12-03 A1-05／A2-03：「這個元素有沒有畫出來」的單一入口。v2.5.1 把站方隱藏
+  // 判定收到 NS.isSiteHiddenInChain 之後，又有七條規則各寫一個逐層 getComputedStyle 的迴圈
+  //（titleEchoTitleVisible、cardHasRenderedBylineFor 的 rendered、narrowCellClass 的 shownIn、
+  // titleAnchorIsRendered、isNavThumbButton、vthumbIsShown、elementIsShown），訊號各不相同、
+  // 有兩份只看元素自己。全部改問這一支，差異用參數表達：
+  //   signals      NS.SITE_HIDDEN_SIGNALS 其中一組（標題／作者類用 HEADING：含 sr-only 與
+  //                visibility:collapse；一般元素用 TEXT＝display＋visibility；只認 display 用 DISPLAY）
+  //   stop         往上看到這個祖先為止（沒給＝到頂）；includeStop＝stop 自己也看
+  // JRead 自己藏的（data-jread-hidden，同一段範圍內）也算沒畫出來。
+  // 這條驗：祖先鏈上的樣式藏法。不驗：尺寸、是否被別的元素蓋住、是否在畫面外。
+  function isRenderedInChain(el, signals, stop, includeStop) {
+    if (!el || !el.closest) return false;
+    const own = el.closest('[data-jread-hidden="1"]');
+    if (own && (!stop || (own === stop ? !!includeStop : stop.contains(own)))) return false;
+    const win = el.ownerDocument && el.ownerDocument.defaultView;
+    return !NS.isSiteHiddenInChain(el, signals || NS.SITE_HIDDEN_SIGNALS.TEXT,
+      { stop: stop || null, includeStop: !!includeStop, win: win || undefined });
   }
 
   // v1.8.6：第一層（class/id title token）整層落空時的第二層候選來源。
@@ -6392,20 +6474,9 @@
     const prefixM = foldZhVariants(bylineText).match(SIBLING_BYLINE_PREFIX_RE);
     const name = norm(prefixM ? bylineText.slice(prefixM[0].length) : bylineText).toLowerCase();
     if (NS.cjkWeightedLen(name) < 4) return false;
-    const rendered = (el) => {
-      for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
-        if (n.dataset && n.dataset.jreadHidden === '1') return false;
-        const cs = window.getComputedStyle(n);
-        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) return false;
-        if (n === articleEl) break;
-      }
-      return true;
-    };
-    let firstBody = null;
-    for (const p of articleEl.querySelectorAll('p')) {
-      if (p === hiddenP || NS.cjkWeightedLen(norm(p.textContent)) < SIBLING_BYLINE_BODY_P_WEIGHT) continue;
-      if (rendered(p)) { firstBody = p; break; }
-    }
+    // HEADING 訊號：含 sr-only——給螢幕閱讀器的「By Jane Doe」不算卡片已有作者列（A1-05）
+    const rendered = (el) => isRenderedInChain(el, NS.SITE_HIDDEN_SIGNALS.HEADING, articleEl, true);
+    const firstBody = firstBodyParagraph(articleEl, { min: SIBLING_BYLINE_BODY_P_WEIGHT, skip: hiddenP }); // A1-03
     // 用 TreeWalker 依文件順序走、碰到第一個主文段落就停——不走 clean() 的全元素快取
     //（這條跑在搬移類規則之後，快取可能是舊的），也不必為了開頭幾個元素建整份清單
     const walker = document.createTreeWalker(articleEl, NodeFilter.SHOW_ELEMENT);
@@ -6491,9 +6562,38 @@
   //             SUFFIXES）時退回 hostname 相等（去 www.）：合成頁真 Chromium 實證
   //             alice.substack.com 文中「Further reading:」列三篇別人的 substack，
   //             品牌段都是 substack → 整份參考清單被當同站推薦藏掉
-  // 三種都要求 pathname 與本頁不同（本頁自連結不是「他篇」）。
+  // 三種都要求不是本頁自連結（本頁自連結不是「他篇」）。
+  //
+  // review 2026-12-03 A1-06：「本頁自連結」原本三處各寫一份、定義不同（這裡是 pathname 逐字
+  // 相等、不看 origin；headingOtherPageLinkShare 與 isSingleTeaserCard 是 origin 相同＋去尾
+  // 斜線的 pathname 相同）。收成 isSamePageUrl：
+  //   - pathname 去尾斜線後相同才可能是本頁
+  //   - 本頁網址帶 query、而且連結與本頁同 origin 時，query（去掉追蹤參數）也要相同——
+  //     以 query 分頁的站（/?p=123、/article.php?id=5）每篇文章的 pathname 都一樣，只比
+  //     pathname 會把所有同站文章當成本頁，推薦卡、標題連結群的判定全部不啟動
+  //   - 本頁沒有 query 時不看連結的 query（/a?share=x、/a?replytocom=3 仍是本頁）
+  //   - opts.sameOriginOnly：不同 origin 一律不算本頁（兩個呼叫端原本的定義）；入口這邊
+  //     維持「別的 host 上同一個 pathname 也當本頁」（bbc.com ↔ bbc.co.uk 同一篇）
+  const TRACKING_QUERY_KEY_RE = /^(?:utm_[a-z_]+|fbclid|gclid|mc_[a-z]+|ref|ref_src|source)$/i;
+  function comparableQuery(search) {
+    let sp;
+    try { sp = new URLSearchParams(search || ''); } catch (_) { return String(search || ''); }
+    const pairs = [];
+    sp.forEach((v, k) => { if (!TRACKING_QUERY_KEY_RE.test(k)) pairs.push(k + '=' + v); });
+    return pairs.sort().join('&');
+  }
+  function normUrlPath(p) { return (p || '').replace(/\/+$/, '') || '/'; }
+  function isSamePageUrl(u, opts) {
+    if (!u) return false;
+    const sameOrigin = u.origin === location.origin;
+    if (!sameOrigin && opts && opts.sameOriginOnly) return false;
+    if (normUrlPath(u.pathname) !== normUrlPath(location.pathname)) return false;
+    if (!sameOrigin) return true;
+    const here = comparableQuery(location.search);
+    return !here || here === comparableQuery(u.search);
+  }
   function urlIsSameSiteArticle(u, policy) {
-    if (!u || u.pathname === location.pathname) return false;
+    if (!u || isSamePageUrl(u)) return false;
     if (policy === 'origin') return u.origin === location.origin;
     if (policy === 'host') return u.hostname === location.hostname;
     if (!/^https?:$/.test(u.protocol)) return false;
@@ -6675,12 +6775,7 @@
     let before = false, after = false;
     for (const p of articleEl.querySelectorAll('p')) {
       if (el.contains(p)) continue;
-      if (mainTextLen(norm(p.textContent)) < 100) continue;
-      if (p.closest('li, figure, blockquote, table')) continue;
-      if (p.closest('[data-jread-hidden="1"]')) continue;
-      // 巢狀卡片（文末推薦卡的摘要段）、側欄、頁尾、導覽裡的段落不是主文段落
-      const shell = p.closest('article, aside, footer, nav');
-      if (shell && shell !== articleEl && !shell.contains(el) && articleEl.contains(shell)) continue;
+      if (!isBodyParagraph(p, articleEl, { ref: el })) continue; // A1-03：單一入口
       if (el.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING) { after = true; if (before) return true; }
       else { before = true; if (after) return true; }
     }
@@ -7059,13 +7154,14 @@
   function headingHasSelfLinkPermalink(h) {
     if (!h || !h.querySelectorAll) return false;
     if (h.closest && h.closest('a')) return false; // 卡片連結式標題（推薦卡）排除
-    const normPath = p => ((p || '').replace(/\/+$/, '') || '/');
+    // 這裡問的是「permalink 慣例的自連結」（比 isSamePageUrl 嚴：不可帶 query／hash），
+    // 另一份事實；路徑正規化共用 normUrlPath
     for (const a of h.querySelectorAll('a[href]')) {
       let u;
       try { u = new URL(a.getAttribute('href'), location.href); } catch (_) { continue; }
       if (u.origin !== location.origin) continue;
       if (u.hash || u.search) continue;
-      if (normPath(u.pathname) === normPath(location.pathname)) return true;
+      if (normUrlPath(u.pathname) === normUrlPath(location.pathname)) return true;
     }
     return false;
   }
@@ -8425,13 +8521,7 @@
     // 這條擋成一般格子、塌欄後一人一行（Jimmy 2026-11-27 裁定恢復橫排）
     if (norm(c.textContent).length > 0) {
       if (c.querySelectorAll) {
-        const shownIn = (b) => {
-          for (let e = b; e && e !== c; e = e.parentElement) {
-            if (e.dataset && e.dataset.jreadHidden === '1') return false;
-            if (window.getComputedStyle(e).display === 'none') return false;
-          }
-          return true;
-        };
+        const shownIn = (b) => isRenderedInChain(b, NS.SITE_HIDDEN_SIGNALS.DISPLAY, c, false);
         for (const b of c.querySelectorAll('img, picture, video, h1, h2, h3, h4, h5, h6, p, ul, ol')) {
           if (shownIn(b)) return null;
         }
@@ -9233,7 +9323,9 @@
               const ir = im.getBoundingClientRect();
               if (ir.width >= 150) { hasContentImg = true; break; }
             }
-            return { ratio: r.width / cw, hasContentImg, textLen: norm(c.textContent).length };
+            // review 2026-12-03 A3-04：文字欄「夠長」改看 CJK 權重（中文副標加作者列常在 40–70
+            // 字，raw 80 過不了 → 不塌成單欄，首圖縮在左半、副標擠在右側窄欄）
+            return { ratio: r.width / cw, hasContentImg, textLen: NS.cjkWeightedLen(norm(c.textContent)) };
           });
           const bothCols = stats2.every(s => s.ratio >= 0.3 && s.ratio <= 0.7);
           const mediaCol = stats2.find(s => s.hasContentImg);
@@ -11170,13 +11262,8 @@
   // visibility:hidden，也沒被 hide）。findPreTitleAnchor 的退路會給「藏在行動版殼裡的 h1」
   // （SEO 用的 sr-only 標題），搬動或以它為界清東西都會出錯
   function titleAnchorIsRendered(anchor, articleEl) {
-    for (let n = anchor; n && n !== articleEl; n = n.parentElement) {
-      if (n.dataset && n.dataset.jreadHidden === '1') return false;
-      let cs;
-      try { cs = window.getComputedStyle(n); } catch (_) { return false; }
-      if (!cs || cs.display === 'none' || cs.visibility === 'hidden') return false;
-    }
-    return true;
+    // HEADING 訊號：clip／1px 的 sr-only 標題也算沒畫出來（原本只認 display／visibility，A2-03）
+    return isRenderedInChain(anchor, NS.SITE_HIDDEN_SIGNALS.HEADING, articleEl, false);
   }
   // v3.7.13：標題下單獨的 # 標籤（toss.tech 標題下一顆非連結的 `<span>#Frontend</span>`）。
   // Jimmy 2026-11-28 裁定（選 A）：比照 v1.0.17 分類 chip（hideBylineCategoryChips），清掉
@@ -11511,19 +11598,13 @@
     const ids = String((btn.getAttribute && btn.getAttribute('aria-controls')) || '').split(/\s+/).filter(Boolean);
     if (!ids.length) return false;
     const doc = btn.ownerDocument;
-    const win = doc && doc.defaultView;
     for (const id of ids) {
       const t = doc.getElementById(id);
       if (!t || t === btn || t.contains(btn) || btn.contains(t)) continue;
       if (!t.querySelector('img, picture, video')) continue;
-      let shown = true;
-      for (let n = t; n && n.nodeType === 1; n = n.parentElement) {
-        if (n.hidden || (n.dataset && n.dataset.jreadHidden === '1')) { shown = false; break; }
-        let cs = null;
-        try { cs = win && win.getComputedStyle ? win.getComputedStyle(n) : null; } catch (_) { cs = null; }
-        if (cs && cs.display === 'none') { shown = false; break; }
-      }
-      if (shown) return true;
+      // hidden 屬性另外看：站方樣式把 [hidden] 蓋成看得到的時候仍當收合中
+      if (t.closest('[hidden]')) continue;
+      if (isRenderedInChain(t, NS.SITE_HIDDEN_SIGNALS.DISPLAY)) return true;
     }
     return false;
   }
@@ -13248,7 +13329,13 @@
         // 主文圖說 inline link 跳過（合法）
         if (a.closest && a.closest('figcaption')) continue;
         const text = norm(a.textContent || '');
-        if (text.length < 20) continue;
+        // review 2026-12-03 A3-04：門檻按拉丁字元校準，中文影片標題常不到 20 字（「小賈斯汀
+        // 回答網路上最常搜尋的問題」16 字，這條規則當初的實案就是 GQ Taiwan）。改看 CJK 權重；
+        // 但只靠權重過門檻的那一段（raw 不到 20）另外要求連到同站別頁——中文圖片出處
+        //「圖片來源：路透社／達志影像」13 字也過權重 20，出處連結連站外或不連別篇，插播的
+        // 標題連結連到同站另一支影片
+        if (NS.cjkWeightedLen(text) < 20) continue;
+        if (text.length < 20 && !isSameSiteArticleLink(a)) continue;
         hasInterludeLink = true;
         break;
       }
@@ -13565,7 +13652,7 @@
   //   - 所在的父元素扣掉所有連結後沒有其他文字（標點不算）——內文句子裡提到
   //     「@某人」的連結（父元素是有散文的段落）不動
   // 只藏那一條連結，同一列的作者名連結不受影響。
-  const SOCIAL_PROFILE_HOST_RE = /(^|\.)(twitter\.com|x\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.(net|com)|bsky\.app|tiktok\.com|youtube\.com|mastodon\.[a-z]+)$/i;
+  const SOCIAL_PROFILE_HOST_RE = buildHostSuffixRe(SOCIAL_PLATFORM_HOST_PARTS); // 清單在檔頭規則表 (3)
   function hideSocialHandleLinks(articleEl, hidden) {
     for (const a of articleEl.querySelectorAll('a[href]')) {
       if (a.dataset && a.dataset.jreadHidden === '1') continue;
@@ -13601,7 +13688,7 @@
   //   - 扣掉連結後只剩分隔符與一句引言（權重 ≤ 40；「Follow me:」「追蹤我：」）
   //   - 在文末：前面的內文字數占全文 60% 以上（頁首的同型列不動）
   // 頁首那段混了 Amazon 連結（不是社群平台），本來就不中
-  const FOLLOW_ROW_HOST_RE = /(^|\.)(twitter\.com|x\.com|linkedin\.com|instagram\.com|facebook\.com|threads\.(net|com)|bsky\.app|tiktok\.com|youtube\.com|youtu\.be|mastodon\.[a-z]+|substack\.com|patreon\.com|gumroad\.com|ko-fi\.com|buymeacoffee\.com|twitch\.tv|pinterest\.com|t\.me|discord\.(gg|com)|medium\.com)$/i;
+  const FOLLOW_ROW_HOST_RE = buildHostSuffixRe(SOCIAL_PLATFORM_HOST_PARTS.concat(CREATOR_PLATFORM_HOST_PARTS)); // 清單在檔頭規則表 (3)
   const FOLLOW_ROW_MIN_LINKS = 3;
   const FOLLOW_ROW_LEAD_MAX_WEIGHT = 40;
   const FOLLOW_ROW_TAIL_SHARE = 0.6;
@@ -15063,12 +15150,8 @@
   const VTHUMB_MEDIA_SEL = 'img, picture, video, iframe, canvas, svg, object, embed';
   const VTHUMB_LIVE_SEL = 'video, iframe, object, embed, input, select, textarea, button, [role="button"]';
   function vthumbIsShown(el) {
-    if (!el || (el.dataset && el.dataset.jreadHidden === '1')) return false;
-    if (el.closest && el.closest('[data-jread-hidden="1"]')) return false;
-    let cs;
-    try { cs = window.getComputedStyle(el); } catch (_) { return false; }
-    if (!cs || cs.display === 'none' || cs.visibility === 'hidden') return false;
-    return true;
+    // 原本只看元素自己的 computed；改沿祖先鏈（外層被站方藏起來的媒體不算看得到，A2-03）
+    return isRenderedInChain(el, NS.SITE_HIDDEN_SIGNALS.TEXT);
   }
   function vthumbOtherVisibleMedia(outer, inner) {
     for (const m of outer.querySelectorAll(VTHUMB_MEDIA_SEL)) {
@@ -16467,10 +16550,9 @@
   }
 
   function elementIsShown(el) {
-    if (el.dataset && el.dataset.jreadHidden === '1') return false;
-    let cs;
-    try { cs = window.getComputedStyle(el); } catch (_) { return false; }
-    return !!cs && cs.display !== 'none' && cs.visibility !== 'hidden';
+    // 原本只看元素自己：embed 的 iframe 自己 display:block、外層被站方 display:none 時仍被當成
+    // 「live embed 已顯示」，fallback 圖被釘死（A2-03）。改沿祖先鏈
+    return isRenderedInChain(el, NS.SITE_HIDDEN_SIGNALS.TEXT);
   }
 
   function dynamicImgIsEmbedFallback(img, articleEl) {
@@ -17335,6 +17417,30 @@
           }
         }
       }
+      // v1.7.55：relocate* 搬進／搬動的原件插回原本的 parent / nextSibling（非 hide 還原路徑）。
+      // 原 parent 已被站方 JS 換掉（SPA 重繪）時放棄搬回，維持現狀不丟例外。
+      // review 2026-12-03 A2-04：一律照寫入的反序還原。每筆記的是「搬走當下的 nextSibling」，
+      // 後搬的元素若以先搬來的元素當 next（relocateOutsideArticleDateline 把 <time> 插到 h1
+      // 後面 → relocateTitleBeforeMetaPreamble 搬 h1 時記下的 next 就是那顆 <time>），正向還原
+      // 會先把 <time> 送回主文外、標題找不到 next 而被接到原 parent 最後面
+      if (Array.isArray(hiddenEls)) {
+        for (let ri = hiddenEls.length - 1; ri >= 0; ri--) {
+          const item = hiddenEls[ri];
+          if (!item || !item.el || !item.__relocated) continue;
+          const { parent, next } = item.__relocated;
+          if (item.el.removeAttribute) {
+            item.el.removeAttribute('data-jread-relocated-header');
+            item.el.removeAttribute('data-jread-relocated-trailing');
+            item.el.removeAttribute('data-jread-relocated-dateline');
+            item.el.removeAttribute('data-jread-relocated-title');
+          }
+          try {
+            if (parent && parent.isConnected) {
+              parent.insertBefore(item.el, (next && next.parentNode === parent) ? next : null);
+            }
+          } catch (_) { /* detached：維持現狀 */ }
+        }
+      }
       if (Array.isArray(hiddenEls)) {
         for (const item of hiddenEls) {
           if (!item || !item.el) continue;
@@ -17349,22 +17455,8 @@
             if (item.el.parentNode) item.el.parentNode.removeChild(item.el);
             continue;
           }
-          // v1.7.55：relocateOutsideArticleHeaderBlock 搬進 articleEl 的原件——
-          // 插回原本的 parent / nextSibling（非 hide 還原路徑）。原 parent 已被
-          // 站方 JS 換掉（SPA 重繪）時放棄搬回，維持現狀不丟例外。
-          if (item.__relocated) {
-            const { parent, next } = item.__relocated;
-            if (item.el.removeAttribute) item.el.removeAttribute('data-jread-relocated-header');
-            if (item.el.removeAttribute) item.el.removeAttribute('data-jread-relocated-trailing');
-            if (item.el.removeAttribute) item.el.removeAttribute('data-jread-relocated-dateline');
-            if (item.el.removeAttribute) item.el.removeAttribute('data-jread-relocated-title');
-            try {
-              if (parent && parent.isConnected) {
-                parent.insertBefore(item.el, (next && next.parentNode === parent) ? next : null);
-              }
-            } catch (_) { /* detached：維持現狀 */ }
-            continue;
-          }
+          // 搬移紀錄已在上面的反序迴圈還原（review 2026-12-03 A2-04）
+          if (item.__relocated) continue;
           // v1.7.63：expandCollapsedSections 攤開的原生 <details>——還原成
           // 站方原本的收合狀態（`open` 是屬性不是樣式，非 hide 還原路徑）
           if (item.__reopened) {

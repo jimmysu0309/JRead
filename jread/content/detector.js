@@ -1103,6 +1103,10 @@
       }
     }
     // B. 扣掉留言串後沒有文章
+    // review 2026-12-03 B3-05：兩個長度都用 CJK 權重（原本 raw）。門檻的方向是「剩下不到 200
+    // 就整頁放棄」：200 個拉丁字元是兩三句話，200 個中文字是一篇完整的短文——中文短文＋
+    // 3 則以上留言在同一個容器時整頁進不了閱讀模式、留言少於 3 則卻進得去
+    const weightedLen = (el) => NS.cjkWeightedLen(scoredText(el));
     let threadLen = 0;
     const walk = (el) => {
       for (const kid of el.children) {
@@ -1112,14 +1116,14 @@
             if (isThreadBlock(d)) items += 1;
             if (items >= THREAD_REPEAT_MIN) break;
           }
-          if (items >= THREAD_REPEAT_MIN) { threadLen += scoredTextLen(kid); continue; }
+          if (items >= THREAD_REPEAT_MIN) { threadLen += weightedLen(kid); continue; }
         }
         walk(kid);
       }
     };
     walk(articleEl);
     if (threadLen < MIN_TEXT_LEN) return false;
-    return scoredTextLen(articleEl) - threadLen < MIN_TEXT_LEN;
+    return weightedLen(articleEl) - threadLen < MIN_TEXT_LEN;
   }
 
   // ---- 主文容器 promote：保留文章標題 -----------------------------------

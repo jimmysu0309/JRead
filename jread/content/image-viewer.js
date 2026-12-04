@@ -248,7 +248,6 @@
   var stage = null;
   var imgEl = null;
   var preloader = null;
-  var closeTimer = null;
   var savedScroll = null;
   var touch = null; // { x, y, dx, dy, vertical: null|true|false }
   var zoom = { s: 1, tx: 0, ty: 0 };  // 目前圖片的縮放 / 位移（v3.2.9）
@@ -608,7 +607,6 @@
     if (sv && (window.scrollX !== sv.x || window.scrollY !== sv.y)) {
       try { window.scrollTo(sv.x, sv.y); } catch (_) { /* noop */ }
     }
-    if (closeTimer) { clearTimeout(closeTimer); closeTimer = null; }
     var reduce = false;
     try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (_) { /* noop */ }
     if (immediate || reduce || !st) { teardown(h); return; }
