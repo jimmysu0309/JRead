@@ -694,8 +694,21 @@
       function getThumbs(account) {
         const prefix = account + '|';
         const p = (async () => {
-          const tx = db.transaction([STORE_IMAGES], 'readonly');
-          const rows = await reqToPromise(tx.objectStore(STORE_IMAGES).getAll());
+          // review 2026-12-03 D-13：原本 getAll() 把整個 store（含每篇的內文圖本體）讀出來只為了挑縮圖。
+          // 改成先只讀這個帳號的鍵（不帶圖片本體），挑出縮圖那幾筆再逐筆取。鍵＝`帳號|文章 id|` ＋ 網址，
+          // 縮圖的網址以 THUMB_PREFIX 開頭，所以鍵裡有 `|thumb|`；內文圖網址剛好含這串的會多取一筆，
+          // 下面照舊用 r.url 的前綴濾掉。不加索引：加索引要升資料庫版本，別的分頁開著時升級會被擋住、
+          // 這個分頁整個離線快取就不能用
+          const store = db.transaction([STORE_IMAGES], 'readonly').objectStore(STORE_IMAGES);
+          const marker = '|' + THUMB_PREFIX;
+          let rows;
+          if (typeof store.getAllKeys === 'function' && global.IDBKeyRange && typeof global.IDBKeyRange.bound === 'function') {
+            const keys = await reqToPromise(store.getAllKeys(global.IDBKeyRange.bound(prefix, prefix + '\uffff')));
+            rows = await Promise.all((keys || []).filter((k) => typeof k === 'string' && k.indexOf(marker) > 0)
+              .map((k) => reqToPromise(store.get(k))));
+          } else {
+            rows = await reqToPromise(store.getAll());   // 沒有 getAllKeys / IDBKeyRange 的環境照舊
+          }
           const out = new Map();
           for (const r of rows || []) {
             if (!r || !r.blob || typeof r.url !== 'string' || r.url.indexOf(THUMB_PREFIX) !== 0) continue;
