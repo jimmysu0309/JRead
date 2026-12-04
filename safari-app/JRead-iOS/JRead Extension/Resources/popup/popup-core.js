@@ -1630,7 +1630,9 @@
 
   // 建立重點。回 { ok:true, id } / { ok:false, error }：NOT_FOUND（400，文字對不上
   // 原文）/ AUTH / RATE_LIMIT / TIMEOUT / NETWORK / HTTP / NO_TOKEN / NO_ID / EMPTY
-  async function createReaderHighlight({ token, base, parentId, content, fetchImpl, timeoutMs } = {}) {
+  // occurrence / occurrenceTotal（review 2026-12-03 E-11）：同一段字在文章裡出現好幾次時，畫的是第幾處（從 0 起算）
+  // 與一共幾處。只有 JReader 認得這兩個欄位，呼叫端只在 JReader 服務時給；回應的 position 是伺服器定位到的字元位置
+  async function createReaderHighlight({ token, base, parentId, content, occurrence, occurrenceTotal, fetchImpl, timeoutMs } = {}) {
     const r = await readwiseRequest({
       token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS,
       precheck: () => {
@@ -1639,7 +1641,9 @@
         return null;
       },
       url: apiUrl(base, '/api/v3/save/'), method: 'POST',
-      body: () => ({ parent_id: parentId.trim(), content, saved_using: 'JRead' })
+      body: () => Object.assign({ parent_id: parentId.trim(), content, saved_using: 'JRead' },
+        Number.isInteger(occurrence) && occurrence >= 0 && Number.isInteger(occurrenceTotal) && occurrenceTotal > 1
+          ? { occurrence, occurrence_total: occurrenceTotal } : {})
     });
     if (r.result) return r.result;
     const res = r.res;
@@ -1648,7 +1652,7 @@
     let data = null;
     try { data = await res.json(); } catch (_) { /* 非 JSON */ }
     if (!data || !data.id) return { ok: false, status: res.status, error: 'HTTP' };
-    return { ok: true, status: res.status, id: String(data.id) };
+    return Object.assign({ ok: true, status: res.status, id: String(data.id) }, typeof data.position === 'number' ? { position: data.position } : {});
   }
 
   // 刪除重點（也適用一般文件，JReader 只拿來刪重點）。404 = 已經不在（別處刪過 /

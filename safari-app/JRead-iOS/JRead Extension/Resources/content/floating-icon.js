@@ -440,6 +440,14 @@
     for (const k of Object.keys(vars)) if (vars[k]) host.style.setProperty(k, vars[k]);
   }
   if (ARTICLE_GEAR) window.addEventListener('jread:chrome', refreshInfoFab);
+  // v3.17.10：換主題／切設定檔後重讀文章頁圓鈕配色（Jimmy 2026-12-05「切換 theme 時 icon 的底色不會立刻更換，
+  // 必須切換隱藏 icon 一次」）。原本只在圓鈕重新顯示（jread:chrome）與開選單時重讀，圓鈕開著時換主題就停在舊色。
+  // 配色讀的是閱讀卡的 computed 色，要等 styler 重套完：排兩次（重套通常 300ms 內完成，第二次兜慢的頁面）
+  const FAB_THEME_DELAYS = [300, 900];
+  function scheduleFabTheme() {
+    if (!ARTICLE_GEAR) return;
+    for (const ms of FAB_THEME_DELAYS) setTimeout(() => { try { applyFabTheme(); } catch (_e) { /* */ } }, ms);
+  }
   // v3.7.2：一般網站 J 的配色（見 .fab.gear.site 註解）。
   //   字色：閱讀模式中讀閱讀卡（[data-jread-active]）、平常讀 body
   //   底色：J 實際落點底下那一層（elementsFromPoint，跳過自己的 host）——桌面版 J 在閱讀卡外面，卡片底色
@@ -653,7 +661,9 @@
   }
 
   function generalMenuItems() {
-    if (FEED_PAGE) return [];   // v3.4.5：App 列表頁只有分隔線下的「功能選單」「設定」
+    // v3.4.5：列表頁沒有文章動作；v3.17.10 起列設定檔（Jimmy 2026-12-05「文章卡片模式時齒輪選單加上 profile 選擇」）——
+    // 列表頁的主題、卡片字型字級跟著設定檔（reader-feed 收到套用狀態變更就重套）
+    if (FEED_PAGE) return profileMenuItems();
     // v2.2.0：iOS App 內建 JReader（NS.isAppRuntime）沒有 background——文章本來就來自
     // 儲存服務、不必再送；「進入 Reader」換成回文章列表（與 ESC 同一個 NS.onReaderExit；v3.2.6 起 App 短按改開選單）
     // v2.6.0：網頁版（NS.isWebRuntime，同樣沒有 background）比照 App。公開分享頁（Article
@@ -1589,7 +1599,7 @@
     // 重讀＝hit test＋逐層 computed style，CDP 量到單次 3–30ms（維基長條目 30ms）。
     // 會影響配色的：sync 的設定（主題、設定檔…）、本機的設定檔套用狀態、本機設定
     const deviceChanged = !!(PROFILES && PROFILES.deviceChangeOf && PROFILES.deviceChangeOf(changes, area));
-    if (siteThemeAffectedBy(changes, area, deviceChanged)) scheduleSiteTheme(300);
+    if (siteThemeAffectedBy(changes, area, deviceChanged)) { scheduleSiteTheme(300); scheduleFabTheme(); }
     // v3.13.2：本機設定（J 大小 / 位置；擴充在 local、App 在 sync）變了
     if (deviceChanged) refreshDeviceUi();
     if (area === 'local') {
@@ -1618,7 +1628,7 @@
   // regression spec（isolated world）用：暴露內部 handler 與狀態
   NS.floating = {
     isGear: GEAR, isSiteFab: SITE_FAB, setScrollHidden, dashboardUrl, openDashboard, applyJreaderUrl,
-    infoBtn, backBtn, findBtn, refreshInfoFab, applyFabTheme, isPublicPage: PUBLIC_PAGE, articleFabEdges, feedFabPos, FEED_CORNER_MIN_WIDTH, SITE_SIZE_MAP, mouseRevealPref, applyMouseReveal,
+    infoBtn, backBtn, findBtn, refreshInfoFab, applyFabTheme, scheduleFabTheme, FAB_THEME_DELAYS, isPublicPage: PUBLIC_PAGE, articleFabEdges, feedFabPos, FEED_CORNER_MIN_WIDTH, SITE_SIZE_MAP, mouseRevealPref, applyMouseReveal,
     host, btn, menuEl, generalMenuItems,
     openMenu, closeMenu, buildMenu,
     isYouTubeWatchPage, youtubeMenuItems, toggleYtCinema, toggleYtBorderless,

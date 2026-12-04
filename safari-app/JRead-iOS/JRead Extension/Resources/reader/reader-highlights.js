@@ -153,6 +153,31 @@
     return { start: best, end: best + needle.length };
   }
 
+  // 選取的這段字是主文裡「同樣文字」的第幾處（review 2026-12-03 E-11）。回 { occurrence（從 0 起算）, total }；
+  // 只出現一次或找不到回 null（不必送提示）。比對方式跟 JReader 伺服器的 locateAllInText 對齊：只留字母數字、
+  // 小寫、重疊的也各算一處——兩邊數到的處數才會一樣
+  function occurrenceOf(root, segs, content) {
+    if (!root || !segs || !segs.length) return null;
+    const index = buildIndex(root, keepAlnum);
+    const flat = index.flat.toLowerCase();
+    const needle = Array.from(String(content || '')).filter(keepAlnum).join('').toLowerCase();
+    if (!needle || flat.length !== index.flat.length) return null;   // 小寫後長度變了（極少數字元）就不猜
+    const hits = [];
+    for (let p = flat.indexOf(needle); p >= 0; p = flat.indexOf(needle, p + 1)) hits.push(p);
+    if (hits.length < 2) return null;
+    // 選取起點落在 flat 的哪裡：起點那個 text node 裡第一個「位置 ≥ 選取起點」的保留字元
+    let start = -1;
+    for (let i = index.first.has(segs[0].node) ? index.first.get(segs[0].node) : index.map.length; i < index.map.length; i++) {
+      const m = index.map[i];
+      if (m.node !== segs[0].node) break;
+      if (m.offset >= segs[0].s) { start = i; break; }
+    }
+    if (start < 0) return null;
+    let best = 0;
+    for (let i = 1; i < hits.length; i++) if (Math.abs(hits[i] - start) < Math.abs(hits[best] - start)) best = i;
+    return { occurrence: best, total: hits.length };
+  }
+
   // Readwise export 的 Markdown → 純文字（只處理重點文字實際會出現的語法）
   function markdownToPlain(md) {
     return String(md || '')
@@ -900,11 +925,15 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       if (segmentsAllMarked(segs)) { hide(); return; }
       const content = segmentsToText(segs, bodyEl);
       if (!content) { hide(); return; }
+      // review 2026-12-03 E-11：同樣的字在文中出現好幾次時，告訴 JReader 畫的是第幾處（await 前算，DOM 還沒變）。
+      // 只有 JReader（有 base）認得；Readwise 的 API 沒有這個欄位，維持現狀
+      const occ = base ? occurrenceOf(bodyEl, segs, content) : null;
       busy = true;
       btn.setAttribute('aria-busy', 'true');
       let r;
       try {
-        r = await PC.createReaderHighlight({ token, base, parentId: docId, content });
+        r = await PC.createReaderHighlight(Object.assign({ token, base, parentId: docId, content },
+          occ ? { occurrence: occ.occurrence, occurrenceTotal: occ.total } : {}));
       } catch (err) {
         r = { ok: false, error: 'NETWORK', message: String(err && err.message || err) };
       }
@@ -915,7 +944,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
       wrapSegments(segmentsInRange(bodyEl, range), r.id);
       try { const sel = doc.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) {}
       hide();
-      cache = cacheAdd(cache || emptyCache(account), docId, { id: r.id, content, offset: null }, now());
+      cache = cacheAdd(cache || emptyCache(account), docId, { id: r.id, content, offset: typeof r.position === 'number' ? r.position : null }, now());
       flushPendingReconcile();
       persist();
       return r.id;   // v3.6.1：「圖卡」二合一要拿新重點的 id
@@ -1055,7 +1084,7 @@ html[${READONLY_ATTR}] mark[${HL_ATTR}] { cursor: inherit; }`;
 
   const api = {
     HL_ATTR, CACHE_KEY, LOCAL_GRACE_MS, SINCE_SLACK_MS,
-    buildIndex, remapIndexAfterWrap, findMatch, markdownToPlain, locateHighlight, segmentsForFlatRange, segmentsInRange, segmentsToText, trimSegmentEdges,
+    buildIndex, remapIndexAfterWrap, findMatch, occurrenceOf, markdownToPlain, locateHighlight, segmentsForFlatRange, segmentsInRange, segmentsToText, trimSegmentEdges,
     segmentsAllMarked, wrapSegments, unwrapHighlight, applyHighlights, reconcileHighlights,
     // v2.6.0：唯讀重點（定位＋標記層，公開分享頁用）
     normalizeHighlightList, installMarkStyle, attachReadOnly, READONLY_ATTR,

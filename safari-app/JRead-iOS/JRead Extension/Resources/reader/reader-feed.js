@@ -845,10 +845,20 @@
     const feedTextQuery = {};
     for (const k of FEED_TEXT_KEYS) feedTextQuery[k] = DEF[k];
     Promise.resolve(readSettings(feedTextQuery)).then((ft) => { try { applyFeedText(doc, ft); } catch (_) { /* */ } }, () => {});
+    // v3.17.10：主題也即時套（原本只在載入時套一次）；這台裝置切了設定檔（套用狀態存本機）一樣重套——
+    // 齒輪選單多了設定檔選項（Jimmy 2026-12-05），選了要當場看到
+    const applyFeedTheme = (s) => { if (s && s.theme) doc.documentElement.setAttribute('data-theme', s.theme); };
+    const feedLookChanged = (changes, area) => {
+      if (!changes) return false;
+      if (area === 'sync') return FEED_TEXT_KEYS.concat(['theme', 'profiles', 'activeProfile']).some((k) => k in changes);
+      return area === 'local' && !!PROFILES && PROFILES.STATE_KEY in changes;
+    };
     try {
       browser.storage.onChanged.addListener((changes, area) => {
-        if (area !== 'sync' || !FEED_TEXT_KEYS.concat(['profiles', 'activeProfile']).some((k) => k in changes)) return;
-        Promise.resolve(readSettings(feedTextQuery)).then((ft) => { try { applyFeedText(doc, ft); } catch (_) { /* */ } }, () => {});
+        if (!feedLookChanged(changes, area)) return;
+        Promise.resolve(readSettings(Object.assign({ theme: DEF.theme || 'gray' }, feedTextQuery))).then((ft) => {
+          try { applyFeedText(doc, ft); applyFeedTheme(ft); } catch (_) { /* */ }
+        }, () => {});
       });
     } catch (_) { /* */ }
 
