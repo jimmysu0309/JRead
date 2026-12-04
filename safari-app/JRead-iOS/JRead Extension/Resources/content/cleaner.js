@@ -131,6 +131,24 @@
   // 等帶 quantifier 的）原樣保留，buildKeywordRe 套回原本的邊界 wrapper
   // `(^|[^a-z0-9])(...)([^a-z0-9]|$)` + `/i`——產出與舊 literal 逐字相等的
   // NOISE source（tools/probe-c4-noise-tokens.js 驗過 byte-identical）。
+  // review 2026-12-03 A1-08（Jimmy 裁定：留在 cleaner、收成一張表）：「站方自我聲明非內容」的 class 字樣。
+  // 原本手抄三處（NOISE_TOKEN_DEFS、DECLARED_CHROME_RE、DECLARED_CHROME_PREFILTER_SEL），加一個模板名
+  // 要改三個地方；現在三處都由這張表產生。pre＝querySelectorAll 先篩用的 class 片段
+  //（先篩是子字串比對，寧可寬；真正的判定在 DECLARED_CHROME_RE）。各字樣的來歷見 NOISE_TOKEN_DEFS 裡的註解
+  const DECLARED_CHROME_TOKENS = [
+    { t: 'noprint', pre: 'print' },
+    { t: 'print[-_]?hide', strong: true, pre: 'print' }, { t: 'hidden?[-_]?print', strong: true, pre: 'print' },
+    { t: 'navbox', strong: true, pre: 'navbox' },
+    { t: 'sistersitebox', strong: true, pre: 'sister' }, { t: 'sister-?project', strong: true, pre: 'sister' },
+    { t: 'ambox', strong: true, pre: 'ambox' }, { t: 'asbox', strong: true, pre: 'asbox' }
+  ];
+  function declaredChromeDefs(...names) {
+    return names.map((n) => {
+      const d = DECLARED_CHROME_TOKENS.find((x) => x.t === n);
+      if (!d) throw new Error('DECLARED_CHROME_TOKENS 沒有 ' + n);
+      return d.strong ? { t: d.t, strong: true } : { t: d.t };
+    });
+  }
   const NOISE_TOKEN_DEFS = [
     { t: 'paywall' }, { t: 'subscribe' }, { t: 'subscription' }, { t: 'newsletter[\\w-]*' },
     // v1.6.31 culpium（Substack）實測：文末訂閱 widget wrapper
@@ -270,7 +288,7 @@
     // v0.8.48：noprint = MediaWiki 與多數 CMS 的「列印時不顯示」語意標記
     // （zh.wikipedia #siteSub 站台標語實測殘留）。閱讀模式語意 ≈ 列印視圖，
     // 站方自己標 noprint 的元素必然非內容。
-    { t: 'noprint' },
+    ...declaredChromeDefs('noprint'),
     // v1.7.26 NYT 實測：`printHide` / `hidden-print` = noprint 的 camelCase /
     // Bootstrap 慣例變體（emotion 合成 class `css-8tdf5q-printHide-guideContainerClass`
     // 的「Explore Our Coverage of X」文末連結包、`css-1smpwg-printHide` 的
@@ -279,7 +297,7 @@
     // 這類連結包內含 100+ chars 編輯摘要 p，會誤觸主文長段 guard 被豁免——
     // 站方既已宣告 print-hide，主文 wrapper 絕不會帶此標記，跳 guard 零誤殺。
     // 注意不可用裸 `print` token：NYT 主文段落 wrapper class 即 `css-8nuh3b-print`。
-    { t: 'print[-_]?hide', strong: true }, { t: 'hidden?[-_]?print', strong: true },
+    ...declaredChromeDefs('print[-_]?hide', 'hidden?[-_]?print'),
     // v2.5.26 MediaWiki 平台（維基百科各語言版、Fandom 與上千個自架 wiki 共用）的
     // 兩種非內文模板，站方自己的列印樣式也把它們藏掉（@media print { .navbox,
     // .sistersitebox { display: none } }，en / zh / th 快照實證）：
@@ -288,7 +306,7 @@
     //   sistersitebox / sisterproject —— 姊妹計畫框（「維基共享資源有相關媒體」）
     // 標 strong：navbox 內常是「·」分隔的超長連結段落（hi 維基單段 700 字），會
     // 觸發主文長段 guard 被豁免；主文容器不會用這些名字。
-    { t: 'navbox', strong: true }, { t: 'sistersitebox', strong: true }, { t: 'sister-?project', strong: true },
+    ...declaredChromeDefs('navbox', 'sistersitebox', 'sister-?project'),
     // v2.5.28 MediaWiki 的訊息框模板（Jimmy 2026-11-19 裁定：維護告示與保護告示清掉）：
     //   ambox —— 條目訊息框（「本條目存在以下問題」「本節尚待補充」、頁面保護告示）。
     //     zh 頁首、th 頁首與小節、he 文末實測殘留
@@ -297,7 +315,7 @@
     // .asbox … { display: none } }，th / zh 快照實證）。標 strong：多重問題框裡是整段
     // 說明文字（zh 213px 高），會觸發主文長段 guard 被豁免；主文容器不會用這些名字。
     // 姊妹計畫小框的 `mbox-small` 不是這個 token（要整字 ambox / asbox 才算）
-    { t: 'ambox', strong: true }, { t: 'asbox', strong: true },
+    ...declaredChromeDefs('ambox', 'asbox'),
     { t: 'powered[-_]?by' }, { t: 'popup' }, { t: 'popover' }, { t: 'overlay' },
     { t: 'modal-(?:content|dialog|box|wrapper)' }, { t: 'backdrop' }, { t: 'drawer' },
     { t: 'floating-(?:bar|cta|widget)' }, { t: 'sticky-(?:bar|cta|banner|subscribe)' },
@@ -545,14 +563,16 @@
   // walk-up 停在該 strip 容器，再上一層 `<article>` 含 55 個長段落、被主文
   // 保護擋住）。主文敘述不會整條連結只寫「把我們設為偏好來源」，^$ 全文比對
   // 誤殺面窄。
-  const NOISE_LINK_TEXT_STRICT_RE = /(立即|立刻)\s*(報名|領取|下載|預約|參與|加入|獲取|查看|了解|搶購|購買)|馬上\s*(報名|領取|下載|預約)|請點(我|此)|點擊\s*(報名|領取|下載|了解|查看|閱讀|加入)|^discover\s+(now|more)$|^(set|add|make)\s+(us|this\s+site|[\w'’.&\- ]{2,30}?)\s+(as\s+)?(your\s+|an?\s+)?(preferred|favou?rite)(\s+source)?$|^(將|把)?.{0,20}?設為(偏好|優先|首選)(來源|新聞來源)?$|^(將|把).{1,20}?(加入|新增為?).{0,10}?(偏好|優先|首選)(來源|新聞來源)$/i;
+  // review 2026-12-03 A1-10：「請點我／請點此」獨立成一條，嚴格 CTA 由兩條合成。原本反過來——
+  // 從合成後的原始碼用字串取代把它拿掉，之後有人調整分支順序取代就落空、兩條變成同一條而且沒有任何錯誤
+  const BARE_CLICK_HERE_RE = /請點(我|此)/i;
+  const NOISE_LINK_TEXT_STRICT_NO_BARE_CLICK_RE = /(立即|立刻)\s*(報名|領取|下載|預約|參與|加入|獲取|查看|了解|搶購|購買)|馬上\s*(報名|領取|下載|預約)|點擊\s*(報名|領取|下載|了解|查看|閱讀|加入)|^discover\s+(now|more)$|^(set|add|make)\s+(us|this\s+site|[\w'’.&\- ]{2,30}?)\s+(as\s+)?(your\s+|an?\s+)?(preferred|favou?rite)(\s+source)?$|^(將|把)?.{0,20}?設為(偏好|優先|首選)(來源|新聞來源)?$|^(將|把).{1,20}?(加入|新增為?).{0,10}?(偏好|優先|首選)(來源|新聞來源)$/i;
+  const NOISE_LINK_TEXT_STRICT_RE = new RegExp(NOISE_LINK_TEXT_STRICT_NO_BARE_CLICK_RE.source + '|' + BARE_CLICK_HERE_RE.source, 'i');
   // v3.7.5：只命中「請點我／請點此」、沒有其他推廣句型時，要看連結所在的段落：段落裡
   // 除了連結還有自己的說明文字＝參照連結（qiita 翻譯後提示框「Firefox 可能無法正常顯示
   // GIF 動畫。詳情請點此」，原文「詳細はこちら」不命中，翻譯後整個提示框被藏），不當
   // 推廣整塊清；只有連結、或連結外沒幾個字（推廣橫幅「活動詳情請點此」）照舊。
   // 語料庫普查（2026-11-27，182 頁）：靠這個字樣整塊清的只有 qiita 這一處
-  const NOISE_LINK_TEXT_STRICT_NO_BARE_CLICK_RE = new RegExp(
-    NOISE_LINK_TEXT_STRICT_RE.source.replace('|請點(我|此)|', '|'), 'i');
   const BARE_CLICK_HERE_HOST_MIN_TEXT = 10; // 連結外的說明文字（CJK 權重）
   function isStrictCtaLink(a, text) {
     if (!NOISE_LINK_TEXT_STRICT_RE.test(text)) return false;
@@ -673,7 +693,10 @@
   const BYLINE_TEXT_STRONG_RE = /^\s*(by|written\s+by|posted\s+by|authors?[:\s])|^\s*(?:作者|撰文|編輯|整理|報導|編譯)(?=[\s:：]|[A-Za-z])|^\s*文\s*[／/|｜:：]|撰文[:：]|作者[:：]|編輯[:：]|整理[:：]|報導[:：]|發[佈布][日時]期|更新[日時]期|刊出[日時]期/i;
   // v3.7.9：「日 月 年」前面的 \b 改 (?<!\d)——相鄰兩格沒空白（「Last updated23 Dec 2025」）
   // 時 \b 不成立（同 ARTICLE_META_RE 註解；myartbroker 原文文末作者卡頭像因此沒被藏）
-  const BYLINE_TEXT_WEAK_RE = /\bby\s|\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s+\d{1,2},?\s+\d{4}\b|(?<!\d)\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\.?\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\b\d{4}[./]\d{1,2}[./]\d{1,2}\b/i;
+  // review 2026-12-03 A2-06：日期那一段獨立成具名常數。PRE_TITLE_DATE_RE、CARD_BYLINE_DATE_RE 原本用
+  // 字串取代把開頭的「by」從這條的原始碼拿掉，這條一調整分支順序就落空、「by」悄悄回到日期判定裡
+  const BYLINE_DATE_TEXT_RE = /\b(jan(uary)?|feb(ruary)?|mar(ch)?|apr(il)?|may|jun(e)?|jul(y)?|aug(ust)?|sep(t(ember)?)?|oct(ober)?|nov(ember)?|dec(ember)?)\.?\s+\d{1,2},?\s+\d{4}\b|(?<!\d)\d{1,2}\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\w*\.?\s+\d{4}\b|\b\d{4}-\d{2}-\d{2}\b|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|\b\d{4}[./]\d{1,2}[./]\d{1,2}\b/i;
+  const BYLINE_TEXT_WEAK_RE = new RegExp('\\bby\\s|' + BYLINE_DATE_TEXT_RE.source, 'i');
   // 2026-11-15 review A-03(b) 整合修正：「發表於」與無年份月日只進**保護用**的合成
   // BYLINE_TEXT_RE，不進 WEAK——WEAK 是 hideBylineAvatarImgs 的 hide 條件之一。併進
   // WEAK 的試作版在 dev.to 真站實證誤殺：header 文字「Abhijeet Bhale Posted on 1月6日 …」
@@ -1076,14 +1099,18 @@
     }
     return w;
   }
-  function findSafeWrapperForHeading(h, articleEl) {
+  // review 2026-12-03 A1-09：同構貼文那道邊界只在呼叫端要求時啟用（opts.peerBoundary；目前只有「標題是
+  // 留言標籤」）。原本對所有呼叫端生效，strict CTA 的推廣區塊整塊清走到「前面有 10 個中文字」就停、
+  // 只藏掉按鈕、推廣文案留在內文
+  function findSafeWrapperForHeading(h, articleEl, opts) {
     let cur = h;
     let lastSafeWrapper = null;
+    const usePeerBoundary = !!(opts && opts.peerBoundary);
     // v3.7.5：標題在「同構重複貼文的其中一則」裡面（SO 答案），走到包著貼文本文的那一層
     // 就停——貼文裡的留言區標題（翻譯後「1 則留言」）只管留言區；短答案的本文擋不住
     // 一般的主文邊界，整則答案（或包著本文與留言的 post-layout）被當成留言區收掉
     let peerPost = null;
-    for (let x = h.parentElement; x && x !== articleEl && articleEl.contains(x); x = x.parentElement) {
+    for (let x = usePeerBoundary ? h.parentElement : null; x && x !== articleEl && articleEl.contains(x); x = x.parentElement) {
       if (isRepeatedPeerPost(x)) { peerPost = x; break; }
     }
     while (cur.parentElement && cur.parentElement !== articleEl &&
@@ -1900,7 +1927,8 @@
       !proseAllInsideOtherPageLink(target);
     if (!target || target === articleEl || target.contains(articleEl) || targetTooWide) {
       // v2.5.32：walk-up 被單張推薦卡自己的摘要擋下時，往上收整張卡（見 widenToSingleTeaserCard）
-      const lastSafeWrapper = widenToSingleTeaserCard(h, findSafeWrapperForHeading(h, articleEl), articleEl);
+      const lastSafeWrapper = widenToSingleTeaserCard(h, findSafeWrapperForHeading(h, articleEl,
+        { peerBoundary: COMMENT_COUNT_LABEL_RE.test(foldZhVariants(norm(h.textContent || ''))) }), articleEl);
       if (!lastSafeWrapper) {
         return hideHeadingNoiseTail(h, articleEl, hidden);
       }
@@ -5830,16 +5858,15 @@
   //     後只剩括號與分隔符，而且不在 p / li / dd / blockquote / figcaption 這些行文
   //     載體內。句子裡的 noprint 行內標記（en「[citation needed]」、zh 跨語言連結
   //     提示、he 外部連結後的語言標示）不動：拿掉會改到句子
-  const DECLARED_CHROME_RE = buildKeywordRe(
-    ['noprint', 'print[-_]?hide', 'hidden?[-_]?print', 'navbox', 'sistersitebox', 'sister-?project',
-      'ambox', 'asbox']);
+  const DECLARED_CHROME_RE = buildKeywordRe(DECLARED_CHROME_TOKENS.map((d) => d.t));
   // v2.5.51：MediaWiki 的系列側欄模板 `table.sidebar`（「…系列條目」，fa 維基資訊框下
   // 實測殘留；en 那頁剛好被標題字樣規則帶走）。站方列印樣式同樣宣告藏掉
   //（@media print { .mw-parser-output .sidebar { display: none } }，fa / en 快照實證）。
   // `sidebar` 這個字太常見，只認 <table>：表格不會拿 sidebar 命名來排內文
   const DECLARED_CHROME_TABLE_RE = buildKeywordRe(['sidebar']);
   const DECLARED_CHROME_PREFILTER_SEL =
-    '[class*="print" i], [class*="navbox" i], [class*="sister" i], [class*="ambox" i], [class*="asbox" i], table[class*="sidebar" i]';
+    Array.from(new Set(DECLARED_CHROME_TOKENS.map((d) => d.pre))).map((x) => '[class*="' + x + '" i]').join(', ') +
+    ', table[class*="sidebar" i]';
   const PROSE_CARRIER_SEL = 'p, li, dd, blockquote, figcaption';
   function isLinkOnlyCluster(el) {
     if (!el.querySelector('a')) return false;
@@ -11328,7 +11355,7 @@
   const PRE_TITLE_META_TEXT_MAX = 60;
   // 日期字樣：BYLINE_TEXT_WEAK_RE 去掉作者前綴「by」那一支＋保護用的日期寫法＋「發佈日期」類標籤
   const PRE_TITLE_DATE_RE = new RegExp(
-    BYLINE_TEXT_WEAK_RE.source.replace(/^\\bby\\s\|/, '') + '|' + BYLINE_TEXT_PROTECT_ONLY_RE.source +
+    BYLINE_DATE_TEXT_RE.source + '|' + BYLINE_TEXT_PROTECT_ONLY_RE.source +
     '|發[佈布][日時]期|更新[日時]期|刊出[日時]期', 'i');
   function preTitleMetaKind(b) {
     if (/^H[1-6]$/.test(b.tagName) || b.querySelector('h1, h2, h3, h4, h5, h6')) return null;
@@ -12873,7 +12900,9 @@
         // 連結密度判定、直接落到 hide，圖跟著整塊消失（mdc.idv.tw
         // E-antiair-SM2.htm 的 SM-MK41.jpg 實證）。廣告橫幅要能點，所以
         // 「不在 <a> 內」是這裡的分界線，與下面的連結密度同一條語意。
-        if (!inLink && el.querySelector && el.querySelector('img, picture, video')) continue;
+        // review 2026-12-03 A3-06：在連結內、但連結是「看原圖」（連到圖檔本身）的也是內容圖，
+        // 與 icon-only 連結規則同一份判定；可點橫幅連的是別的頁面，照舊藏
+        if ((!inLink || anchorIsContentImageLink(outerA)) && el.querySelector && el.querySelector('img, picture, video')) continue;
       } else {
         let linkLen = inLink ? len : 0;
         if (!inLink) {
@@ -15551,7 +15580,7 @@
   // 作者頁連結、短文字裡的日期字樣。**不認「By …」開頭這類文字前綴**——訂閱卡的
   // 免責聲明「By subscribing, you agree to …」會命中（chinatalk 語料庫實證：卡片擴到
   // 一半就停，招攬標題與說明文字留下）
-  const CARD_BYLINE_DATE_RE = new RegExp(BYLINE_TEXT_WEAK_RE.source.replace(/^\\bby\\s\|/, ''), 'i');
+  const CARD_BYLINE_DATE_RE = new RegExp(BYLINE_DATE_TEXT_RE.source, 'i');
   function cardWalkSwallowsByline(cur, pp) {
     for (const sib of pp.children) {
       if (sib === cur) continue;

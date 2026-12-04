@@ -743,8 +743,13 @@
   const SIGNAL_BLOCK_DESC_SEL = 'div,p,section,article,main,ul,ol,li,dl,dd,dt,table,blockquote,pre,' +
     'h1,h2,h3,h4,h5,h6,hgroup,figure,figcaption,aside,header,footer,address,form,fieldset,details,' +
     'dialog,menu,search,hr,nav,video,iframe';
+  // review 2026-12-03 B3-07：行內 tag（<a>、<span>、<label>…）包著文字區塊時同樣是容器——整張卡片包在 <a>
+  // 裡的卡片格（div.card > a > div.thumb + h3 + p）原本被當成一個段落，整張卡的字算成一個 signal、分數灌給
+  // 卡片格。行內 tag 只認「裝文字的區塊」（比自訂元素那份清單窄）：段落 div 裡 <span> 包一個 iframe／影片
+  // 是常見寫法，不該因此丟掉段落身分
+  const SIGNAL_TEXT_BLOCK_DESC_SEL = 'div,p,section,article,ul,ol,table,blockquote,h1,h2,h3,h4,h5,h6';
   function isBlockWrapperChild(c) {
-    if (c.tagName !== 'CENTER' && c.tagName.indexOf('-') < 0) return false;
+    if (c.tagName !== 'CENTER' && c.tagName.indexOf('-') < 0) return !!c.querySelector(SIGNAL_TEXT_BLOCK_DESC_SEL);
     return !!c.querySelector(SIGNAL_BLOCK_DESC_SEL);
   }
   function isParagraphLikeDiv(el) {
@@ -1224,6 +1229,7 @@
   //   2. 後面含 h1 的區塊沒有一塊與它同形（同 tag 且同 class）。多篇兄弟是
   //      同一個模板重複出現；同形時維持原行為（第一篇是極短快訊時仍要限縮）
   const TITLE_BLOCK_NON_PROSE_SEL = 'h1, h2, h3, h4, h5, h6, a, button';
+  const TITLE_BLOCK_BODY_RATIO = 3;
   // 空白先收斂成單一空格：innerText 取不到（元素未渲染）退回 textContent 時，
   // 原始碼縮排與換行會把標題區灌到幾百字。
   function collapsedWeight(el) {
@@ -1247,7 +1253,14 @@
     for (let i = 1; i < blocksWithH1.length; i++) {
       if (sameBlockShape(first, blocksWithH1[i])) return false;
     }
-    return blockProseWeight(first) < MIN_TEXT_LEN;
+    const w = blockProseWeight(first);
+    if (w < MIN_TEXT_LEN) return true;
+    // review 2026-12-03 B3-06：絕對門檻擋不住「標題區帶一段摘要」（頁首多一段 100 個中文字的導言就超過）。
+    // 補相對量：後面不同形的區塊裡最大那一塊的散文量是第一塊的 TITLE_BLOCK_BODY_RATIO 倍以上＝頁首＋內文，
+    // 不是兩篇並排的文章（並排的文章同形，上面已經先回 false）
+    let maxLater = 0;
+    for (let i = 1; i < blocksWithH1.length; i++) maxLater = Math.max(maxLater, blockProseWeight(blocksWithH1[i]));
+    return maxLater >= w * TITLE_BLOCK_BODY_RATIO;
   }
 
   // promoteForTitle hop 上限：合理場景中 post-title 是 articleEl 的兄弟
