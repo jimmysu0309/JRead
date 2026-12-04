@@ -265,6 +265,9 @@
     if (!st || typeof st.getPropertyValue !== 'function') return false;
     const v = st.getPropertyValue('display');
     if (!v || st.getPropertyPriority('display') !== 'important') return false;
+    // review 2026-12-03 B2-02：已經是 none !important（同一元素被標第二次，或站方自己藏的）
+    // 就不再接管——再推一筆的話，那筆的「原值」是自己剛寫的 none，還原時會把 none 寫回去
+    if (v === 'none') return true;
     if (Array.isArray(snap)) snap.push({ el, prop: 'display', prev: v, prevP: 'important', owner: HIDDEN_MARK_OWNER });
     setInlineOwned(el, 'display', 'none', 'important', HIDDEN_MARK_OWNER);
     return true;
@@ -483,6 +486,35 @@
   // v2.5.23：圖說與它上方那張圖的間距收緊（規則與標記見 buildCss / markCaptionMedia）
   const CAP_MEDIA_ATTR = 'data-jread-cap-media';   // 圖說上方的媒體，與它到共同容器之間的包裝
   const TABLE_FIT_ATTR = 'data-jread-table-fit';  // v2.5.25：被縮字級塞進卡片的表（值＝縮放比例）
+  // review 2026-12-03 B2-05／B3-08：「這頁內文是幾 px」的單一量法（<p> 版）。原本
+  // passMarkPseudoHeadings、passCaptionFontFloor、passTitleOwnLineAndDek 各量各的：取樣範圍
+  //（全部／前 30 個／前 12 個不論長短）、權重（字數／個數）、排除清單都不同，同一頁可以得到
+  // 不同的內文字級。統一成：
+  //   - 只算主文段落：CJK 權重 >= min（預設 80）的 <p>，不在圖與圖說、引言、清單、表格裡，
+  //     沒被 JRead 藏也沒被站方藏
+  //   - 以文字量（CJK 權重）加權取眾數；同重取大
+  //   - 回未取整的 px；量不到回 0，退路由各 pass 自己決定
+  // markTextDivs 的 dominantFs 不併：它把 div 候選也算進來，問的是「div 當段落的頁，哪個
+  // 字級是主流」，取樣對象不同
+  // 這條驗：<p> 的 computed font-size。不驗：內文不用 <p> 的頁（回 0）
+  const BODY_FS_EXCLUDE_SEL = 'figure, figcaption, blockquote, li, table';
+  function measureBodyFontSize(articleEl, win, min) {
+    if (!articleEl || !win || !win.getComputedStyle) return 0;
+    const need = min === undefined ? 80 : min;
+    const tally = new Map();
+    for (const p of articleEl.querySelectorAll('p')) {
+      const w = NS.cjkWeightedLen((p.textContent || '').replace(/\s+/g, ' ').trim());
+      if (w < need) continue;
+      if (p.closest(BODY_FS_EXCLUDE_SEL)) continue;
+      if (!isVisiblyShown(p, articleEl)) continue;
+      const f = parseFloat(win.getComputedStyle(p).fontSize) || 0;
+      if (f) tally.set(f, (tally.get(f) || 0) + w);
+    }
+    let best = 0, bestW = 0;
+    for (const [f, w] of tally) if (w > bestW || (w === bestW && f > best)) { best = f; bestW = w; }
+    return best;
+  }
+
   // 還原一張被縮字級的表（fitTableFont 的一筆紀錄）：反序寫回 inline、拿掉標記
   // v2.5.30：還原 passAbsFillShellFlow 寫在容器與外殼上的四個 inline 值
   //（pass 內量測不過時、與 restore() 共用）。
@@ -495,7 +527,11 @@
     put(r.el, 'height', r.height, r.heightPriority);
     put(r.el, 'aspect-ratio', r.aspectRatio, r.aspectRatioPriority);
     put(r.shell, 'position', r.shellPosition, r.shellPositionPriority);
-    put(r.shell, 'height', r.shellHeight, r.shellHeightPriority);
+    // review 2026-12-03 B2-06：外殼的 height 進來時已是別的 pass 寫的 auto !important
+    //（passGalleryFlex 跑在前面、會把 flex 外殼塌成 block 並寫 height:auto）→ 這一側不歸
+    // 這條 pass 還原；否則 restore 先跑 gallery（回站方原值）、再跑這裡把 auto 寫回去，
+    // 退出後外殼殘留 height:auto !important
+    if (r.shellHeightForeign !== true) put(r.shell, 'height', r.shellHeight, r.shellHeightPriority);
   };
 
   const restoreTableFitEntry = (f) => {
@@ -7072,22 +7108,16 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         const win = articleEl.ownerDocument?.defaultView;
         if (!win || !win.getComputedStyle) return;
         const cands = [];
-        const tally = new Map();
+        const best = measureBodyFontSize(articleEl, win); // B2-05：內文字級走單一量法
+        if (!best) return;
         for (const el of articleEl.querySelectorAll('p, div')) {
           if (!isVisiblyShown(el, articleEl)) continue;
           const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
           if (!t) continue;
-          if (el.tagName === 'P' && NS.cjkWeightedLen(t) >= 80) { // v3.17.4 B2-04：CJK 權重
-            const f = parseFloat(win.getComputedStyle(el).fontSize) || 0;
-            if (f) tally.set(f, (tally.get(f) || 0) + t.length);
-            continue;
-          }
+          if (el.tagName === 'P' && NS.cjkWeightedLen(t) >= 80) continue; // 內文段落不是偽標題候選
           if (t.length > PSEUDO_HEADING_MAX_LEN) continue;
           cands.push({ el, t });
         }
-        let best = 0, bestN = 0;
-        for (const [f, n] of tally) if (n > bestN) { best = f; bestN = n; }
-        if (!best) return;
         pseudoBodyFs = best;
         for (const { el, t } of cands) {
           if (/[.。]$/.test(t)) continue;
@@ -9607,17 +9637,9 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             // 這條驗 X、不驗 Y：認 <figcaption> 與 div 圖說（CAP_DIV_ATTR，v2.5.36）；p / span 當圖說的站不處理
             let bodyFs = opts.fontSize || 0;
             if (!bodyFs) {
-              const tally = new Map();
-              let seen = 0;
-              for (const p of articleEl.querySelectorAll('p')) {
-                if (NS.cjkWeightedLen((p.textContent || '').trim()) < 120) continue; // v3.17.4 B2-04：CJK 權重
-                if (p.closest('figcaption, blockquote, li, table, [data-jread-hidden="1"]')) continue;
-                const f = Math.round(parseFloat(_w.getComputedStyle(p).fontSize) || 0);
-                if (f > 0) tally.set(f, (tally.get(f) || 0) + 1);
-                if (++seen >= 30) break;
-              }
-              let best = 0;
-              for (const [f, n] of tally) if (n > best) { best = n; bodyFs = f; }
+              // B2-05／B3-08：走單一量法（原本只看前 30 個權重 >= 120 的段落、以個數計；短段落
+              // 為主的頁一段都不過門檻、退回 18，圖說只比 15px 內文小 1px）
+              bodyFs = Math.round(measureBodyFontSize(articleEl, _w));
               if (!bodyFs) bodyFs = 18;
             }
             const capFloor = Math.max(14, Math.round(bodyFs * 0.78));
@@ -9880,6 +9902,10 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         const bodyFontSize = () => {
           if (bodyFsMemo !== null) return bodyFsMemo;
           if (opts.fontSize > 0) return (bodyFsMemo = opts.fontSize);
+          // B2-05：先問單一量法（文章開頭十幾個小字 <p>——免責聲明、更新紀錄——會讓下面
+          // 「前 12 個不論長短」量到小字的字級）；量不到（沒有夠長的 <p>）才退回原本的量法
+          const measured = measureBodyFontSize(articleEl, win);
+          if (measured) return (bodyFsMemo = measured);
           const tally = new Map();
           let seen = 0;
           for (const p of articleEl.querySelectorAll('p')) {
@@ -10159,7 +10185,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
               height: el.style.getPropertyValue('height'), heightPriority: el.style.getPropertyPriority('height'),
               aspectRatio: el.style.getPropertyValue('aspect-ratio'), aspectRatioPriority: el.style.getPropertyPriority('aspect-ratio'),
               shellPosition: shell.style.getPropertyValue('position'), shellPositionPriority: shell.style.getPropertyPriority('position'),
-              shellHeight: shell.style.getPropertyValue('height'), shellHeightPriority: shell.style.getPropertyPriority('height')
+              shellHeight: shell.style.getPropertyValue('height'), shellHeightPriority: shell.style.getPropertyPriority('height'),
+              shellHeightForeign: shell.style.getPropertyValue('height') === 'auto' && shell.style.getPropertyPriority('height') === 'important'
             }
           });
         }
@@ -12221,7 +12248,10 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       // v1.0.8：還原 byline inline display（在 cleaner.restore 之前——main.js
       // 458→459——collapsed 元素還回 cleaner 值、cleaner 再還回原始）+ 移除標記
       if (Array.isArray(snapshot.bylineDispSnap)) {
-        for (const s of snapshot.bylineDispSnap) {
+        // review 2026-12-03 B2-02：反序還原（同一元素同一屬性有多筆時，最早那筆的原值最後寫回；
+        // 與 titleLineSnap / tableFitSnap / capReattachSnap 一致）
+        for (let bi = snapshot.bylineDispSnap.length - 1; bi >= 0; bi--) {
+          const s = snapshot.bylineDispSnap[bi];
           if (!s || !s.el) continue;
           const prop = s.prop || 'display';
           if (releaseInlineOwned(s.el, prop, s.owner || 'styler:byline')) continue;

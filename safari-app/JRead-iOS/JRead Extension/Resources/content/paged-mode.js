@@ -335,7 +335,10 @@
   //（owner＝PAGED_DISPLAY_OWNER），見 createStyleJournal 註解
   const PAGED_DISPLAY_OWNER = 'paged:struct';
   const structJournal = createStyleJournal(true, PAGED_DISPLAY_OWNER);
-  const mediaFitJournal = createStyleJournal(false);
+  // review 2026-12-03 C2-02：媒體貼合也會寫 display（v2.5.49 shadow 媒體宿主），同樣走登記簿
+  //（誰寫 inline display 誰登記；否則翻頁中被 cleaner 藏掉的宿主退出後殘留 display:block）
+  const PAGED_FIT_DISPLAY_OWNER = 'paged:fit';
+  const mediaFitJournal = createStyleJournal(false, PAGED_FIT_DISPLAY_OWNER);
   // v3.7.4：小標跟著下一段換頁（keepHeadingsWithNext）寫的 break-before / margin-top。
   // 每輪 relayout 第一步先全撤（releaseHeadingKeep），量圖與斷頁都看不到上一輪的強制分頁
   const headingKeepJournal = createStyleJournal(false);
@@ -2601,11 +2604,13 @@
     if (mediaObserver) { mediaObserver.disconnect(); mediaObserver = null; }
     restoreEagerImages();
     // 還原翻頁期間寫進主文後代的 inline 樣式（退回捲動模式後站方原排版仍是合理設計）：
-    // 兩份日誌各自反序撤回。兩份寫的屬性不重疊，先後順序無關
-    structJournal.restoreAll();
-    mediaFitJournal.restoreAll();
-    headingKeepJournal.restoreAll();
+    // 四份日誌各自反序撤回，四份之間也照寫入的反序（struct 最先寫、最後撤）：媒體貼合會寫在
+    // struct 已經改過的元素上（高過一頁的 inline-block 宿主先被 struct 改 block、再被貼合
+    // 記下「原值＝block」），先撤 struct 的話貼合會把它記到的 block 寫回去（C2-02）
     decoTailJournal.restoreAll(); // v3.7.12
+    headingKeepJournal.restoreAll();
+    mediaFitJournal.restoreAll();
+    structJournal.restoreAll();
     resetNeutralizeState();
     // v0.7.245：清 settle timer + 還原卡片 touch-action（鎖時設過 inline none），避免
     // 元素被 styler reapply 沿用時殘留鎖狀態

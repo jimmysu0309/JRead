@@ -177,10 +177,8 @@
     return;
   }
 
-  const iconUrl = (() => {
-    try { return browser.runtime.getURL('assets/icons/icon-32.png'); }
-    catch (_e) { return ''; }
-  })();
+  // review 2026-12-03 C2-04：圖示一律是 buildIcon 畫的 svg。原本初始 HTML 先放 <img icon-32.png>
+  // 再立刻清掉，每個頁面白抓一次擴充資源；已拿掉
 
   const CSS = `
     :host, * { box-sizing: border-box; }
@@ -330,7 +328,6 @@
 
   shadow.innerHTML = `
     <button class="fab" id="fab" type="button" aria-label="JRead">
-      ${iconUrl ? `<img src="${iconUrl}" alt="">` : ''}
     </button>
     <div class="menu" id="menu" role="menu"></div>
   `;

@@ -614,10 +614,24 @@
       const pos = pm && typeof pm.getPosition === 'function' ? pm.getPosition() : null;
       if (!panel || !panel.classList.contains('wide')) close();
       if (pos && pos.total > 1 && typeof pm.goToPage === 'function') {
-        const stride = (container && container.clientWidth) || win.innerWidth || 1;
-        const r = m.getBoundingClientRect();
-        const cr = container ? container.getBoundingClientRect() : { left: 0 };
-        pm.goToPage(Math.max(0, Math.min(pos.total - 1, pos.idx + Math.floor((r.left - cr.left) / stride))));
+        // review 2026-12-03 E-05：頁碼問 paged-mode pageOfRanges（搜尋內文、?hl= 跳轉同一支）。
+        // 原本自己用 clientWidth 當頁距算——實際頁距是內容寬＋column-gap，長文會累積誤差
+        // 落到前後一頁。pageOfRanges 沒有（舊版 host）或量不到時才退回原本的估算
+        let page = null;
+        if (typeof pm.pageOfRanges === 'function') {
+          try {
+            const range = m.ownerDocument.createRange();
+            range.selectNodeContents(m);
+            page = pm.pageOfRanges([range])[0];
+          } catch (_) { page = null; }
+        }
+        if (page == null) {
+          const stride = (container && container.clientWidth) || win.innerWidth || 1;
+          const r = m.getBoundingClientRect();
+          const cr = container ? container.getBoundingClientRect() : { left: 0 };
+          page = pos.idx + Math.floor((r.left - cr.left) / stride);
+        }
+        pm.goToPage(Math.max(0, Math.min(pos.total - 1, page)));
       } else if (typeof m.scrollIntoView === 'function') {
         m.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }
