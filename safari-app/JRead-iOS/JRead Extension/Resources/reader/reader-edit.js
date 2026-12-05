@@ -489,11 +489,22 @@
       if (top && top.kind === 'typing' && top.items[0].el === el) return;
       pushUndo('typing', [{ el, html: el.innerHTML }]);
     }
+    // ⌘Z 的分工（v3.18.1，Jimmy 2026-12-05「改」）：打字用瀏覽器自己的復原（一次退幾個字、⌘⇧Z 可重做），
+    // 我們動過 DOM（取代、工具列復原）之後瀏覽器的復原記錄對不上新的文字節點，不能再往回退。
+    // floorSig＝最近一次我們動完 DOM（或剛進編輯）時全部區塊的內容；畫面跟它一樣＝這之後沒有打過字（或已經用
+    // 瀏覽器復原退光了），這時 ⌘Z 才走工具列這一套；不一樣就放給瀏覽器
+    let floorSig = null;
+    function contentSig() { return findRoots().map((el) => el.innerHTML).join('\u0001'); }
+    function markFloor() { floorSig = editing ? contentSig() : null; }
+    function typedSinceFloor() { return floorSig != null && contentSig() !== floorSig; }
     function undo() {
       if (!editing || busy) return false;
-      const entry = undoStack.pop();
-      if (!entry) return false;
+      // 跳過還原後畫面不會變的步驟（打的字已經用瀏覽器的 ⌘Z 退掉，那一步的快照就等於現在）
+      let entry = undoStack.pop();
+      while (entry && entry.items.every((it) => it.el.innerHTML === it.html)) entry = undoStack.pop();
+      if (!entry) { updateBar(); return false; }
       for (const it of entry.items) { if (it.el.isConnected !== false) it.el.innerHTML = it.html; }
+      markFloor();
       if (linkRepair) linkRepair.reset(); // 整段換回後記著的連結已經不在頁面上
       updateBar();
       if (findOpen) recomputeFind(); // 文字節點換過，命中重算（停在原本那一筆附近，不捲動）
@@ -541,7 +552,7 @@
       if (!finder || !editing || busy || !findInput) return false;
       const r = finder.replaceCurrent(findInput.value, replaceInput ? replaceInput.value : '');
       if (!r) return false;
-      if (r.changed) pushUndo('replace', [{ el: r.root, html: r.html }]); // 取代成一樣的字不留空的復原步驟
+      if (r.changed) { pushUndo('replace', [{ el: r.root, html: r.html }]); markFloor(); } // 取代成一樣的字不留空的復原步驟
       if (linkRepair) linkRepair.reset();
       updateBar();
       recomputeFind({ anchor: r.anchor, reveal: true });
@@ -551,7 +562,7 @@
     function replaceAll() {
       if (!finder || !editing || busy || !findInput || finder.total() === 0) return 0;
       const r = finder.replaceAll(findInput.value, replaceInput ? replaceInput.value : '');
-      if (r.items.length) pushUndo('replace', r.items);
+      if (r.items.length) { pushUndo('replace', r.items); markFloor(); }
       if (linkRepair) linkRepair.reset();
       updateBar();
       recomputeFind();
@@ -760,6 +771,7 @@
       buildBar();
       updateBar();
       syncBarSpace(); // 窄螢幕工具列是兩排，比預留的高
+      markFloor();
       // 編輯中離開頁面（Esc / 懸浮按鈕「退出」）：有改過先確認
       savedExit = NS ? NS.onReaderExit : null;
       const orig = savedExit;
@@ -799,6 +811,7 @@
       if (linkRepair) linkRepair.reset();
       findOpen = false;
       undoStack.length = 0;
+      floorSig = null;
       undoBtn = barEl = findToggleBtn = findInput = replaceInput = hitsEl = prevBtn = nextBtn = repBtn = repAllBtn = null;
       if (NS && savedExit) NS.onReaderExit = savedExit;
       savedExit = null;
@@ -990,8 +1003,10 @@
           }
           return; // 其餘按鍵（含輸入框自己的 ⌘Z）照瀏覽器預設
         }
-        // ⌘Z / Ctrl+Z＝工具列的「復原」（瀏覽器自己的復原記錄會被搜尋取代與整段換回打亂，統一走這一套）
+        // ⌘Z / Ctrl+Z：上次取代 / 工具列復原之後打過字 → 放給瀏覽器（一次退幾個字、可重做）；
+        // 沒打過字（或已經退光）→ 走工具列的「復原」，把取代退回去。見 floorSig 的說明
         if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+          if (typedSinceFloor()) return;
           e.preventDefault(); e.stopImmediatePropagation(); undo(); return;
         }
         if (e.key === 'Enter' && inBlock(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); insertAtSelection('\n'); return; }
