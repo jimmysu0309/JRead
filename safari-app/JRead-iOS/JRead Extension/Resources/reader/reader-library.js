@@ -19,8 +19,10 @@
   const POLL_LIMIT_MS = 60000;
   const LAST_SEARCH_KEY = 'jread:lastSearch';
   const FAB_IDLE_MS = 400; // 捲動停下多久後圓鈕回來
+  const KB_SLOP_PX = 40; // 沒到螢幕鍵盤門檻時，底部差距超過這麼多才當成有東西擋著（系統浮動列約 68px）
   const KB_MIN_PX = 80; // visual viewport 比 layout viewport 矮超過這麼多才算螢幕鍵盤（iPhone 鍵盤至少 200px 以上；
-  // 接實體鍵盤時 iOS 只留一條浮動列，模擬器量到差 68px，不算鍵盤、底部墊高照舊）
+  // 接實體鍵盤時 iOS 只留一條浮動列，模擬器量到差 68px，不算鍵盤——滑清單不收；但浮動列一樣蓋住工具列，
+  // 墊高照做，見 syncKeyboard）
   // 搜尋結果排序（Jimmy 2026-11-24「加入 相關/最新/最舊」）。最新 / 最舊＝存入日期（JReader sort 參數）
   // v3.16.0：label 用 getter，畫工具列時才依介面語言取字
   const SORTS = [{ id: 'relevance', get label() { return _t('相關'); } }, { id: 'newest', get label() { return _t('最新'); } }, { id: 'oldest', get label() { return _t('最舊'); } }];
@@ -385,10 +387,25 @@
       ui.fab.setAttribute('aria-expanded', expanded ? 'true' : 'false');
       doc.body.classList.toggle('jr-tools-open', expanded);
       if (expanded) refreshAiAvailability(); // 設定頁剛填好 Gemini key：下次打開工具列就看得到 AI 鈕
+      setAccessoryHidden(expanded); // 聚焦之前先送，浮動列才不會先冒出來再消失
       if (expanded && (!opts || opts.focus !== false)) ui.search.focus();
       if (!expanded && menu) closeTagMenu();
       syncKeyboard();
     }
+    // iOS App：工具列開著期間請原生拿掉鍵盤上方的系統浮動列（↑↓✓；jreader-app-shim hideInputAccessory，
+    // 同 reader-find.js v3.11.5）。Jimmy 2026-12-05 截圖：浮動列疊在搜尋框上，鍵盤收起後還殘留蓋住搜尋框。
+    // 其他環境沒有這支，不做事。原生那邊的開關不隨換頁重設：離開頁面時放回去，從上一頁回來（bfcache）再拿掉
+    let accessoryHidden = false;
+    function setAccessoryHidden(on) {
+      const v = !!on;
+      if (v === accessoryHidden) return;
+      const app = win.__jreadApp;
+      if (!app || typeof app.hideInputAccessory !== 'function') return;
+      accessoryHidden = v;
+      try { app.hideInputAccessory(v); } catch (_) { /* */ }
+    }
+    win.addEventListener('pagehide', () => setAccessoryHidden(false));
+    win.addEventListener('pageshow', () => setAccessoryHidden(expanded));
     // opts.clearTag：連標籤篩選一起清（只有工具列的 × 走這條，Jimmy 2026-11-25「× 是全部關掉」；
     // 點外面、Esc 是「先收起來」，篩選留著、圓鈕藍框提醒）。搜尋字一律清掉：還有標籤就留在標籤瀏覽
     //（剛才有字才重抓），沒標籤回到分頁清單
@@ -420,26 +437,39 @@
     //  （Jimmy 2026-11-25 回報），這時差值＝鍵盤高度，墊上去
     // 「鍵盤開著」另外判斷（innerHeight − vv.height）：兩種狀態都要拿掉底部手勢區的墊高，v3.2.2 只看
     // 墊高量，鍵盤剛開時沒拿掉，App 裡搜尋框和鍵盤之間多出 34pt 空白（Jimmy 2026-11-25 截圖）。
-    // 墊高量寫進 <html> 的 --jr-kb、鍵盤開著在 body 加 jr-kb-open，CSS 在 reader.html。
+    // 墊高量寫進 <html> 的 --jr-kb、底部被擋住時在 body 加 jr-kb-open，CSS 在 reader.html。
     // 頁面被捏合放大時量不準（offsetTop 混了平移量），不處理
+    // v3.17.12（Jimmy 2026-12-05 截圖，比照 reader-find.js v3.11.5 的兩條）：
+    // - 「鍵盤開著」拿沒聚焦時的版面高度當基準：鍵盤收起後再聚焦（按 AI 鈕、再點搜尋框），iOS App 把
+    //   innerHeight 也縮成鍵盤上方那段（與 visualViewport 同高），只拿 innerHeight 比會判斷成沒鍵盤，
+    //   safe-area 墊高沒拿掉＝搜尋框和鍵盤之間空一截
+    // - 墊高不看門檻：只剩系統浮動列（接實體鍵盤、沒帶出螢幕鍵盤的聚焦，約 68px）不到「螢幕鍵盤」門檻，
+    //   但一樣蓋住底部的工具列。差距在 KB_SLOP_PX 以內當捨入誤差不墊
     const vv = win.visualViewport;
     let kbPx = -1;
-    let kbOpen = false;
+    let kbOpen = false;   // 螢幕鍵盤開著（滑清單收鍵盤看這個）
+    let kbCover = false;  // 底部有東西擋著（鍵盤或只有浮動列）＝ body.jr-kb-open
+    let baseH = win.innerHeight || 0;
     function syncKeyboard() {
       let lift = 0;
       let open = false;
-      if (expanded && vv && !(vv.scale > 1.01) && toolbarInputFocused()) {
+      const focused = expanded && toolbarInputFocused();
+      if (!focused) baseH = win.innerHeight || baseH;
+      if (focused && vv && !(vv.scale > 1.01)) {
         const ih = win.innerHeight || 0;
-        open = ih - vv.height >= KB_MIN_PX; // 網址列伸縮、捨入誤差這類小差距不算鍵盤
-        if (open) lift = Math.max(0, Math.round(ih - (vv.height + vv.offsetTop)));
+        open = Math.max(ih, baseH) - vv.height >= KB_MIN_PX; // 網址列伸縮、捨入誤差這類小差距不算鍵盤
+        lift = Math.max(0, Math.round(ih - (vv.height + vv.offsetTop)));
+        if (!open && lift <= KB_SLOP_PX) lift = 0;
       }
       if (lift !== kbPx) {
         kbPx = lift;
         doc.documentElement.style.setProperty('--jr-kb', lift + 'px');
       }
-      if (open !== kbOpen) {
-        kbOpen = open;
-        doc.body.classList.toggle('jr-kb-open', open);
+      kbOpen = open;
+      const cover = open || lift > 0;
+      if (cover !== kbCover) {
+        kbCover = cover;
+        doc.body.classList.toggle('jr-kb-open', cover);
       }
     }
     // 鍵盤是工具列的輸入框（搜尋框、貼網址）叫出來的才算：焦點一離開就停止墊高，不跟著鍵盤收起動畫
@@ -1170,7 +1200,11 @@
       ui.search.enterKeyHint = aiMode ? 'send' : 'search';
     }
     ui.ai.addEventListener('click', () => {
+      // 從一般搜尋切到 AI 搜尋：已經打的字帶過去（Jimmy 2026-12-05）。只帶進輸入框、不自動送出
+      //（每問一次都花 AI 用量，按 Enter 才送）；切回一般搜尋照舊清空
+      const carry = aiMode ? '' : ui.search.value;
       setAiMode(!aiMode);
+      if (carry.trim() && aiMode) ui.search.value = carry;
       ui.search.focus();
     });
 
