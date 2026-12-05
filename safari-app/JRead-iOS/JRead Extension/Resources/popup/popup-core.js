@@ -1265,6 +1265,21 @@
     return { ok: true, status: r.res.status, tags: data && Array.isArray(data.tags) ? data.tags : [] };
   }
 
+  // v3.19.0：GET <base>/api/v1/folder-stats?location=new|later|archive → { ok, stats }（資料夾狀態，清單頁點目前的
+  // 資料夾名稱，reader-folder-stats.js）。stats＝{ location, count, unread, reading, done, days, added, left, oldest_saved_at }
+  async function getJReaderFolderStats({ token, base, location, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'GET',
+      url: apiUrl(base, '/api/v1/folder-stats') + '?location=' + encodeURIComponent(String(location || ''))
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
+    const data = await readJsonBody(r.res);
+    if (!data || typeof data !== 'object' || !Number.isFinite(Number(data.count))) return { ok: false, status: r.res.status, error: 'BAD_BODY' };
+    return { ok: true, status: r.res.status, stats: data };
+  }
+
   // PUT <base>/api/v1/documents/<id>/tags { tags } → { ok, tags }（整組覆蓋）
   async function setJReaderTags({ token, base, id, tags, fetchImpl, timeoutMs } = {}) {
     if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
@@ -2381,7 +2396,7 @@
     aiSearchStatusJReader,
     searchHistoryJReader,
     AI_SEARCH_TIMEOUT_MS,
-    listJReaderTags,
+    listJReaderTags, getJReaderFolderStats,
     setJReaderTags,
     updateJReaderContent,
     updateJReaderMeta,

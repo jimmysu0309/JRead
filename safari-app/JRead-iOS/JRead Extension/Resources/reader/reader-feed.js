@@ -1496,6 +1496,28 @@
         });
       }
 
+      // v3.19.0：資料夾狀態浮層（Jimmy 2026-12-05「點目前的資料夾名稱，顯示資料夾狀態」）。條件：JReader、
+      // 點的是正在看的那個分頁（搜尋中、同作者子清單、垃圾桶都不算正在看）、而且是真的資料夾（Progress 不是）。
+      // 回 true＝這次點擊由浮層接手（開或關），false＝照舊當成換分頁
+      const FS = global.__JReadReaderFolderStats || null;
+      function showFolderStats(btn, tab) {
+        if (!FS || typeof PC.getJReaderFolderStats !== 'function') return false;
+        if (typeof PC.supportsLibraryTools !== 'function' || !PC.supportsLibraryTools(service)) return false;
+        const loc = FS.locationOfTab(tab);
+        if (!loc || currentTab !== tab || !btn.classList.contains('is-active') || (lib && lib.isSearching())) return false;
+        FS.open({
+          doc, win: global, anchor: btn, title: tab.label,
+          load: () => PC.getJReaderFolderStats({ token: creds.token, base: creds.base, location: loc }),
+          isOffline: () => !!(typeof PC.isDeviceOffline === 'function' && PC.isDeviceOffline()),
+          // 「已下載」只在 App 顯示（離線閱讀是 App 的功能）：文章快取裡目前在這個資料夾的篇數
+          offlineCount: isAppPage && RC && typeof RC.openArticleStore === 'function' ? () => RC.openArticleStore().then((store) => {
+            if (!store || typeof store.countInLocation !== 'function') return null;
+            return store.countInLocation(account, loc).then((n) => { store.close(); return n; });
+          }) : null
+        });
+        return true;
+      }
+
       // 換分頁（分頁列點擊、垃圾桶連結、垃圾桶的「返回」共用）：亮對應的分頁鈕、離開搜尋、同步網址、載入
       function selectTab(picked) {
         if (!picked) return;
@@ -1531,7 +1553,12 @@
         tabsEl.addEventListener('click', (e) => {
           const t = e.target && e.target.closest && e.target.closest('.jr-tab');
           if (!t) return;
-          selectTab(tabs.find((tb) => tb.id === t.getAttribute('data-src')));
+          const picked = tabs.find((tb) => tb.id === t.getAttribute('data-src'));
+          // v3.19.0：點「目前所在」的資料夾分頁鈕＝開資料夾狀態浮層（reader-folder-stats.js；JReader 的
+          // Inbox / Later / Archive）。清單照舊在背景更新一次（原本點目前分頁＝重新載入，這個習慣不拿掉）
+          if (picked && showFolderStats(t, picked)) { loadList(picked, { refresh: true }); return; }
+          if (FS) FS.close();
+          selectTab(picked);
         });
       }
 
