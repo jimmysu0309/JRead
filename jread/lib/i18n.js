@@ -707,6 +707,7 @@
     "今天存入": "saved today",
     "已下載": "Downloaded",
     "{folder} 資料夾狀態": "{folder} folder status",
+    "資料夾狀態": "Folder status",
     "資料夾狀態載入失敗": "Couldn't load folder status",
     "沒有網路連線，資料夾狀態載入失敗": "No internet connection, couldn't load folder status",
     "垃圾桶": "Trash",
