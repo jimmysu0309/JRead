@@ -2001,6 +2001,10 @@
     el.style.setProperty('display', 'none', 'important');
   }
 
+  // 標題圖（alt 等於頁面標題的一行字圖片）的形狀門檻，見 markPromotedTitleIfMissing
+  const TITLE_IMAGE_MAX_HEIGHT = 60;
+  const TITLE_IMAGE_MIN_RATIO = 3;
+
   function markPromotedTitleIfMissing(articleEl) {
     if (!articleEl || !articleEl.querySelectorAll) return;
 
@@ -2107,6 +2111,35 @@
       }
     }
 
+    // v3.17.11：標題是一張圖片（老式手刻頁；paulgraham.com 把標題做成 279×18 的
+    // GIF、alt 就是標題，整頁沒有任何 heading）。文字載體找不到時才看圖片：
+    //   1. `<img>` 的 alt 正規化後「完全等於」baseTitle（不吃包含關係——文章配圖
+    //      的 alt 常含標題字樣）
+    //   2. 是「一行字」的形狀：高 ≤ 60px、寬 ≥ 高的 3 倍（hero、頭像、logo 方塊都不是）
+    //   3. 不是連結或按鈕裡的圖（站名 logo、導覽圖）、沒被藏起來
+    //   4. 這樣的圖全文只有一張——兩張以上就不猜
+    // 尺寸讀 width／height 屬性，沒有才讀已載入的原始尺寸；兩者都沒有就不算
+    //（未載入的 lazy 圖量不到，寧可漏）。語料庫 109 頁普查只有 paulgraham 命中。
+    // 驗的是結構，不驗圖片裡畫的字是不是真的等於 alt。
+    let imageTitleText = '';
+    if (!bestCand) {
+      const imgHits = [];
+      for (const img of articleEl.querySelectorAll('img[alt]')) {
+        const alt = (img.getAttribute('alt') || '').trim();
+        if (!alt || normalizeTitle(alt) !== baseTitle) continue;
+        if (img.closest('a, button, [role="button"], [data-jread-hidden="1"]')) continue;
+        const w = parseInt(img.getAttribute('width'), 10) || img.naturalWidth || 0;
+        const h = parseInt(img.getAttribute('height'), 10) || img.naturalHeight || 0;
+        if (!(w > 0 && h > 0) || h > TITLE_IMAGE_MAX_HEIGHT || w < h * TITLE_IMAGE_MIN_RATIO) continue;
+        if (!isCandidateVisiblyPresented(img)) continue;
+        imgHits.push({ img, alt });
+      }
+      if (imgHits.length === 1) {
+        bestCand = imgHits[0].img;
+        imageTitleText = imgHits[0].alt;
+      }
+    }
+
     if (bestCand) {
       // v0.7.88：改用「inject 新 H1 在 articleEl 開頭 + hide 原元素」路線。
       // 原本的「移動原元素 + 加 attribute / style」對 newtalk.tw 失效——原
@@ -2116,7 +2149,7 @@
       // 設 data-jread-hidden + display:none 避免重複文字。
       const injected = document.createElement('h1');
       injected.setAttribute('data-jread-injected-title', '1');
-      injected.textContent = normalizeTitle(bestCand.textContent);
+      injected.textContent = imageTitleText || normalizeTitle(bestCand.textContent);
       // inject 新 H1 自身 inline 大字 style（保險，不依賴 styler base CSS）
       // background: inherit + padding：原站 IMG 因 layout quirk 浮到 article
       // 之外覆蓋第一屏（newtalk.tw 實測 IMG rect_y=31 vs article rect_y=40），
@@ -2138,6 +2171,18 @@
       articleEl.insertBefore(injected, articleEl.firstChild);
       // hide 原元素，避免標題重複出現（v1.7.41：snapshot 原 inline display，見 helper）
       hidePromotedTitleSource(bestCand);
+      // 標題圖是用前後的 `<br>` 當成獨立一行排的；圖收掉後那幾個換行只剩一塊空白
+      //（paulgraham 實測 143px）。緊鄰標題圖前後、中間只隔空白文字的 `<br>` 一併收起，
+      // 退出時與標題圖走同一條還原路徑。只處理標題圖這條 path，文字載體不動。
+      if (imageTitleText) {
+        for (const dir of ['previousSibling', 'nextSibling']) {
+          for (let n = bestCand[dir]; n; n = n[dir]) {
+            if (n.nodeType === 3 && !n.nodeValue.trim()) continue;
+            if (n.nodeType !== 1 || n.tagName !== 'BR') break;
+            hidePromotedTitleSource(n);
+          }
+        }
+      }
       // backward-compat：保留 data-jread-promoted-title attribute 在原元素，
       // 既有 spec 仍找得到（fixture 標題比對等）。
       bestCand.setAttribute('data-jread-promoted-title', '1');
