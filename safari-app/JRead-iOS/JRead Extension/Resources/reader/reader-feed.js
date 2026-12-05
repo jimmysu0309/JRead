@@ -1496,16 +1496,19 @@
         });
       }
 
-      // v3.19.0：資料夾狀態浮層（Jimmy 2026-12-05「點目前的資料夾名稱，顯示資料夾狀態」）。條件：JReader、
-      // 點的是正在看的那個分頁（搜尋中、同作者子清單、垃圾桶都不算正在看）、而且是真的資料夾（Progress 不是）。
-      // 回 true＝這次點擊由浮層接手（開或關），false＝照舊當成換分頁
+      // v3.19.0：資料夾狀態浮層（Jimmy 2026-12-05「點目前的資料夾名稱，顯示資料夾狀態」）。JReader 的真資料夾
+      // （Inbox / Later / Archive；Progress、垃圾桶、子清單不是）才有。兩個入口：
+      //   1. 點「正在看的」那個分頁鈕（showFolderStats；搜尋中不算正在看）
+      //   2. v3.19.1：分頁鈕右鍵／觸控長按選單的「資料夾狀態」（attachFolderMenu；不必是正在看的分頁、不換分頁）
       const FS = global.__JReadReaderFolderStats || null;
-      function showFolderStats(btn, tab) {
-        if (!FS || typeof PC.getJReaderFolderStats !== 'function') return false;
-        if (typeof PC.supportsLibraryTools !== 'function' || !PC.supportsLibraryTools(service)) return false;
-        const loc = FS.locationOfTab(tab);
-        if (!loc || currentTab !== tab || !btn.classList.contains('is-active') || (lib && lib.isSearching())) return false;
-        FS.open({
+      // 這個分頁有資料夾狀態的話回它的 location，沒有回 null
+      function folderStatsLocation(tab) {
+        if (!FS || typeof PC.getJReaderFolderStats !== 'function') return null;
+        if (typeof PC.supportsLibraryTools !== 'function' || !PC.supportsLibraryTools(service)) return null;
+        return FS.locationOfTab(tab);
+      }
+      function openFolderStats(btn, tab, loc) {
+        return FS.open({
           doc, win: global, anchor: btn, title: tab.label,
           load: () => PC.getJReaderFolderStats({ token: creds.token, base: creds.base, location: loc }),
           isOffline: () => !!(typeof PC.isDeviceOffline === 'function' && PC.isDeviceOffline()),
@@ -1515,7 +1518,52 @@
             return store.countInLocation(account, loc).then((n) => { store.close(); return n; });
           }) : null
         });
+      }
+      // 點分頁鈕。回 true＝這次點擊由浮層接手（開或關），false＝照舊當成換分頁
+      function showFolderStats(btn, tab) {
+        const loc = folderStatsLocation(tab);
+        if (!loc || currentTab !== tab || !btn.classList.contains('is-active') || (lib && lib.isSearching())) return false;
+        openFolderStats(btn, tab, loc);
         return true;
+      }
+      // v3.19.1：資料夾分頁鈕的右鍵選單（Jimmy 2026-12-05「資料夾上按右鍵加入資料夾狀態選項」），目前只有
+      // 「資料夾狀態」一項。跟卡片選單同一個元件（openCardMenu）、同一套長按判定：iOS 長按不送 contextmenu，
+      // 觸控自己判長按；長按放手補發的 click 吞掉（不當成點分頁），Android 長按另送的 contextmenu 也只吞掉
+      function attachFolderMenu(btn, tab) {
+        const loc = folderStatsLocation(tab);
+        if (!loc) return; // 不是資料夾（或不是 JReader）：右鍵保留瀏覽器原生選單
+        const items = [{ kind: 'folderstats', label: _t('資料夾狀態') }];
+        const pick = () => {
+          if (FS.isOpen(btn)) FS.close(); // 已經開著：重開一次（重抓數字），不要變成關掉
+          openFolderStats(btn, tab, loc);
+        };
+        let lp = null;
+        let lpOpenedAt = 0;
+        const clear = () => { if (lp && lp.timer) global.clearTimeout(lp.timer); lp = null; };
+        btn.addEventListener('pointerdown', (e) => {
+          if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+          clear();
+          const x = e.clientX, y = e.clientY;
+          lp = { id: e.pointerId, x, y, timer: global.setTimeout(() => {
+            lp = null;
+            lpOpenedAt = Date.now();
+            openCardMenu(btn, x, y, items, pick);
+          }, LONG_PRESS_MS) };
+        });
+        btn.addEventListener('pointermove', (e) => {
+          if (!lp || e.pointerId !== lp.id) return;
+          if (Math.abs(e.clientX - lp.x) > LONG_PRESS_SLOP_PX || Math.abs(e.clientY - lp.y) > LONG_PRESS_SLOP_PX) clear();
+        });
+        btn.addEventListener('pointerup', clear);
+        btn.addEventListener('pointercancel', clear);
+        btn.addEventListener('click', (e) => {
+          if (Date.now() - lpOpenedAt < LONG_PRESS_CLICK_GUARD_MS) { e.preventDefault(); e.stopPropagation(); }
+        }, true);
+        btn.addEventListener('contextmenu', (e) => {
+          e.preventDefault();
+          if (Date.now() - lpOpenedAt < LONG_PRESS_CLICK_GUARD_MS) return;
+          openCardMenu(btn, e.clientX, e.clientY, items, pick);
+        });
       }
 
       // 換分頁（分頁列點擊、垃圾桶連結、垃圾桶的「返回」共用）：亮對應的分頁鈕、離開搜尋、同步網址、載入
@@ -1548,6 +1596,7 @@
           btn.setAttribute('data-src', tab.id);
           btn.textContent = tab.label;
           if (tab.archiveToggle) attachArchiveToggle(btn, tab);
+          attachFolderMenu(btn, tab);
           tabsEl.appendChild(btn);
         });
         tabsEl.addEventListener('click', (e) => {
