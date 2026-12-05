@@ -720,6 +720,21 @@
         return withTimeout(p, timeoutMs, new Map());
       }
 
+      // v3.19.0：這個帳號存在本機、目前在某個資料夾的文章篇數（資料夾狀態浮層「已下載」；資料夾＝setLocations
+      // 記在 meta 的 location，沒記到資料夾的不算）。只讀 meta，不碰文章本體
+      function countInLocation(account, location) {
+        const prefix = account + '|';
+        const p = (async () => {
+          const metas = await reqToPromise(db.transaction([STORE_META], 'readonly').objectStore(STORE_META).getAll());
+          let n = 0;
+          for (const m of metas || []) {
+            if (m && typeof m.key === 'string' && m.key.indexOf(prefix) === 0 && m.location === location) n++;
+          }
+          return n;
+        })().catch(() => null);
+        return withTimeout(p, timeoutMs, null);
+      }
+
       // 總用量（除錯 / 驗證用）
       function usage() {
         return (async () => {
@@ -742,7 +757,7 @@
         })().catch(() => false);
       }
 
-      return { get, put, touch, evict, remove, setLocations, setSummary, usage, clear, keyOf, getImages, putImages, getThumbs, close: () => { try { db.close(); } catch (_) {} } };
+      return { get, put, touch, evict, remove, setLocations, countInLocation, setSummary, usage, clear, keyOf, getImages, putImages, getThumbs, close: () => { try { db.close(); } catch (_) {} } };
     });
   }
 

@@ -174,6 +174,25 @@
     border-radius: 8px; cursor: pointer; transition: background .15s, color .15s;
   }
   .jr-tab.is-active { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  /* v3.19.0：資料夾狀態浮層（reader-folder-stats.js；點目前的資料夾分頁鈕）。外框跟 .jr-menu 同一組；
+     固定寬、標籤靠左數值靠右（數字等寬對齊），組與組之間一條分隔線。純顯示、不可點 */
+  .jr-folderstat {
+    position: fixed; z-index: 2147483000; box-sizing: border-box; width: 232px; padding: 10px 14px;
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0,0,0,.18);
+    font-size: 13px; line-height: 1.5;
+    -webkit-user-select: none; user-select: none; cursor: default;
+  }
+  .jr-folderstat-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 2px 0; }
+  .jr-folderstat-k { color: var(--muted); white-space: nowrap; }
+  .jr-folderstat-v { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .jr-folderstat-sep { height: 1px; margin: 6px 0; background: var(--line); }
+  .jr-folderstat-msg { color: var(--muted); }
+  @media (pointer: coarse) {
+    .jr-folderstat { width: 264px; padding: 12px 16px; border-radius: 12px; font-size: 16px; }
+    .jr-folderstat-row { padding: 3px 0; }
+  }
   /* v3.14.0：Progress 分頁鈕可長按切換（隱藏封存的文章）：長按不選字、不跳 iOS 系統選單 */
   .jr-tab { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 
@@ -498,6 +517,8 @@
   <script src="reader-dialog.js"></script>
   <!-- v3.1.0：清單多選（JReader），reader-feed init 掛上 -->
   <script src="reader-select.js"></script>
+  <!-- v3.19.0：資料夾狀態浮層（JReader，點目前的資料夾分頁鈕），reader-feed init 用 -->
+  <script src="reader-folder-stats.js"></script>
   <!-- v3.1.0：JReader 書庫工具列（搜尋 / 貼網址 / 標籤），須在 reader-feed 前 -->
   <script src="reader-ai-search.js"></script>
   <script src="reader-library.js"></script>
