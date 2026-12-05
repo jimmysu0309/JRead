@@ -16,9 +16,25 @@
 //   4. 成功後走「重新抓取文章」同一條路（刪這篇的本機快取＋重新整理），畫面換成伺服器上的新版本
 // 原稿文字跟畫面文字不一樣時（JRead 排版加了空白之類）先對齊兩者再換算位置；差太多就放棄那一段、告訴使用者。
 //
+//
+// v3.18.0（Jimmy 2026-12-05「請將 Shinkansen 編輯譯文的功能移植到 JRead」→ 選 JReader 編輯文章；搜尋取代、逐步
+// 復原、連結邊界補字三項）：
+//   - 搜尋取代：工具列「搜尋取代」展開第二列。引擎在 lib/edit-find-replace.js（移植自 Shinkansen），範圍＝
+//     標題＋所有可編輯區塊；取代只改文字節點，存回走原本的「改前 → 改後」字差，不必另一條路
+//   - 逐步復原：工具列「復原」與 ⌘Z / Ctrl+Z。每一步記改動前那幾個區塊的 innerHTML——同一區塊連續打字算
+//     一步、每次個別取代一步、「全部取代」整批一步，照相反順序還原
+//   - 連結邊界補字：lib/edit-link-repair.js（移植自 Shinkansen）——刪掉連結裡的字後接著打字，新字留在連結裡
+//
 // dual export：module.exports 給 jsdom spec、window.__JReadReaderEdit 給頁面。
 (function (global) {
   'use strict';
+
+  // Node（spec）下直接 require；頁面上由 article.html 先載、走全域
+  let FR_MOD = null;
+  let LR_MOD = null;
+  if (typeof module !== 'undefined' && module.exports && typeof require === 'function') {
+    try { FR_MOD = require('../lib/edit-find-replace.js'); LR_MOD = require('../lib/edit-link-repair.js'); } catch (_) { /* */ }
+  }
 
   function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? String(s).replace(/\{(\w+)\}/g, function (m, k) { return k in p ? p[k] : m; }) : s); }
 
@@ -26,6 +42,10 @@
   const BLOCK_ATTR = 'data-jread-edit-block';     // 可編輯的區塊；值 'changed'＝改過
   const BAR_ID = '__jread-edit-bar';
   const STYLE_ID = '__jread-edit-style';
+  // 搜尋命中的標示（CSS Custom Highlight API：只登記 Range、不改 DOM）
+  const FIND_HL = 'jread-edit-find';
+  const FIND_HL_CURRENT = 'jread-edit-find-current';
+  const UNDO_MAX = 200;
   // 區塊元素。葉節點＝自己是區塊、裡面沒有別的區塊
   const BLOCK_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'figcaption', 'dt', 'dd', 'td', 'th',
     'caption', 'pre', 'div', 'section', 'article', 'aside', 'header', 'footer', 'figure', 'summary', 'details', 'address',
@@ -296,24 +316,58 @@
 
   // ---- 頁面上的編輯模式 ----
 
+  // 工具列兩列：主列（狀態＋搜尋取代、復原、取消、儲存）、搜尋取代列（展開才出現，在主列下方）。
+  // 對齊：主列按鈕同高 32；搜尋取代列兩個輸入框同寬、兩組按鈕同寬（132＝56+6+32+6+32＝52+6+74），
+  // 窄版換成兩列時左右邊緣都對齊
   const BAR_CSS = `
     :host { all: initial; }
+    * { box-sizing: border-box; }
     .bar {
-      position: fixed; z-index: 2147483600; top: calc(10px + env(safe-area-inset-top, 0px)); left: 50%; transform: translateX(-50%);
-      display: flex; align-items: center; gap: 10px; max-width: calc(100vw - 32px); box-sizing: border-box;
+      /* 置中用 left/right 0＋margin auto＋fit-content，不用 left:50%＋translateX：後者可用寬度只剩半個視窗，
+         搜尋取代列展開或手機上按鈕會被擠成兩排（2026-12-05 真 Chromium 量：390 寬時工具列只有 200px） */
+      position: fixed; z-index: 2147483600; top: calc(10px + env(safe-area-inset-top, 0px)); left: 0; right: 0; margin: 0 auto;
+      width: fit-content; display: flex; flex-direction: column; gap: 8px; max-width: calc(100vw - 32px);
       padding: 8px 8px 8px 16px; border: 1px solid var(--line); border-radius: 12px;
       background: var(--bg); color: var(--fg); box-shadow: 0 6px 24px rgba(0,0,0,.18);
       font: 14px/1.4 -apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", sans-serif;
     }
-    .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .main-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+    .label { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; margin-right: 2px; }
     .label b { font-weight: 600; }
     .count { color: var(--muted); }
     button {
-      flex: none; width: 64px; height: 32px; border: 1px solid var(--line); border-radius: 8px; background: transparent;
-      color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+      flex: none; width: 64px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: transparent;
+      color: var(--fg); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
     }
+    button.find-toggle { width: 84px; }
+    button.find-toggle[aria-expanded="true"] { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
     button.save { background: var(--link); border-color: var(--link); color: #fff; }
     button:disabled { opacity: .55; cursor: default; }
+    .find-row {
+      display: none; grid-template-columns: 168px 132px 168px 132px; align-items: center; gap: 8px;
+      padding: 8px 0 0; border-top: 1px solid var(--line);
+    }
+    .bar.find-open .find-row { display: grid; }
+    .field {
+      width: 100%; min-width: 0; height: 32px; padding: 0 8px; border: 1px solid var(--line); border-radius: 8px;
+      background: transparent; color: var(--fg); font: inherit; font-size: 13px; outline: none;
+    }
+    .field::placeholder { color: var(--muted); }
+    .field:focus { border-color: var(--link); }
+    .cluster { display: flex; align-items: center; gap: 6px; width: 132px; }
+    .hits { width: 56px; text-align: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    button.nav { width: 32px; }
+    button.rep { width: 52px; }
+    button.rep-all { width: 74px; }
+    @media (max-width: 700px) {
+      .bar.find-open { width: min(calc(100vw - 32px), 480px); }
+      .find-row { grid-template-columns: minmax(0, 1fr) 132px; }
+    }
+    @media (max-width: 520px) {
+      .label { flex: 1 0 100%; margin-right: 0; }
+    }
+    /* 觸控裝置：輸入框字級 < 16px 時 iOS Safari 聚焦會自動放大整頁 */
+    @media (pointer: coarse) { .field { font-size: 16px; } }
   `;
   // 改過的區塊底色與 body 往下推（工具列不壓標題）用 inline !important：styler 對主文與 body 下了權重很高的
   // !important（`[data-jread-active="1"] :not(figure):not(…)… { background: transparent !important }`），樣式表
@@ -325,6 +379,8 @@
     [${EDITING_ATTR}] [${BLOCK_ATTR}] { cursor: text !important; border-radius: 3px !important; outline: 1px dashed transparent !important; outline-offset: 3px !important; }
     [${EDITING_ATTR}] [${BLOCK_ATTR}]:hover { outline-color: ${link} !important; }
     [${EDITING_ATTR}] [${BLOCK_ATTR}]:focus { outline: 2px solid ${link} !important; outline-offset: 3px !important; }
+    ::highlight(${FIND_HL}) { background-color: rgba(255, 170, 0, .45); }
+    ::highlight(${FIND_HL_CURRENT}) { background-color: #e65100; color: #fff; text-decoration: underline; }
   `;
 
   // opts：{ doc, win, NS, PC, creds, docData, container, source, excise, toast?, dialog?, RC?, isPaged?, refetch?,
@@ -356,6 +412,34 @@
     let savedExit = null;
     let bodyStyle = null;     // 進編輯模式前 body 的 style 屬性（null＝沒有）
     let hlBefore = [];        // 進編輯模式時每條重點的文字（v3.10.1：存檔時改到的重點文字跟著更新）
+    // v3.18.0：搜尋取代、逐步復原、連結邊界補字
+    const FR = o.findReplace || global.__JReadEditFindReplace || FR_MOD;
+    const LR = o.linkRepair || global.__JReadEditLinkRepair || LR_MOD;
+    const undoStack = [];     // [{ kind: 'typing' | 'replace', items: [{ el, html }] }]，html＝那一步之前的 innerHTML
+    let undoBtn = null;
+    let barEl = null;
+    let findToggleBtn = null;
+    let findInput = null;
+    let replaceInput = null;
+    let hitsEl = null;
+    let prevBtn = null;
+    let nextBtn = null;
+    let repBtn = null;
+    let repAllBtn = null;
+    let findOpen = false;
+    let findTimer = null;
+    const linkRepair = LR && typeof LR.createEditLinkRepair === 'function'
+      ? LR.createEditLinkRepair({ editableSelector: '[' + BLOCK_ATTR + ']', isEditableHost: () => editing }) : null;
+    // 搜尋範圍：標題＋可編輯區塊（文件順序：標題在主文上方）
+    const findRoots = () => {
+      if (!editing) return [];
+      const out = [];
+      if (titleEl && titleEl.isConnected !== false) out.push(titleEl);
+      for (const b of blocks) if (b.el.isConnected !== false) out.push(b.el);
+      return out;
+    };
+    const finder = FR && typeof FR.createDomFinder === 'function'
+      ? FR.createDomFinder({ getRoots: findRoots, highlightNames: { all: FIND_HL, current: FIND_HL_CURRENT } }) : null;
     const HLM = o.highlights || global.__JReadReaderHighlights;
     const hlAttr = (HLM && HLM.HL_ATTR) || 'data-jread-hl';
     const readHighlights = () => {
@@ -389,6 +473,109 @@
       if (countEl) countEl.textContent = '　·　' + (n ? _t('已修改 {n} 處', { n }) : _t('點文字直接修改'));
       if (saveBtn) saveBtn.disabled = busy || !n;
       if (cancelBtn) cancelBtn.disabled = busy;
+      if (undoBtn) undoBtn.disabled = busy || !undoStack.length;
+    }
+
+    // ---- 逐步復原 ----
+    function pushUndo(kind, items) {
+      undoStack.push({ kind, items });
+      if (undoStack.length > UNDO_MAX) undoStack.shift();
+      if (undoBtn) undoBtn.disabled = busy || !undoStack.length;
+    }
+    // 打字 / 貼上 / 換行改動前記下那個區塊。同一區塊連續編輯算一步：堆疊頂端已經是它的打字快照就不再疊
+    function snapshotTyping(el) {
+      if (!el) return;
+      const top = undoStack[undoStack.length - 1];
+      if (top && top.kind === 'typing' && top.items[0].el === el) return;
+      pushUndo('typing', [{ el, html: el.innerHTML }]);
+    }
+    function undo() {
+      if (!editing || busy) return false;
+      const entry = undoStack.pop();
+      if (!entry) return false;
+      for (const it of entry.items) { if (it.el.isConnected !== false) it.el.innerHTML = it.html; }
+      if (linkRepair) linkRepair.reset(); // 整段換回後記著的連結已經不在頁面上
+      updateBar();
+      if (findOpen) recomputeFind(); // 文字節點換過，命中重算（停在原本那一筆附近，不捲動）
+      return true;
+    }
+
+    // ---- 搜尋取代 ----
+    function updateFindUi() {
+      if (!hitsEl || !finder) return;
+      const total = finder.total();
+      hitsEl.textContent = (finder.currentIndex() + 1) + ' / ' + total;
+      const empty = total === 0;
+      for (const b of [prevBtn, nextBtn, repBtn, repAllBtn]) if (b) b.disabled = empty || busy;
+    }
+    // 工具列變高（搜尋取代列展開、窄版換成兩列）時 body 跟著往下推，不壓到標題
+    function syncBarSpace() {
+      if (!doc.body || !editing) return;
+      let bottom = 0;
+      try { bottom = barEl ? barEl.getBoundingClientRect().bottom : 0; } catch (_) { /* */ }
+      doc.body.style.setProperty('padding-top', Math.max(BAR_SPACE_PX, Math.ceil(bottom) + 12) + 'px', 'important');
+    }
+    function revealFind() {
+      if (!finder || !barEl) return;
+      let top = 0;
+      try { top = barEl.getBoundingClientRect().bottom || 0; } catch (_) { /* */ }
+      try { finder.reveal({ top }); } catch (_) { /* jsdom 沒有版面 */ }
+    }
+    // ro：{ anchor?, fromViewport?, reveal? }（見 lib createDomFinder.recompute）
+    function recomputeFind(ro) {
+      if (!finder) return;
+      const r = ro || {};
+      if (findTimer) { win.clearTimeout(findTimer); findTimer = null; }
+      finder.recompute(findOpen && findInput ? findInput.value : '', r);
+      updateFindUi();
+      if (r.reveal) revealFind();
+    }
+    function findStep(direction) {
+      if (!finder) return;
+      finder.step(direction);
+      updateFindUi();
+      revealFind();
+    }
+    // 個別取代：只換目前那一筆，然後跳到下一筆
+    function replaceCurrent() {
+      if (!finder || !editing || busy || !findInput) return false;
+      const r = finder.replaceCurrent(findInput.value, replaceInput ? replaceInput.value : '');
+      if (!r) return false;
+      if (r.changed) pushUndo('replace', [{ el: r.root, html: r.html }]); // 取代成一樣的字不留空的復原步驟
+      if (linkRepair) linkRepair.reset();
+      updateBar();
+      recomputeFind({ anchor: r.anchor, reveal: true });
+      return !!r.changed;
+    }
+    // 全部取代：整批算一步復原。回取代處數
+    function replaceAll() {
+      if (!finder || !editing || busy || !findInput || finder.total() === 0) return 0;
+      const r = finder.replaceAll(findInput.value, replaceInput ? replaceInput.value : '');
+      if (r.items.length) pushUndo('replace', r.items);
+      if (linkRepair) linkRepair.reset();
+      updateBar();
+      recomputeFind();
+      toast(_t('已取代 {n} 處', { n: r.count }), 'info');
+      return r.count;
+    }
+    function setFindOpen(open) {
+      if (!finder || !barEl) return;
+      findOpen = !!open && editing;
+      barEl.classList.toggle('find-open', findOpen);
+      if (findToggleBtn) findToggleBtn.setAttribute('aria-expanded', findOpen ? 'true' : 'false');
+      syncBarSpace();
+      if (!findOpen) {
+        if (findTimer) { win.clearTimeout(findTimer); findTimer = null; }
+        finder.clear();
+        updateFindUi();
+        return;
+      }
+      // 頁面上正選著一小段字：直接帶進搜尋框
+      let picked = '';
+      try { picked = String((doc.getSelection && doc.getSelection()) || ''); } catch (_) { /* */ }
+      if (picked && picked.length <= 100 && !/[\r\n]/.test(picked)) findInput.value = picked;
+      recomputeFind({ fromViewport: true, reveal: true });
+      try { findInput.focus(); findInput.select(); } catch (_) { /* */ }
     }
 
     function buildBar() {
@@ -404,6 +591,17 @@
       bar.className = 'bar';
       bar.setAttribute('role', 'toolbar');
       bar.setAttribute('aria-label', _t('編輯文章'));
+      barEl = bar;
+      const mainRow = doc.createElement('div');
+      mainRow.className = 'main-row';
+      const mkBtn = (cls, text, onClick) => {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = cls;
+        btn.textContent = text;
+        btn.addEventListener('click', onClick);
+        return btn;
+      };
       const label = doc.createElement('span');
       label.className = 'label';
       const b = doc.createElement('b');
@@ -412,7 +610,14 @@
       countEl = doc.createElement('span');
       countEl.className = 'count';
       label.appendChild(countEl);
-      bar.appendChild(label);
+      mainRow.appendChild(label);
+      if (finder) {
+        findToggleBtn = mkBtn('find-toggle', _t('搜尋取代'), () => { setFindOpen(!findOpen); });
+        findToggleBtn.setAttribute('aria-expanded', 'false');
+        mainRow.appendChild(findToggleBtn);
+      }
+      undoBtn = mkBtn('undo', _t('復原'), () => { undo(); });
+      mainRow.appendChild(undoBtn);
       cancelBtn = doc.createElement('button');
       cancelBtn.type = 'button';
       cancelBtn.className = 'cancel';
@@ -423,8 +628,45 @@
       saveBtn.className = 'save';
       saveBtn.textContent = _t('儲存');
       saveBtn.addEventListener('click', () => { save(); });
-      bar.appendChild(cancelBtn);
-      bar.appendChild(saveBtn);
+      mainRow.appendChild(cancelBtn);
+      mainRow.appendChild(saveBtn);
+      bar.appendChild(mainRow);
+      if (finder) {
+        // 搜尋取代列：[搜尋框][n / m ↑ ↓][取代框][取代 全部取代]
+        const findRow = doc.createElement('div');
+        findRow.className = 'find-row';
+        const mkField = (ph) => {
+          const f = doc.createElement('input');
+          f.type = 'text';
+          f.className = 'field';
+          f.placeholder = ph;
+          f.setAttribute('aria-label', ph);
+          f.setAttribute('autocomplete', 'off');
+          f.setAttribute('autocapitalize', 'off');
+          f.setAttribute('spellcheck', 'false');
+          return f;
+        };
+        findInput = mkField(_t('搜尋'));
+        replaceInput = mkField(_t('取代為'));
+        hitsEl = doc.createElement('span');
+        hitsEl.className = 'hits';
+        prevBtn = mkBtn('nav', '↑', () => { findStep(-1); });
+        nextBtn = mkBtn('nav', '↓', () => { findStep(1); });
+        prevBtn.title = _t('上一筆'); prevBtn.setAttribute('aria-label', prevBtn.title);
+        nextBtn.title = _t('下一筆'); nextBtn.setAttribute('aria-label', nextBtn.title);
+        const navCluster = doc.createElement('div');
+        navCluster.className = 'cluster';
+        navCluster.appendChild(hitsEl); navCluster.appendChild(prevBtn); navCluster.appendChild(nextBtn);
+        repBtn = mkBtn('rep', _t('取代'), () => { replaceCurrent(); });
+        repAllBtn = mkBtn('rep-all', _t('全部取代'), () => { replaceAll(); });
+        const repCluster = doc.createElement('div');
+        repCluster.className = 'cluster';
+        repCluster.appendChild(repBtn); repCluster.appendChild(repAllBtn);
+        findRow.appendChild(findInput); findRow.appendChild(navCluster); findRow.appendChild(replaceInput); findRow.appendChild(repCluster);
+        bar.appendChild(findRow);
+        findInput.addEventListener('input', () => { recomputeFind({ fromViewport: true, reveal: true }); });
+        updateFindUi();
+      }
       root.appendChild(bar);
       doc.documentElement.appendChild(hostEl); // 注入 UI 掛 <html>，不掛 body（styler / cleaner 不碰）
       styleEl = doc.createElement('style');
@@ -517,6 +759,7 @@
       try { const sel = doc.getSelection && doc.getSelection(); if (sel) sel.removeAllRanges(); } catch (_) { /* */ }
       buildBar();
       updateBar();
+      syncBarSpace(); // 窄螢幕工具列是兩排，比預留的高
       // 編輯中離開頁面（Esc / 懸浮按鈕「退出」）：有改過先確認
       savedExit = NS ? NS.onReaderExit : null;
       const orig = savedExit;
@@ -551,6 +794,12 @@
       if (hostEl && hostEl.parentNode) hostEl.parentNode.removeChild(hostEl);
       if (styleEl && styleEl.parentNode) styleEl.parentNode.removeChild(styleEl);
       hostEl = countEl = saveBtn = cancelBtn = styleEl = null;
+      if (findTimer) { win.clearTimeout(findTimer); findTimer = null; }
+      if (finder) finder.clear();
+      if (linkRepair) linkRepair.reset();
+      findOpen = false;
+      undoStack.length = 0;
+      undoBtn = barEl = findToggleBtn = findInput = replaceInput = hitsEl = prevBtn = nextBtn = repBtn = repAllBtn = null;
       if (NS && savedExit) NS.onReaderExit = savedExit;
       savedExit = null;
     }
@@ -656,6 +905,7 @@
       const r = sel.getRangeAt(0);
       const host = hostOf(r.startContainer);
       if (!host || host === titleEl || !host.contains(r.endContainer)) return false;
+      snapshotTyping(host); // 自己動 DOM、不會有 beforeinput：復原要的快照在這裡補
       r.deleteContents();
       const frag = textFragment(doc, text);
       const last = frag.lastChild;
@@ -679,7 +929,10 @@
       if (!inBlock(e.target)) return;
       const it = String(e.inputType || '');
       if (it === 'insertParagraph' || it === 'insertLineBreak') { e.preventDefault(); insertAtSelection('\n'); return; }
-      if (it.indexOf('format') === 0 || it === 'insertFromDrop') e.preventDefault();
+      if (it.indexOf('format') === 0 || it === 'insertFromDrop') { e.preventDefault(); return; }
+      // v3.18.0：beforeinput 在 DOM 改動之前——這個區塊這一輪第一次被改時記下原樣（復原用）
+      snapshotTyping(hostOf(e.target));
+      if (linkRepair) linkRepair.onBeforeInput(e);
     }, true);
     doc.addEventListener('paste', (e) => {
       if (!inBlock(e.target)) return;
@@ -688,10 +941,28 @@
       if (!text) return;
       if (hostOf(e.target) === titleEl) text = text.replace(/\n+/g, ' ');
       if (text.indexOf('\n') !== -1 && insertAtSelection(text)) return;
+      snapshotTyping(hostOf(e.target)); // Chromium 對 execCommand 的改動不發 beforeinput
       try { doc.execCommand('insertText', false, text); } catch (_) { /* */ }
     }, true);
     doc.addEventListener('drop', (e) => { if (inBlock(e.target)) e.preventDefault(); }, true);
-    doc.addEventListener('input', (e) => { if (inBlock(e.target)) updateBar(); }, true);
+    doc.addEventListener('input', (e) => {
+      if (!inBlock(e.target)) return;
+      if (linkRepair) linkRepair.onInput(e);
+      updateBar();
+      // 搜尋取代列開著時直接在段落裡打字：文字變了，命中稍後重算（不捲動畫面）
+      if (findOpen) {
+        if (findTimer) win.clearTimeout(findTimer);
+        findTimer = win.setTimeout(() => { findTimer = null; recomputeFind(); }, 150);
+      }
+    }, true);
+    // v3.18.0 連結邊界補字：輸入法提交後補位；明確移動游標（點一下、方向鍵）＝放棄補位
+    doc.addEventListener('compositionend', (e) => {
+      if (!linkRepair || !inBlock(e.target)) return;
+      linkRepair.onCompositionEnd(e);
+      updateBar();
+    }, true);
+    doc.addEventListener('pointerdown', () => { if (linkRepair && editing) linkRepair.onPointerDown(); }, true);
+    doc.addEventListener('keydown', (e) => { if (linkRepair && editing) linkRepair.onKeyDown(e); }, true);
 
     // 按鍵：window capture、要在 main.js keyguard 之前註冊（reader-article 在 enterFromContainer 前 attach）。
     // 編輯中：Esc＝取消、⌘S / Ctrl+S＝儲存、Enter＝段內換行（v3.11.2）；其他按鍵在可編輯區塊裡就是打字（各模組的快速鍵看到
@@ -699,9 +970,29 @@
     win.addEventListener('keydown', (e) => {
       if (e.isComposing || e.keyCode === 229) return;
       if (editing) {
-        if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); cancel(); return; }
+        // 焦點在工具列裡（shadow DOM：這一層看到的 target 是宿主，實際的輸入框從 composedPath 拿）
+        const inBar = !!hostEl && e.target === hostEl;
+        const field = inBar && typeof e.composedPath === 'function' ? e.composedPath()[0] : null;
+        if (e.key === 'Escape') {
+          e.preventDefault(); e.stopImmediatePropagation();
+          if (inBar && findOpen) setFindOpen(false); // 在搜尋取代列按 Esc＝收起那一列，不是取消編輯
+          else cancel();
+          return;
+        }
         if ((e.metaKey || e.ctrlKey) && !e.altKey && (e.key === 's' || e.key === 'S')) {
           e.preventDefault(); e.stopImmediatePropagation(); save(); return;
+        }
+        if (inBar) {
+          // 搜尋框 Enter / Shift+Enter＝下一筆 / 上一筆；取代框 Enter＝取代目前這一筆
+          if (e.key === 'Enter' && field && (field === findInput || field === replaceInput)) {
+            e.preventDefault(); e.stopImmediatePropagation();
+            if (field === replaceInput) replaceCurrent(); else findStep(e.shiftKey ? -1 : 1);
+          }
+          return; // 其餘按鍵（含輸入框自己的 ⌘Z）照瀏覽器預設
+        }
+        // ⌘Z / Ctrl+Z＝工具列的「復原」（瀏覽器自己的復原記錄會被搜尋取代與整段換回打亂，統一走這一套）
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'z' || e.key === 'Z')) {
+          e.preventDefault(); e.stopImmediatePropagation(); undo(); return;
         }
         if (e.key === 'Enter' && inBlock(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); insertAtSelection('\n'); return; }
         return;
@@ -720,10 +1011,15 @@
       e.returnValue = '';
     });
 
-    return { start, cancel, save, stop, isEditing: () => editing, changedCount };
+    return {
+      start, cancel, save, stop, isEditing: () => editing, changedCount,
+      undo, undoDepth: () => undoStack.length, setFindOpen, isFindOpen: () => findOpen, replaceCurrent, replaceAll, findStep,
+      findTotal: () => (finder ? finder.total() : 0)
+    };
   }
 
   const api = {
+    FIND_HL, FIND_HL_CURRENT, UNDO_MAX,
     attach, changedHighlights, diffText, mergeHunks, piecesOf, blockText, textFragment, FILLER_ATTR, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
     editableBlocks, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
   };
