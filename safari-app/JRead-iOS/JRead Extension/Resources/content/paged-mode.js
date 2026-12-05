@@ -2556,6 +2556,8 @@
     // 載入撐大內容即 debounce 重測（涵蓋整個閱讀期間，不只前 3 秒）。
     onDescendantLoadBound = onDescendantLoad;
     art.addEventListener('load', onDescendantLoadBound, true);
+    // v3.17.13：圖載入失敗時 styler 會把破圖藏起來（watchBrokenImages），版面一樣會變
+    art.addEventListener('error', onDescendantLoadBound, true);
 
     // lazy-load 圖片 / 晚到內容會讓內容末端移動——固定計時器仍保留當安全網，
     // 涵蓋非媒體載入的 reflow（web font 換字、晚到 CSS）；媒體載入主要靠上面的
@@ -2595,6 +2597,7 @@
     remeasureTimers = [];
     // v1.6.15：移除內容驅動重測的 load 監聽 + debounce timer；還原強制 eager 的圖
     if (art && onDescendantLoadBound) art.removeEventListener('load', onDescendantLoadBound, true);
+    if (art && onDescendantLoadBound) art.removeEventListener('error', onDescendantLoadBound, true);
     onDescendantLoadBound = null;
     if (remeasureDebounce) { clearTimeout(remeasureDebounce); remeasureDebounce = 0; }
     lastScrollWidth = 0;

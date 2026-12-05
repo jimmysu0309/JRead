@@ -642,6 +642,9 @@
   // （Safari / Firefox 閱讀模式同款「內容圖一律填欄寬」）。capIcon（natural >> rendered
   // 的作者刻意縮小大圖）已在分類前攔截、不會落到這裡被反向放大成滿版。
   const UPSCALE_IMG_ATTR = 'data-jread-upscale-img';
+  // v3.17.13：載入失敗的圖（破圖）與「只包著破圖」的外殼。見 watchBrokenImages
+  const BROKEN_IMG_ATTR = 'data-jread-broken-img';
+  const BROKEN_WRAP_ATTR = 'data-jread-broken-wrap';
 
   // 內嵌襯線 CJK 字型（Noto Serif TC 全 TC 集，woff2）。
   // 為什麼必須內嵌：iOS Safari「網頁路徑」的預設襯線字型缺「夠」「查」等常用字的
@@ -1259,6 +1262,14 @@
    browser 層級的勝利機制，擋得住 JS 再次覆寫。通則對付任何站點
    scroll / resize / timer 類 handler 重設 hide 過元素 display 的情境。 */
 [data-jread-hidden="1"] {
+  display: none !important;
+}
+/* v3.17.13（Jimmy 2026-12-05）：載入失敗的圖整個藏起來，不留破圖框（瀏覽器的破圖
+   佔位＋ alt 文字）。標記由 watchBrokenImages 依 error / load 事件加上與拿掉——之後
+   載入成功（離線恢復重試、站方換 src）就回來。屬性重複三次＝拉高權重，贏過各條
+   img 的 display !important 規則。 */
+html [${ARTICLE_ATTR}="1"] [${BROKEN_IMG_ATTR}][${BROKEN_IMG_ATTR}][${BROKEN_IMG_ATTR}],
+html [${ARTICLE_ATTR}="1"] [${BROKEN_WRAP_ATTR}][${BROKEN_WRAP_ATTR}][${BROKEN_WRAP_ATTR}] {
   display: none !important;
 }
 #${PROGRESS_ID} {
@@ -6490,6 +6501,117 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
     });
     return map;
   }
+  // v3.17.13：載入失敗的圖藏起來（Jimmy 2026-12-05；晚點 LatePost 文末圖是飛書的暫時
+  // 下載連結、過期後回 400，閱讀模式裡留一個白底破圖框）。
+  //
+  // 判定只看「瀏覽器自己說這張圖載入失敗」：
+  //   - 之後才失敗的：主文容器上一條 capture 的 error 監聽（error 不 bubble，capture
+  //     階段祖先仍收得到；晚插入的圖也涵蓋）
+  //   - 進閱讀模式前就已經失敗的：complete 且 naturalWidth 0 只是候選（沒有固有尺寸的
+  //     SVG 也可能回報 0），再用 img.decode() 確認——壞圖 reject、正常圖 resolve
+  // 不藏的情況：
+  //   - 沒有 src / srcset（還沒開始載）
+  //   - data: 佔位圖、或帶有「真網址還放在 data-* 屬性」的 lazy 圖——藏起來會讓站方靠
+  //     IntersectionObserver 的 lazy loader 永遠等不到它進畫面
+  //   - 離線時（navigator.onLine === false）一律不藏（Jimmy 2026-12-05 裁定）：JReader
+  //     離線開文章，沒預先存下來的圖留著佔位框，看得出那裡有圖；恢復連線後由
+  //     reader-article 的 retryBrokenImages 重設 src，還是失敗才由 error 事件藏
+  // 只包著破圖的外殼（<p> / <a> / <picture> / <figure>，含圖說）一起藏，不留空段落；
+  // 外殼裡還有文字或其他媒體就只藏圖。圖之後載入成功（load 事件）兩種標記都拿掉。
+  // 回 { stop }：移除監聽並清掉全部標記（restore 用）。
+  const BROKEN_MEDIA_SEL = 'img, picture, video, audio, iframe, canvas, svg, object, embed';
+  function isLazyPendingImg(img) {
+    const src = (img.getAttribute('src') || '').trim();
+    const srcset = (img.getAttribute('srcset') || '').trim();
+    if (!src && !srcset) return true;
+    if (/^(data:|about:blank$)/i.test(src) && !srcset) return true;
+    for (const at of Array.from(img.attributes || [])) {
+      if (!/^data-.*(src|original|lazy)/i.test(at.name)) continue;
+      const v = (at.value || '').trim();
+      if (v && v !== src && v !== srcset) return true;
+    }
+    return false;
+  }
+  // 外殼除了已標記的破圖之外還有沒有會顯示的東西（<figure> 的圖說不算——沒有圖的圖說沒有意義）
+  function brokenWrapHasOtherContent(el) {
+    const isFigure = el.tagName === 'FIGURE';
+    for (const m of el.querySelectorAll(BROKEN_MEDIA_SEL)) {
+      if (m.tagName === 'PICTURE') continue; // 看裡面的 img
+      if (m.tagName === 'IMG' && m.hasAttribute(BROKEN_IMG_ATTR)) continue;
+      return true;
+    }
+    const doc = el.ownerDocument;
+    const walker = doc.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+    let n;
+    while ((n = walker.nextNode())) {
+      if (!/\S/.test(n.nodeValue || '')) continue;
+      const pe = n.parentElement;
+      if (isFigure && pe && pe.closest && pe.closest('figcaption')) continue;
+      return true;
+    }
+    return false;
+  }
+  function watchBrokenImages(articleEl) {
+    if (!articleEl || !articleEl.addEventListener) return null;
+    const markedImgs = new Set();
+    const markedWraps = new Set();
+    let stopped = false;
+    const win = articleEl.ownerDocument && articleEl.ownerDocument.defaultView;
+    const isOffline = () => !!(win && win.navigator && win.navigator.onLine === false);
+    const mark = (img) => {
+      if (stopped || !img || img.tagName !== 'IMG' || !articleEl.contains(img)) return;
+      if (isOffline()) return;
+      if (isLazyPendingImg(img)) return;
+      img.setAttribute(BROKEN_IMG_ATTR, '1');
+      markedImgs.add(img);
+      let p = img.parentElement;
+      while (p && p !== articleEl && articleEl.contains(p)) {
+        if (brokenWrapHasOtherContent(p)) break;
+        p.setAttribute(BROKEN_WRAP_ATTR, '1');
+        markedWraps.add(p);
+        p = p.parentElement;
+      }
+    };
+    const unmark = (img) => {
+      if (!img || !markedImgs.has(img)) return;
+      img.removeAttribute(BROKEN_IMG_ATTR);
+      markedImgs.delete(img);
+      let p = img.parentElement;
+      while (p && p !== articleEl) {
+        if (markedWraps.has(p)) { p.removeAttribute(BROKEN_WRAP_ATTR); markedWraps.delete(p); }
+        p = p.parentElement;
+      }
+    };
+    const onError = (e) => { const t = e && e.target; if (t && t.tagName === 'IMG') mark(t); };
+    const onLoad = (e) => { const t = e && e.target; if (t && t.tagName === 'IMG') unmark(t); };
+    articleEl.addEventListener('error', onError, true);
+    articleEl.addEventListener('load', onLoad, true);
+    // 進閱讀模式前就已經失敗的圖
+    for (const img of articleEl.querySelectorAll('img')) {
+      if (!img.complete || img.naturalWidth > 0 || isLazyPendingImg(img)) continue;
+      if (typeof img.decode !== 'function') { mark(img); continue; }
+      const srcAtCheck = img.currentSrc || img.getAttribute('src') || '';
+      let pr;
+      try { pr = img.decode(); } catch (_) { continue; }
+      if (!pr || typeof pr.then !== 'function') continue;
+      pr.then(() => {}, () => {
+        // decode 也會因為「途中換了 src」reject——那不是破圖，等新的那張自己的 load / error
+        if ((img.currentSrc || img.getAttribute('src') || '') !== srcAtCheck) return;
+        if (img.complete && !(img.naturalWidth > 0)) mark(img);
+      });
+    }
+    return {
+      stop() {
+        stopped = true;
+        articleEl.removeEventListener('error', onError, true);
+        articleEl.removeEventListener('load', onLoad, true);
+        for (const img of markedImgs) img.removeAttribute(BROKEN_IMG_ATTR);
+        for (const w of markedWraps) w.removeAttribute(BROKEN_WRAP_ATTR);
+        markedImgs.clear();
+        markedWraps.clear();
+      },
+    };
+  }
   function markCaptionMedia(articleEl, marked, loadCleanup, onLateCap) {
     const _win = articleEl.ownerDocument && articleEl.ownerDocument.defaultView;
     const DOC_POS_FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
@@ -7227,6 +7349,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       const iconImgs = [];
       const upscaleImgs = [];
       const contentImgLoadCleanup = [];
+      let brokenImgWatch = null; // v3.17.13：破圖監看（passInstallListeners 建、restore 停）
       // v1.9.7：晚 mount img 的補分類入口（passClassifyImages 指派、remarkDynamicMarkers 呼叫）
       let classifyLateImg = null;
       const playerMarked = [];
@@ -7274,7 +7397,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       // T12：跨 pass 共享狀態（passGalleryFlex 建立；ratio / fixed-height
       // pass 讀取）——非 snapshot 欄位，restore 不經手
       let mediaAncestors;
-      const snapshotNow = () => ({ articleEl, ancestors, htmlHadClass, firstInk, firstInkPriorMt, firstInkPriorMtPriority, ancestorPaddingSnap, negMarginSnap, figurePaddingSnap, contentWidthSnap, translateResetSnap, captionFsSnap, captionAlignSnap, titleFsSnap, heroFloorSnap, titleLineSnap, capReattachSnap, galleryFlex, ratioBoxes, fixedHeightBoxes, absFillShells, minHeightBoxes, textColFlex, decolumnLoadCleanup, wpConstrained, wideScroll, cellFloorSnap, tableFitSnap, ariaCellSnap, ariaFlowShellMarked, ariaHeaderKeepSnap, panguSnap, inlineImgs, inlineImgPins, contentImgs, iconImgs, upscaleImgs, contentImgLoadCleanup, playerMarked, siteUiMarked, fillIframes, embedWrapMarked, ratioClassMarked, embedFillMarked, aspectPseudoMarked, headingLinkMarked, absAnchorMarked, preFlexStretchMarked, defloatTextMarked, capMediaMarked, shadowHostMarked, textDivMarked, prewrapParaSnap, cjkJustifyMarked, decorResetMarked, leadLetterMarked, iconPadMarked, inlineFlowPMarked, contrastBgSnap, themeColorSnap, viewportSnap, bylineMarks, bylineDispSnap, bylineTimeSplits, metaLineEls, edgeMarks, headingSpacerMarks, quoteMarks, firstLetterMarked, selBgMarked });
+      const snapshotNow = () => ({ articleEl, ancestors, htmlHadClass, firstInk, firstInkPriorMt, firstInkPriorMtPriority, ancestorPaddingSnap, negMarginSnap, figurePaddingSnap, contentWidthSnap, translateResetSnap, captionFsSnap, captionAlignSnap, titleFsSnap, heroFloorSnap, titleLineSnap, capReattachSnap, galleryFlex, ratioBoxes, fixedHeightBoxes, absFillShells, minHeightBoxes, textColFlex, decolumnLoadCleanup, wpConstrained, wideScroll, cellFloorSnap, tableFitSnap, ariaCellSnap, ariaFlowShellMarked, ariaHeaderKeepSnap, panguSnap, inlineImgs, inlineImgPins, contentImgs, iconImgs, upscaleImgs, contentImgLoadCleanup, brokenImgWatch, playerMarked, siteUiMarked, fillIframes, embedWrapMarked, ratioClassMarked, embedFillMarked, aspectPseudoMarked, headingLinkMarked, absAnchorMarked, preFlexStretchMarked, defloatTextMarked, capMediaMarked, shadowHostMarked, textDivMarked, prewrapParaSnap, cjkJustifyMarked, decorResetMarked, leadLetterMarked, iconPadMarked, inlineFlowPMarked, contrastBgSnap, themeColorSnap, viewportSnap, bylineMarks, bylineDispSnap, bylineTimeSplits, metaLineEls, edgeMarks, headingSpacerMarks, quoteMarks, firstLetterMarked, selBgMarked });
 
       const passInjectCss = () => {
         NS.injectCssText(STYLE_ID, buildCss(theme, opts, overrides));
@@ -8378,6 +8501,9 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         // 後 add 防止 listener 累積（瀏覽器 dedupe 但保險，restore 也對稱乾淨）。
         window.removeEventListener('scroll', onScrollFlash, { passive: true });
         window.addEventListener('scroll', onScrollFlash, { passive: true });
+
+        // v3.17.13：載入失敗的圖藏起來（見 watchBrokenImages）
+        brokenImgWatch = watchBrokenImages(articleEl);
 
         // 閱讀進度條——v1.5.2：分頁模式不注入（底部頁碼指示器已表閱讀進度，頂端進度條
         // 為重複功能；Jimmy 2026-06-27）。styler 是進度條生命週期的單一資料源：依
@@ -12124,6 +12250,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           if (img && img.removeEventListener) img.removeEventListener('load', onLoad);
         }
       }
+      // v3.17.13：停掉破圖監看、清掉破圖與外殼標記
+      if (snapshot.brokenImgWatch && snapshot.brokenImgWatch.stop) snapshot.brokenImgWatch.stop();
       if (Array.isArray(snapshot.playerMarked)) {
         for (const el of snapshot.playerMarked) {
           if (el && el.removeAttribute) el.removeAttribute(PLAYER_ATTR);
