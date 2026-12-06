@@ -310,6 +310,7 @@
     "{action}失敗，稍後再試": "{action} failed, try again later",
     "最多存 {n} 張圖卡，請先刪掉幾張": "You can keep up to {n} cards. Delete some first",
     "已複製標題": "Title copied",
+    "再點一下標題就會複製": "Tap the title once more to copy",
     "打開這張圖卡": "Open this card",
     "圖卡（{n}）": "Cards ({n})",
     "失敗，稍後再試": "Failed, try again later",

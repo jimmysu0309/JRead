@@ -1802,14 +1802,22 @@
   // v3.21.0：長按文章標題＝複製標題到剪貼簿（Jimmy 2026-12-06「文章頁長按文章標題，複製標題到剪貼簿」）。
   // 觸控、滑鼠都算：按住 TITLE_COPY_MS、位移不超過 TITLE_COPY_SLOP_PX（超過＝捲動或拖曳選字，不算）。
   // 標題＝容器裡主文（[data-jread-reader-body]）以外的 <h1>；編輯文章中（contenteditable）不觸發。
-  // 複製時機：時間到就試一次；iOS Safari 的剪貼簿要使用者手勢，計時器裡會被拒 → 放手（pointerup）時再試一次。
+  // 複製時機（v3.21.1 改；iOS 26 模擬器實測）：iOS 的剪貼簿只在「合成的 mouseup / click」裡才算使用者手勢，
+  // 計時器、pointerup、touchend 都會被拒（NotAllowedError）。所以時間到試一次（桌面這次就成功）、放手再試一次、
+  // 放手後補發的 click 再試一次；任何一次成功就報「已複製標題」。放手後等 TITLE_COPY_VERDICT_MS、
+  // 所有嘗試都落空（iOS 按超過約 1.2 秒才放手，系統連 click 都不補發，實測沒有任何事件算手勢）→ 不報失敗，
+  // 改提示「再點一下標題就會複製」，TITLE_COPY_TAP_MS 內點標題那一下的 click 來寫；這一下也失敗才報「複製失敗」
+  // （v3.21.0 在 pointerup 就下結論，iOS 上一律報失敗）。
+  // 視覺提示（v3.21.1）：按滿時間標題變淡（data-jread-title-copy="armed"，樣式在 article.html），放手恢復。
   // 長按後放手補發的 click 吞掉（不然會切換沉浸閱讀）；Android 長按另送的 contextmenu 也吞掉。
   // 觸控裝置上標題關掉文字選取與系統長按選單（article.html 的 CSS 讀 data-jread-title-copy），長按才不會變成選字
   const TITLE_COPY_MS = 500;
   const TITLE_COPY_SLOP_PX = 10;
   const TITLE_COPY_CLICK_GUARD_MS = 800;
+  const TITLE_COPY_VERDICT_MS = 700;
+  const TITLE_COPY_TAP_MS = 6000;
   const TITLE_COPY_ATTR = 'data-jread-title-copy';
-  Object.assign(api, { TITLE_COPY_MS, TITLE_COPY_SLOP_PX, TITLE_COPY_ATTR });   // const 在 api 物件之後才宣告，這裡補上
+  Object.assign(api, { TITLE_COPY_MS, TITLE_COPY_SLOP_PX, TITLE_COPY_ATTR, TITLE_COPY_VERDICT_MS, TITLE_COPY_TAP_MS });   // const 在 api 物件之後才宣告，這裡補上
   function titleElOf(container, target) {
     const h = target && target.closest ? target.closest('h1') : null;
     if (!h || !container || !container.contains(h)) return null;
@@ -1823,8 +1831,10 @@
     const NS = ctx && ctx.NS;
     const win = d.win || global;
     if (!container || !win) return null;
-    const toast = (msg, kind) => {
-      try { if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(msg, { kind, id: 'jr-title-copy' }); } catch (_) { /* */ }
+    const toast = (msg, kind, duration) => {
+      const o = { kind, id: 'jr-title-copy' };
+      if (duration) o.duration = duration;
+      try { if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(msg, o); } catch (_) { /* */ }
     };
     const write = async (text) => {
       try { await win.navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
@@ -1832,15 +1842,50 @@
     for (const h of Array.from(container.querySelectorAll('h1'))) {
       if (titleElOf(container, h)) h.setAttribute(TITLE_COPY_ATTR, '');
     }
-    let lp = null;        // { x, y, timer, text, fired, done }
+    let lp = null;        // 按著的這一次：{ x, y, timer, text, h, fired, ok, failed, pending, wantVerdict, verdictTimer }
+    let armed = null;     // 最近一次按滿時間的那一次（放手後補發的 click 還要用它再試一次）
     let firedAt = 0;
-    const clear = () => { if (lp && lp.timer) win.clearTimeout(lp.timer); lp = null; };
-    const finish = async (state, last) => {
-      if (state.done) return;
-      const ok = await write(state.text);
-      if (state.done) return;
-      if (ok) { state.done = true; toast(_t('已複製標題'), 'success'); }
-      else if (last) { state.done = true; toast(_t('複製失敗'), 'error'); }
+    const disarm = (state) => { try { if (state && state.h) state.h.setAttribute(TITLE_COPY_ATTR, ''); } catch (_) { /* */ } };
+    const clear = () => { if (lp && lp.timer) win.clearTimeout(lp.timer); disarm(lp); lp = null; };
+    const verdict = (state) => {
+      if (state.ok || state.failed) return;
+      if (state.pending) { state.wantVerdict = true; return; }
+      if (!state.retried) {
+        // 沒有任何一次寫得進去（iOS 按太久，系統不補發 click）→ 改成「再點一下標題」：點按的 click 一定算手勢
+        state.wantVerdict = false;
+        state.tapUntil = Date.now() + TITLE_COPY_TAP_MS;
+        try { state.h.setAttribute(TITLE_COPY_ATTR, 'armed'); } catch (_) { /* */ }
+        state.tapTimer = win.setTimeout(() => { state.tapTimer = 0; state.tapUntil = 0; disarm(state); }, TITLE_COPY_TAP_MS);
+        toast(_t('再點一下標題就會複製'), 'info', TITLE_COPY_TAP_MS);
+        return;
+      }
+      state.failed = true;
+      toast(_t('複製失敗'), 'error');
+    };
+    const endTap = (state) => {
+      state.tapUntil = 0;
+      if (state.tapTimer) { win.clearTimeout(state.tapTimer); state.tapTimer = 0; }
+      disarm(state);
+    };
+    const attempt = (state) => {
+      if (state.ok || state.failed) return;
+      state.pending++;
+      write(state.text).then((ok) => {
+        state.pending--;
+        if (ok) {
+          if (state.ok) return;
+          state.ok = true;
+          endTap(state);
+          if (state.verdictTimer) win.clearTimeout(state.verdictTimer);
+          toast(_t('已複製標題'), 'success');
+        } else if (state.wantVerdict) verdict(state);
+      });
+    };
+    const release = (state, tryNow) => {
+      if (!state || !state.fired) return;
+      firedAt = Date.now();
+      if (tryNow) attempt(state);
+      if (!state.ok && !state.verdictTimer) state.verdictTimer = win.setTimeout(() => verdict(state), TITLE_COPY_VERDICT_MS);
     };
     container.addEventListener('pointerdown', (e) => {
       clear();
@@ -1849,12 +1894,15 @@
       // 只收半形空白與換行；標題裡的全形空白照留
       const text = h ? String(h.textContent || '').replace(/[ \t\r\n]+/g, ' ').trim() : '';
       if (!text) return;
-      const state = { x: e.clientX, y: e.clientY, text, fired: false, done: false, timer: 0 };
+      const state = { x: e.clientX, y: e.clientY, text, h, fired: false, ok: false, failed: false, pending: 0, wantVerdict: false, verdictTimer: 0, timer: 0 };
       state.timer = win.setTimeout(() => {
         state.timer = 0;
         state.fired = true;
         firedAt = Date.now();
-        finish(state, false);
+        if (armed && armed !== state) endTap(armed);
+        armed = state;
+        try { h.setAttribute(TITLE_COPY_ATTR, 'armed'); } catch (_) { /* */ }
+        attempt(state);
       }, TITLE_COPY_MS);
       lp = state;
     });
@@ -1862,19 +1910,26 @@
       if (!lp || lp.fired) return;
       if (Math.abs(e.clientX - lp.x) > TITLE_COPY_SLOP_PX || Math.abs(e.clientY - lp.y) > TITLE_COPY_SLOP_PX) clear();
     });
-    const up = () => {
-      const state = lp;
-      clear();
-      if (state && state.fired) { firedAt = Date.now(); finish(state, true); }
-    };
-    container.addEventListener('pointerup', up);
-    container.addEventListener('pointercancel', () => {
-      const state = lp;
-      clear();
-      if (state && state.fired && !state.done) finish(state, true);
-    });
+    container.addEventListener('pointerup', () => { const state = lp; clear(); release(state, true); });
+    container.addEventListener('pointercancel', () => { const state = lp; clear(); release(state, false); });
     const guard = (e) => {
-      if (Date.now() - firedAt < TITLE_COPY_CLICK_GUARD_MS && titleElOf(container, e.target)) { e.preventDefault(); e.stopPropagation(); }
+      if (!titleElOf(container, e.target)) return;
+      if (armed && armed.tapUntil && Date.now() < armed.tapUntil && e.type === 'click') {
+        // 「再點一下標題」的那一下
+        e.preventDefault();
+        e.stopPropagation();
+        const state = armed;
+        endTap(state);
+        state.retried = true;
+        state.wantVerdict = true;
+        attempt(state);
+        return;
+      }
+      if (Date.now() - firedAt >= TITLE_COPY_CLICK_GUARD_MS) return;
+      e.preventDefault();
+      e.stopPropagation();
+      // iOS：只有這裡（合成的 click）算使用者手勢
+      if (armed && e.type === 'click') attempt(armed);
     };
     container.addEventListener('click', guard, true);
     container.addEventListener('contextmenu', guard, true);
