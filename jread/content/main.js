@@ -1516,7 +1516,8 @@
     if (fromCard) return fromCard;
     const rawTitle = (document.title || '').trim();
     // v0.8.37：站名尾綴切法收斂到 NS.stripSiteSuffix（單一資料源）
-    return NS.stripSiteSuffix(rawTitle) || rawTitle;
+    // v3.20.2：沒有標題 heading 的頁面（X 推文）document.title 可能是整段內文 → 收短
+    return NS.clampLongTitle(NS.stripSiteSuffix(rawTitle) || rawTitle);
   }
 
   // v3.9.0：統一作者列（styler passMetaLine）要的三個欄位。跟送出的 payload 同一套抽取
