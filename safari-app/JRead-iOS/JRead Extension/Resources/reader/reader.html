@@ -102,12 +102,14 @@
   }
   /* v3.1.0：卡片加了日期與兩行摘要後變高，縮圖從 64px 放大到 88px（≈ 標題＋副標＋兩行摘要的
      高度），全部卡片同尺寸；窄螢幕 72px，不擠壓文字欄（Jimmy 2026-11-24「卡片變大但圖看起來小了」） */
+  :root { --jr-thumb-size: 88px; } /* v3.20.1：✓ 圓標的位置也讀它（.jr-card-done） */
   .jr-thumb {
-    flex: 0 0 auto; width: 88px; height: 88px; border-radius: 10px;
+    flex: 0 0 auto; width: var(--jr-thumb-size); height: var(--jr-thumb-size); border-radius: 10px;
     object-fit: cover; background: var(--line);
   }
   @media (max-width: 480px) {
-    .jr-thumb { width: 72px; height: 72px; border-radius: 8px; }
+    :root { --jr-thumb-size: 72px; }
+    .jr-thumb { border-radius: 8px; }
   }
   .jr-card-body { min-width: 0; }
   /* v3.7.0 列表卡片文字設定（reader-feed.js applyFeedText 寫 <html> 的變數）：整體縮放、標題 / 摘要行數、字型跟文章 */
@@ -364,12 +366,24 @@
   .jr-card-src { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jr-card-date { flex: 0 0 auto; white-space: nowrap; }
   /* v3.20.0 卡片閱讀進度（reader-feed.js cardProgress）：沒讀完＝底緣 3px 細線（長度＝進度，在 .jr-card-link 裡
-     絕對定位、不佔高度，圓角由 .jr-card 的 overflow:hidden 裁）；讀完＝副標最後面的 ✓（副標的灰色、加粗）。
+     絕對定位、不佔高度，圓角由 .jr-card 的 overflow:hidden 裁）；讀完＝✓（位置見下方 v3.20.1）。
      設定「顯示閱讀進度」關掉時 applyFeedText 在 <html> 加 jr-hide-progress */
   .jr-card-progress { position: absolute; left: 0; bottom: 0; height: 3px; max-width: 100%; background: var(--link); pointer-events: none; }
-  .jr-card-done { flex: 0 0 auto; white-space: nowrap; }
+  .jr-card-done { flex: 0 0 auto; margin-left: auto; padding-left: 8px; white-space: nowrap; }
   .jr-card-done-mark { font-weight: 700; }
-  .jr-hide-progress .jr-card-progress, .jr-hide-progress .jr-card-done { display: none; }
+  /* 沒縮圖時文字欄只有內容寬，副標列的「最右邊」會跟著內容長短跑——有 ✓ 的卡片讓文字欄撐滿 */
+  .jr-card-body:has(.jr-card-done) { flex: 1 1 auto; }
+  /* v3.20.1：有縮圖時 ✓ 疊在縮圖右下角（20px 圓標、離縮圖邊 4px）。相對 .jr-card-link 定位：
+     left＝連結左 padding 16px＋縮圖寬−圓標 20px−4px；top＝垂直置中的縮圖下緣往上 24px。
+     縮圖尺寸讀 --jr-thumb-size（與 .jr-thumb 同一個變數）。沒縮圖＝上面那條，靠副標列最右邊 */
+  .jr-card-link:has(> .jr-thumb) .jr-card-done {
+    position: absolute; left: calc(16px + var(--jr-thumb-size) - 24px); top: calc(50% + var(--jr-thumb-size) / 2 - 24px);
+    width: 20px; height: 20px; margin: 0; padding: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--card); color: var(--text); box-shadow: 0 0 0 1px var(--line);
+    font-size: 12px; line-height: 1; pointer-events: none;
+  }
+  .jr-hide-progress .jr-card-progress, .jr-hide-progress .jr-card-link .jr-card-done { display: none; }
   .jr-card-summary {
     margin-top: 6px; font-size: calc(13px * var(--jr-feed-scale, 1)); line-height: 1.55; color: var(--muted);
     display: var(--jr-summary-display, -webkit-box); -webkit-line-clamp: var(--jr-summary-lines, 2); -webkit-box-orient: vertical; overflow: hidden;
