@@ -652,6 +652,11 @@
       ownWrites = RC.planOwnWrite(ownWrites, id, t);
       try { Promise.resolve(storage.set({ [RC.OWN_WRITE_KEY]: ownWrites })).catch(() => {}); } catch (_) { /* context 失效 */ }
     };
+    // v3.20.0：送出的進度同時寫進清單快取（RC.patchFeedDoc）——清單卡片畫閱讀進度，回清單先畫的是快取那份
+    const noteFeedProgress = (v) => {
+      if (!RC || typeof RC.patchFeedDoc !== 'function' || typeof RC.accountKey !== 'function' || !storage) return;
+      try { Promise.resolve(RC.patchFeedDoc(storage, RC.accountKey(service, creds), id, { reading_progress: v })).catch(() => {}); } catch (_) { /* context 失效 */ }
+    };
     const initial = Number(docData.reading_progress);
     let lastSent = Number.isFinite(initial) ? initial : NaN;
     let lastSentAt = 0;
@@ -666,6 +671,7 @@
         lastSent = info.sent;
         lastSentAt = now();
         noteOwnWrite(lastSentAt);
+        noteFeedProgress(info.sent);
       });
     }
     return function onPosition(pos) {
@@ -682,6 +688,7 @@
         lastSent = 1;
         lastSentAt = t;
         noteOwnWrite(t);
+        noteFeedProgress(1);
         readState.set(true);
         try {
           Promise.resolve(PC.updateReadingProgress({ service, creds, id, progress: 1 })).catch(() => {});
@@ -697,6 +704,7 @@
       lastSent = r;
       lastSentAt = t;
       noteOwnWrite(t);
+      noteFeedProgress(r);
       try {
         Promise.resolve(PC.updateReadingProgress({ service, creds, id, progress: r })).catch(() => {});
       } catch (_) { return false; }
