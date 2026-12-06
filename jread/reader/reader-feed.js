@@ -247,12 +247,13 @@
       dt.textContent = (src.textContent ? '　·　' : '') + day;
       meta.appendChild(dt);
     }
-    // v3.20.0：閱讀進度。讀完＝副標最後面的 ✓（分隔點另放，不跟著加粗）
+    // v3.20.0：閱讀進度。讀完＝✓。v3.20.1（Jimmy 2026-12-06「勾勾要在卡片固定的位置」）：有縮圖時疊在縮圖
+    // 右下角（小圓標），沒縮圖（或縮圖載入失敗被拿掉）時靠副標列最右邊——位置全由 CSS 決定
+    //（reader.html `.jr-card-link:has(> .jr-thumb) .jr-card-done`），元素一律建在副標列最後
     const prog = cardProgress(doc);
     if (prog.state === 'done') {
       const dn = document.createElement('span');
       dn.className = 'jr-card-done';
-      if (meta.textContent) dn.appendChild(document.createTextNode('　·　'));
       const mark = document.createElement('span');
       mark.className = 'jr-card-done-mark';
       mark.setAttribute('role', 'img');
