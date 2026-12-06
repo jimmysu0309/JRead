@@ -275,6 +275,15 @@
     .meta-error { display: block; min-height: 0; margin-top: 2px; font-size: 12px; color: #c62828; }
     .meta-actions { display: flex; justify-content: flex-end; gap: 8px; }
     .act.primary { background: var(--link); border-color: var(--link); color: var(--bg); }
+    /* v3.22.0 分享給帳號：對象按鈕（單選，選中的＝連結色外框＋字色）、附言輸入框撐滿、底下「連同我的重點」與送出鈕分靠兩邊 */
+    .send-target.on { border-color: var(--link); color: var(--link); box-shadow: inset 0 0 0 1px var(--link); }
+    .send-note { margin: 8px 0; }
+    .send-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .send-opt { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+    .send-opt input { margin: 0; }
+    .send-sent { margin-top: 8px; font-size: 12px; color: var(--muted); }
+    .send-sent:empty { display: none; }
+    .shared-note { margin-top: 2px; font-size: 13px; color: var(--muted); white-space: pre-wrap; word-break: break-word; }
     /* iOS 聚焦小於 16px 的輸入框會自動放大整頁（v3.1.1）：觸控裝置一律 16px。放在最後，權重相同時才蓋得過上面的字級 */
     @media (pointer: coarse) { .tag-input, .notes, .meta-input { font-size: 16px; } }
   `;
@@ -330,6 +339,13 @@
     // 本機編輯計數：打開面板的重抓期間有編輯過，就不採用伺服器回來的標籤 / 資料夾 / 筆記（2026-11-24 審核 B-2）
     let editGen = 0;
     let ownerLink = null; // { key: share_url, p: Promise }（E-08）
+    // v3.22.0 分享給帳號：sendInfo＝{ targets, sent }（loadSend；null＝不知道 / 舊版 JReader / 沒有可分享的對象）。
+    // sendRow 跨 render 保留（裡面有附言輸入框，重建會打斷輸入），sendUi＝裡面要更新的節點
+    let sendInfo = null;
+    let sendRow = null;
+    let sendUi = null;
+    let sendTo = '';
+    let sendBusy = false;
     // 跨 render 保留的節點：標籤輸入框與筆記輸入框不能被 render 重建——重建會打斷注音選字、
     // 而重建到補回焦點之間焦點落在 body，這時打的字母會被當成快速鍵（當時 E 是封存）（2026-11-24 審核 B-4）
     let tagsRow = null;
@@ -921,6 +937,18 @@
       put(head);
       if (metaForm) put(metaForm);
 
+      // v3.22.0：別的帳號分享來的（JReader shared_from { name, note, at }）：誰、什麼時候、附了什麼話
+      const from = sharedFromOf(data);
+      if (from && !metaForm) {
+        const box = doc.createDocumentFragment();
+        const when = versionTime(from.at);
+        box.appendChild(doc.createTextNode(from.name + (when ? '　·　' + when : '')));
+        if (from.note) box.appendChild(el(doc, 'div', 'shared-note', from.note));
+        const r = row(_t('分享自'), box);
+        r.setAttribute('data-shared-from', '');
+        put(r);
+      }
+
       // v3.1.0（Jimmy 2026-11-24「側欄點作者，顯示同一個作者的文章，點網域顯示同個網域的文章」）：
       // 網域、作者是按鈕，點了回清單看同網域 / 同作者的文章；開原文另外一個連結
       const host = data.source_url ? hostOf(data.source_url) : '';
@@ -1145,6 +1173,13 @@
         put(row(_t('公開分享'), box));
       }
 
+      // v3.22.0：分享給帳號（JReader 帳號之間送一份副本；對象由管理員指定，沒有對象就不列這一行）
+      if (!data.deleted_at && sendInfo && sendInfo.targets.length) {
+        if (!sendRow) sendRow = row(_t('分享給帳號'), sendBox());
+        fillSend();
+        put(sendRow);
+      }
+
       // v3.10.0：「編輯文章」（修正翻譯等文字，reader-edit.js）與「重新抓取文章」（原本在懸浮按鈕的功能選單，Jimmy
       // 2026-12-01 搬來這裡）。文章頁開的面板才有（清單頁沒有「這一篇」的畫面可以改）；垃圾桶裡的不給編輯
       const canEdit = typeof o.onEdit === 'function' && !data.deleted_at;
@@ -1195,9 +1230,9 @@
     // 把 out 依序放進面板：保留節點（標籤列、筆記列）不拔出來（拔出 DOM 會失焦、中斷選字），
     // 其餘舊節點拿掉、新節點插在保留節點的前後
     function placeRows(out) {
-      const keep = new Set([tagsRow, notesRow, metaForm].filter(Boolean));
+      const keep = new Set([tagsRow, notesRow, metaForm, sendRow].filter(Boolean));
       for (const n of Array.from(panel.childNodes)) if (!keep.has(n)) panel.removeChild(n);
-      for (const n of [tagsRow, notesRow, metaForm]) if (n && !out.includes(n) && n.parentNode === panel) panel.removeChild(n);
+      for (const n of [tagsRow, notesRow, metaForm, sendRow]) if (n && !out.includes(n) && n.parentNode === panel) panel.removeChild(n);
       let ref = panel.firstChild;
       for (const n of out) {
         if (keep.has(n) && n.parentNode === panel) { ref = n.nextSibling; continue; }
@@ -1417,6 +1452,11 @@
       if (inPanel) {
         if (real && real.classList && real.classList.contains('tag-input')) {
           if (tagKeyHandler) tagKeyHandler(e);
+        } else if (real && real.classList && real.classList.contains('send-note')) {
+          // v3.22.0 分享給帳號的附言：Enter＝分享、Esc＝關面板。選字中的不算
+          if (!(e.isComposing || e.keyCode === 229)) {
+            if (e.key === 'Enter') { e.preventDefault(); doSend(); } else if (e.key === 'Escape') { e.preventDefault(); close(); }
+          }
         } else if (metaForm && real && real.classList && real.classList.contains('meta-input')) {
           // v3.14.0 編輯文章資訊：Esc＝取消編輯（不關面板）；單行欄位 Enter、摘要 ⌘ / Ctrl＋Enter＝儲存。選字中的不算
           if (!(e.isComposing || e.keyCode === 229)) {
@@ -1433,6 +1473,90 @@
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); }
     }
     win.addEventListener('keydown', onPanelKey, true);
+
+    // v3.22.0 分享給帳號（Jimmy 2026-12-07「請規劃 JReader 內部分享文章的功能，例如分享我存在 JReader 的文章給 Amber」，
+    // 裁定：送副本、可連同重點、不做通知、對象由管理員指定）。面板打開時問伺服器可以分享給誰、這篇分享過給誰
+    function loadSend() {
+      if (typeof PC.getJReaderSendInfo !== 'function') return Promise.resolve(null);
+      return Promise.resolve().then(() => PC.getJReaderSendInfo(Object.assign({ id }, rw))).then((r) => {
+        const d = r && r.ok && r.data;
+        sendInfo = d && Array.isArray(d.targets) ? { targets: d.targets.filter((x) => x && x.id && x.name), sent: Array.isArray(d.sent) ? d.sent : [] } : null;
+        if (opened) render();
+        return sendInfo;
+      }, () => null);
+    }
+    function sendBox() {
+      const wrap = el(doc, 'div', 'send-box');
+      const who = el(doc, 'div', 'share-row send-who');
+      const note = el(doc, 'input', 'meta-input send-note');
+      note.type = 'text';
+      note.maxLength = SEND_NOTE_MAX;
+      note.placeholder = _t('附一句話（可不填）');
+      note.setAttribute('aria-label', _t('附言'));
+      const foot = el(doc, 'div', 'send-foot');
+      const opt = el(doc, 'label', 'send-opt');
+      const cb = el(doc, 'input');
+      cb.type = 'checkbox';
+      cb.setAttribute('data-send-highlights', '');
+      opt.appendChild(cb);
+      opt.appendChild(doc.createTextNode(_t('連同我的重點')));
+      const go = el(doc, 'button', 'act primary', _t('分享'));
+      go.type = 'button';
+      go.setAttribute('data-send', '');
+      go.addEventListener('click', () => { doSend(); });
+      foot.appendChild(opt);
+      foot.appendChild(go);
+      const sent = el(doc, 'div', 'send-sent');
+      wrap.appendChild(who);
+      wrap.appendChild(note);
+      wrap.appendChild(foot);
+      wrap.appendChild(sent);
+      sendUi = { who, note, cb, go, sent };
+      return wrap;
+    }
+    // 對象按鈕（單選，預設第一個）、送出鈕狀態、分享紀錄：每次 render 更新；附言輸入框與勾選不動
+    function fillSend() {
+      if (!sendUi || !sendInfo) return;
+      const targets = sendInfo.targets;
+      if (!targets.some((x) => x.id === sendTo)) sendTo = targets[0] ? targets[0].id : '';
+      sendUi.who.textContent = '';
+      targets.forEach((u) => {
+        const b = el(doc, 'button', 'act send-target' + (u.id === sendTo ? ' on' : ''), String(u.name));
+        b.type = 'button';
+        b.setAttribute('data-send-to', String(u.id));
+        b.setAttribute('aria-pressed', u.id === sendTo ? 'true' : 'false');
+        b.addEventListener('click', () => { sendTo = u.id; fillSend(); });
+        sendUi.who.appendChild(b);
+      });
+      sendUi.go.disabled = sendBusy || !sendTo;
+      sendUi.go.textContent = sendBusy ? _t('分享中…') : _t('分享');
+      sendUi.sent.textContent = '';
+      sendInfo.sent.slice(0, SEND_SENT_SHOWN).forEach((s) => {
+        const when = versionTime(s && s.at);
+        sendUi.sent.appendChild(el(doc, 'div', 'send-sent-item', _t('已分享給 {name}', { name: String((s && s.name) || '') }) + (when ? '　·　' + when : '')));
+      });
+    }
+    async function doSend() {
+      if (sendBusy || !sendInfo || !sendUi) return null;
+      const target = sendInfo.targets.find((x) => x.id === sendTo);
+      if (!target) return null;
+      sendBusy = true;
+      fillSend();
+      let r;
+      try { r = await PC.sendJReaderDocument(Object.assign({ id, to: target.id, note: sendUi.note.value, highlights: !!sendUi.cb.checked }, rw)); } catch (_) { r = null; }
+      sendBusy = false;
+      if (!r || !r.ok) {
+        toast(PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action: _t('分享'), service: 'jreader' }) : _t('失敗'), 'error');
+        fillSend();
+        return r;
+      }
+      const d = r.data || {};
+      if (sendInfo) sendInfo.sent = Array.isArray(d.sent) ? d.sent : [{ to: target.id, name: target.name, at: d.at || new Date().toISOString() }].concat(sendInfo.sent);
+      sendUi.note.value = '';
+      fillSend();
+      toast(d.created === false ? _t('{name} 已經有這篇，已標上是你分享的', { name: String(target.name) }) : _t('已分享給 {name}', { name: String(target.name) }), 'success');
+      return r;
+    }
 
     // v3.11.0：這篇有沒有舊版本（文章頁開面板時問伺服器；舊版 JReader 沒有這支＝不列復原鈕）
     function loadVersions() {
@@ -1482,6 +1606,7 @@
       (win.requestAnimationFrame || ((cb) => win.setTimeout(cb, 16)))(() => { if (opened) panel.classList.add('open'); });
       refresh();
       loadVersions();
+      loadSend();
     }
 
     function close() {
@@ -1633,6 +1758,15 @@
   }
 
   // v3.11.0：舊版本的存檔時間 → 「12/1 09:05」（本機時區）；壞值回空字串
+  // v3.22.0：這篇是誰分享來的（JReader 文件的 shared_from；清單卡片與文章資訊面板共用）。沒有名字＝不是分享來的
+  const SEND_NOTE_MAX = 500;
+  const SEND_SENT_SHOWN = 5;
+  function sharedFromOf(d) {
+    const f = d && d.shared_from;
+    if (!f || typeof f !== 'object' || typeof f.name !== 'string' || !f.name.trim()) return null;
+    return { name: f.name.trim(), note: typeof f.note === 'string' ? f.note.trim() : '', at: typeof f.at === 'string' ? f.at : '' };
+  }
+
   function versionTime(iso) {
     const t = Date.parse(iso || '');
     if (!Number.isFinite(t)) return '';
@@ -1654,7 +1788,7 @@
     return R && typeof R.hostOf === 'function' ? R.hostOf(url) : '';
   }
 
-  const api = { attach, versionTime, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, currentProgress, WIDE_MIN_PX, HOST_ID };
+  const api = { attach, versionTime, sharedFromOf, SEND_NOTE_MAX, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, currentProgress, WIDE_MIN_PX, HOST_ID };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

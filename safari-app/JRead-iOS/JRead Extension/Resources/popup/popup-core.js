@@ -1502,6 +1502,18 @@
     if (!id) return Promise.resolve({ ok: false, error: 'NO_ID' });
     return jreaderAction({ token, base, fetchImpl, method: 'DELETE', path: docPath(id, '/share') });
   }
+  // v3.22.0：分享給帳號（JReader GET / POST /api/v1/documents/:id/send；跟上面的公開分享是兩件事——這裡是送一份副本到
+  // 另一個帳號的 Inbox）。GET 回 { ok, data: { targets: [{ id, name }], sent: [{ to, name, note, highlights, at }] } }
+  // （targets＝管理員指定這個帳號可以分享給誰）；POST body { to, note, highlights } 回 { ok, data: { id, created, highlights, name, at, sent } }
+  function getJReaderSendInfo({ token, base, id, fetchImpl } = {}) {
+    if (!id) return Promise.resolve({ ok: false, error: 'NO_ID' });
+    return jreaderAction({ token, base, fetchImpl, method: 'GET', path: docPath(id, '/send') });
+  }
+  function sendJReaderDocument({ token, base, id, to, note, highlights, fetchImpl } = {}) {
+    if (!id) return Promise.resolve({ ok: false, error: 'NO_ID' });
+    if (!to || typeof to !== 'string') return Promise.resolve({ ok: false, error: 'NO_TARGET' });
+    return jreaderAction({ token, base, fetchImpl, method: 'POST', path: docPath(id, '/send'), body: { to, note: String(note || ''), highlights: !!highlights } });
+  }
   // v3.6.6：主人打開用的分享網址（JReader POST /api/v1/documents/:id/share/owner-link，短效記號）。成功回 { ok, data: { url } }。
   // 用這個網址打開過的瀏覽器，之後自己打開分享頁不記統計（JReader 2026-11-26，Jimmy 選「自己的瀏覽完全不計」）
   function jreaderShareOwnerLink({ token, base, id, fetchImpl } = {}) {
@@ -2434,6 +2446,8 @@
     emptyJReaderTrash,
     batchJReaderDocuments,
     shareJReaderDocument,
+    getJReaderSendInfo,
+    sendJReaderDocument,
     jreaderShareOwnerLink,
     unshareJReaderDocument,
     listReaderDocuments,
