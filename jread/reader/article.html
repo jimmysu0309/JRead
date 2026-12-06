@@ -19,6 +19,9 @@
   :root[data-theme="gray"]  { --bg:#d8d8d8; --text:#1a1a1a; --muted:#6b6b6b; --link:#2c5282; }
   /* v3.21.0：長按標題＝複製標題（文章頁的 attachTitleCopy）。觸控裝置關掉標題的文字選取與系統長按選單，
      長按才不會變成選字；滑鼠照常可以拖曳選字 */
+  /* v3.21.1：按滿時間標題變淡，當作「已經算長按」的提示；放手恢復 */
+  h1[data-jread-title-copy] { transition: opacity .12s ease; }
+  h1[data-jread-title-copy="armed"] { opacity: .45 !important; }
   @media (pointer: coarse) {
     h1[data-jread-title-copy] { -webkit-touch-callout: none !important; -webkit-user-select: none !important; user-select: none !important; }
   }
