@@ -233,6 +233,37 @@
     return !(cfg && cfg.archivable === false);
   }
 
+  // v3.21.0：文章頁網址收短（Jimmy 2026-12-06「文章 URL 轉換為…短 URL，而不是目前的長 URL」）。清單卡片連到
+  // article.html?id=…&meta=<整包標題作者>&tab=<來源分頁>：meta 只給進場第一眼先畫標題用、tab 只給退出時回同一個分頁用，
+  // 都不必留在網址列。網頁版（http / https）文章頁一進場就把網址換成 article.html?id=<id>，來源分頁改記在
+  // history.state（重新整理、上一頁再回來都還在）。擴充頁與 App 沒有給人看的網址列，不動。
+  //   - articleTab：這篇是從哪個分頁打開的＝網址的 &tab=，沒有就讀 history.state（收短之後）。文章頁、快速鍵說明共用
+  //   - shortenArticleUrl：回 true＝換過了。閱讀位置的 key 跟著變短，舊 key（帶 &meta / &tab）由
+  //     position-memory legacyKeyMatch 接手，不會歸零
+  const ARTICLE_TAB_STATE = 'jreadTab';
+  function articleTab(win) {
+    try {
+      const fromUrl = new URLSearchParams(win.location.search).get('tab');
+      if (fromUrl != null) return fromUrl;
+      const st = win.history && win.history.state;
+      const v = st && typeof st === 'object' ? st[ARTICLE_TAB_STATE] : null;
+      return typeof v === 'string' && v ? v : null;
+    } catch (_) { return null; }
+  }
+  function shortenArticleUrl(win) {
+    try {
+      const loc = win.location;
+      if (!/^https?:$/.test(loc.protocol) || !/\/reader\/article\.html$/.test(loc.pathname)) return false;
+      const p = new URLSearchParams(loc.search);
+      const id = p.get('id');
+      if (!id || Array.from(p.keys()).every((k) => k === 'id')) return false;
+      const tab = articleTab(win);
+      const prev = win.history.state && typeof win.history.state === 'object' ? win.history.state : {};
+      win.history.replaceState(Object.assign({}, prev, { [ARTICLE_TAB_STATE]: tab || '' }), '', loc.pathname + '?id=' + encodeURIComponent(id) + (loc.hash || ''));
+      return true;
+    } catch (_) { return false; }
+  }
+
   // ---- 共用 ----------------------------------------------------------------
 
   function hashString(s) {
@@ -874,7 +905,7 @@
     get RESERVED_TAG_TEXT() { return reservedTagText(); },
     SHARED_TAG, isSharedTag, tagLabel, isReservedTagName,
     FEED_KEY, HIGHLIGHT_KEY, LOCAL_CACHE_KEYS, DB_NAME, ARTICLE_BUDGET, IDB_TIMEOUT_MS,
-    FEED_TABS, isTabArchivable,
+    FEED_TABS, isTabArchivable, articleTab, shortenArticleUrl, ARTICLE_TAB_STATE,
     accountKey, slimDoc, feedDoc, formatDay, locationLabel, themeColorsOf, pageThemeColors, sourceUrlOf, openSourceUrl, hostOf, ACTION_DONE, READ_DONE_RATIO, isReadDone, trashKeepDays, TRASH_KEEP_DAYS_FALLBACK, subviewUrl, subviewTab, FEED_FIELDS, setFeedNotice, takeFeedNotice, FEED_NOTICE_KEY, byteSize, withTimeout,
     readFeed, writeFeed, removeFromFeed, patchFeedDoc, findFeedDoc, feedSignature,
     isStale, planEviction, noteLocations, flushLocations, LOCATION_FLUSH_MS, pickImageUrl, THUMB_PREFIX, openArticleStore, clearArticleStore, articleStoreUsage,

@@ -2810,6 +2810,10 @@
     }, 400);
   }
 
+  // v3.21.0：自己人換了網址（JReader 文章頁把 article.html?id=…&meta=…&tab=… 收短成只剩 id，reader-cache
+  // shortenArticleUrl）不是換頁——把「上次看到的路由」對齊現在的網址，下面的偵測才不會當成 SPA 導航去退出 / 重進
+  NS.syncSpaRouteKey = function () { _spaLastUrl = spaRouteKey(location.href); };
+
   function installSpaNavigationWatch() {
     if (_spaInstalled) return;
     if (window.top !== window.self) return; // top-level frame 才偵測
