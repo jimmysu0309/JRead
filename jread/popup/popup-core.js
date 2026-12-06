@@ -1299,6 +1299,26 @@
     return { ok: true, status: r.res.status, tags: data && Array.isArray(data.tags) ? data.tags : tags };
   }
 
+  // v3.21.0：儲存圖卡。PUT <base>/api/v1/documents/<id>/textshots { textshots: [...] }＝整組蓋過去（空陣列＝全刪）。
+  // 每張＝{ id, text, title, byline, style, ratio, created_at }（存「怎麼畫」不存圖檔）。回 { ok, textshots }
+  async function setJReaderTextshots({ token, base, id, textshots, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: READ_FETCH_TIMEOUT_MS, method: 'PUT',
+      precheck: () => {
+        if (!id || typeof id !== 'string' || !id.trim()) return { ok: false, error: 'NO_ID' };
+        if (!Array.isArray(textshots)) return { ok: false, error: 'NO_TEXTSHOTS' };
+        return null;
+      },
+      url: () => `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(id.trim())}/textshots`,
+      body: () => ({ textshots })
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: 'HTTP' };
+    const data = await readJsonBody(r.res);
+    return { ok: true, status: r.res.status, textshots: data && Array.isArray(data.textshots) ? data.textshots : textshots };
+  }
+
   // v3.10.0：修改文章（文章頁編輯模式）：PUT <base>/api/v1/documents/<id>/content { html?, title? } → { ok, data }
   // data＝{ id, title, word_count, updated_at }。html＝改好的整份主文（伺服器照 save 的路過濾、存檔、重新定位重點、
   // 更新搜尋索引）；兩欄至少帶一個。逾時用送出的 90 秒（整篇 HTML 跟存文章同一個量級）
@@ -2407,6 +2427,7 @@
     getJReaderDocument,
     markJReaderOpened,
     setJReaderNotes,
+    setJReaderTextshots,
     trashJReaderDocument,
     restoreJReaderDocument,
     purgeJReaderDocument,

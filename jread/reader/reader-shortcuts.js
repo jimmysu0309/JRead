@@ -294,7 +294,8 @@
         const page = pageOf(doc);
         const readOnly = !!(host && host.readOnly);
         let tab = null;
-        try { tab = new URLSearchParams(global.location.search).get('tab'); } catch (_) { tab = null; }
+        // v3.21.0：文章頁網址收短後 &tab= 不在網址上，讀 RC.articleTab（網址沒有就讀 history.state）
+        try { tab = RC && typeof RC.articleTab === 'function' ? RC.articleTab(global) : new URLSearchParams(global.location.search).get('tab'); } catch (_) { tab = null; }
         const NS = global.__JRead;
         return {
           page,

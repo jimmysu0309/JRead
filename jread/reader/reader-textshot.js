@@ -365,6 +365,11 @@
   // ---- UI（在 textshot.html 這個 iframe 文件裡）----------------------------------
   // data：{ items: [{ text }], index, title, byline, onClose(), saveImage?(blob, name), shareImage?(blob, name) }
   // saveImage / shareImage 由父頁依環境給（App 走原生、網頁 / 擴充走下載與系統分享）；沒給用預設
+  // v3.21.0 儲存圖卡（Jimmy 2026-12-06）：
+  //   - data.saveCard?(card)＝把目前這張存進文章（card＝{ text, title, byline, style, ratio }，存「怎麼畫」不存圖檔）；
+  //     回 { ok, message? }。有給才出現「儲存圖卡」鈕
+  //   - 已存的圖卡當 items 傳進來時每筆帶 savedId 與自己的 title / byline / style / ratio：照存的樣子畫，
+  //     改樣式只改這次看到的（不動「上次選的樣式」偏好）；data.removeCard?(savedId) 有給才出現「刪除圖卡」鈕
   function mount(data, deps) {
     const d = deps || {};
     const doc = d.document || global.document;
@@ -378,11 +383,28 @@
     const edits = new Map();
     const current = () => {
       const e = edits.get(index) || {};
+      const it = items[index];
       return {
-        text: e.text != null ? e.text : items[index].text,
-        title: e.title != null ? e.title : (data.title || ''),
-        byline: e.byline != null ? e.byline : (data.byline || '')
+        text: e.text != null ? e.text : it.text,
+        title: e.title != null ? e.title : (it.title != null ? String(it.title) : (data.title || '')),
+        byline: e.byline != null ? e.byline : (it.byline != null ? String(it.byline) : (data.byline || ''))
       };
+    };
+    // v3.21.0：這張的樣式與比例。已存的圖卡用自己存的（這次改過就用改的），其他用這台裝置上次選的
+    const looks = new Map();
+    const isSaved = () => !!(items[index] && items[index].savedId);
+    const look = () => {
+      const l = looks.get(index) || {};
+      const it = items[index] || {};
+      return {
+        style: l.style || (isSaved() && STYLES[it.style] ? it.style : prefs.style),
+        ratio: l.ratio || (isSaved() && RATIOS[it.ratio] ? it.ratio : prefs.ratio)
+      };
+    };
+    const setLook = (key, value) => {
+      if (isSaved()) looks.set(index, Object.assign({}, looks.get(index), { [key]: value }));
+      else { prefs[key] = value; savePrefs(store, prefs); }
+      draw();
     };
     let editing = false;
     const prefs = loadPrefs(store);
@@ -401,12 +423,17 @@
     let lastScale = 1;
     const draw = () => {
       const c = current();
-      lastScale = render(canvas, { text: c.text.trim() ? c.text : ' ', title: c.title, byline: c.byline, style: prefs.style, ratio: prefs.ratio, fontStack: data.fontStack }).scale || 1;
-      if (nameEl) nameEl.textContent = STYLES[prefs.style].label;
+      const lk = look();
+      lastScale = render(canvas, { text: c.text.trim() ? c.text : ' ', title: c.title, byline: c.byline, style: lk.style, ratio: lk.ratio, fontStack: data.fontStack }).scale || 1;
+      if (nameEl) nameEl.textContent = STYLES[lk.style].label;
+      const keepBtn = $('#ts-keep');
+      const removeBtn = $('#ts-remove');
+      if (keepBtn) keepBtn.hidden = !(typeof data.saveCard === 'function' && !isSaved());
+      if (removeBtn) removeBtn.hidden = !(typeof data.removeCard === 'function' && isSaved());
       const counter = $('#ts-count');
       if (counter) counter.textContent = items.length > 1 ? (index + 1) + ' / ' + items.length : '';
-      for (const b of doc.querySelectorAll('[data-style]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-style') === prefs.style));
-      for (const b of doc.querySelectorAll('[data-ratio]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-ratio') === prefs.ratio));
+      for (const b of doc.querySelectorAll('[data-style]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-style') === lk.style));
+      for (const b of doc.querySelectorAll('[data-ratio]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-ratio') === lk.ratio));
       const prev = $('#ts-prev');
       const next = $('#ts-next');
       if (prev) prev.disabled = index <= 0;
@@ -421,7 +448,7 @@
       const r = stage.getBoundingClientRect();
       const maxW = Math.max(80, r.width - 8);
       const maxH = Math.max(80, r.height - 8);
-      const R0 = RATIOS[prefs.ratio] || RATIOS.square;
+      const R0 = RATIOS[look().ratio] || RATIOS.square;
       const k = Math.min(maxW / R0.w, maxH / R0.h) * lastScale * (R0.w / canvas.width);
       canvas.style.width = Math.floor(canvas.width * k) + 'px';
       canvas.style.height = Math.floor(canvas.height * k) + 'px';
@@ -549,11 +576,36 @@
     on('#ts-next', () => go(1));
     on('#ts-save', () => act(data.saveImage, defaultSave));
     on('#ts-share', () => act(data.shareImage, defaultShare));
+    // v3.21.0：儲存圖卡／刪除圖卡
+    const cardAct = async (fn) => {
+      if (busy) return;
+      busy = true;
+      try { await fn(); } catch (_) { setStatus(_t('失敗，稍後再試')); } finally { busy = false; }
+    };
+    on('#ts-keep', () => cardAct(async () => {
+      const c = current();
+      if (!c.text.trim()) { setStatus(_t('圖卡沒有文字')); return; }
+      const lk = look();
+      const r = await data.saveCard({ text: c.text, title: c.title, byline: c.byline, style: lk.style, ratio: lk.ratio });
+      setStatus(r && r.ok ? (r.message || _t('已儲存圖卡，可從文章資訊查看')) : ((r && r.message) || _t('儲存失敗，稍後再試')));
+    }));
+    on('#ts-remove', () => cardAct(async () => {
+      const r = await data.removeCard(items[index].savedId);
+      if (!r || !r.ok) { setStatus((r && r.message) || _t('刪除失敗，稍後再試')); return; }
+      items.splice(index, 1);
+      edits.clear();
+      looks.clear();
+      if (!items.length) { close(); return; }
+      index = Math.min(index, items.length - 1);
+      if (editing) fillInputs();
+      draw();
+      setStatus(_t('已刪除圖卡'));
+    }));
     // 點舞台空白處（卡片外）關閉
     const stage = $('#ts-stage');
     if (stage) stage.addEventListener('click', (e) => { if (e.target === stage) close(); });
-    for (const b of doc.querySelectorAll('[data-style]')) b.addEventListener('click', () => { prefs.style = b.getAttribute('data-style'); savePrefs(store, prefs); draw(); });
-    for (const b of doc.querySelectorAll('[data-ratio]')) b.addEventListener('click', () => { prefs.ratio = b.getAttribute('data-ratio'); savePrefs(store, prefs); draw(); });
+    for (const b of doc.querySelectorAll('[data-style]')) b.addEventListener('click', () => setLook('style', b.getAttribute('data-style')));
+    for (const b of doc.querySelectorAll('[data-ratio]')) b.addEventListener('click', () => setLook('ratio', b.getAttribute('data-ratio')));
     // 左右滑切換重點（觸控）
     let sx = null;
     if (stage) {
@@ -592,7 +644,7 @@
     Promise.all(loads).then(() => (doc.fonts && doc.fonts.ready) || null).then(draw, () => {});
     // 焦點放在頁面本身（iframe 要有焦點才收得到 Esc / 方向鍵）；不放關閉鈕——程式設焦點會畫出焦點框
     try { doc.body.tabIndex = -1; doc.body.style.outline = 'none'; doc.body.focus(); win.focus(); } catch (_) { /* */ }
-    return { draw, go, close, get index() { return index; }, prefs, toBlob, setEditing, current, get editing() { return editing; } };
+    return { draw, go, close, get index() { return index; }, prefs, toBlob, setEditing, current, look, get count() { return items.length; }, get editing() { return editing; } };
   }
 
   const api = { tokenize, layoutLines, justifyLine, fitQuote, ellipsize, layoutCard, render, mount, loadPrefs, savePrefs, fileName, RATIOS, STYLES, DEFAULT_PREFS, DEFAULT_STACK, PREFS_KEY, BRAND, NO_START, NO_END, SCALE_MIN, FILL_MAX, LINE_HEIGHT };

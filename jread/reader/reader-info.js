@@ -1060,6 +1060,25 @@
         put(row(_t('重點（{n}）', { n: texts.length }), ul));
       }
 
+      // v3.21.0：這篇存下來的圖卡（圖卡頁「儲存圖卡」；Jimmy 2026-12-06）。點了打開那張（可再存圖、分享、刪除）。
+      // 文章頁開的面板才有（o.textshots 由 reader-article.js 給；清單頁沒有圖卡頁可開）
+      const cards = o.textshots && typeof o.textshots.list === 'function' ? o.textshots.list() : [];
+      if (cards.length) {
+        const ul = el(doc, 'ul', 'hl-list');
+        cards.forEach((c) => {
+          const li = el(doc, 'li');
+          const b = el(doc, 'button', 'hl-item');
+          b.type = 'button';
+          b.title = _t('打開這張圖卡');
+          b.setAttribute('data-textshot', String(c.id));
+          b.appendChild(el(doc, 'span', 'hl-text', String(c.text)));
+          b.addEventListener('click', () => o.textshots.open(c.id));
+          li.appendChild(b);
+          ul.appendChild(li);
+        });
+        put(row(_t('圖卡（{n}）', { n: cards.length }), ul));
+      }
+
       // 摘要全文顯示、不折疊（Jimmy 2026-11-24）：平均約 120 字，折疊又沒有展開提示，等於把第三段藏掉；
       // 少數很長的（最長約 2K 字）面板本身可以捲
       // v3.13.1：JReader 可以產生 / 重新產生摘要（垃圾桶裡的不行）；沒摘要也列這一行放按鈕
@@ -1505,9 +1524,12 @@
     async function refresh() {
       const gen = editGen;
       const seqAtStart = touchSeq;
+      const cardsRev = o.textshots ? o.textshots.rev : 0;
       let r;
       try { r = await PC.getJReaderDocument(Object.assign({ id }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok || !r.doc) return;
+      // v3.21.0：已存的圖卡換成伺服器這份（文章快取不一定有這欄；重抓期間本機存過 / 刪過就不蓋）
+      if (o.textshots && typeof o.textshots.sync === 'function') o.textshots.sync(r.doc.textshots, cardsRev);
       // 重抓期間有編輯過（打筆記、改標籤、搬資料夾）：這三個欄位留本機的，其他欄位照樣更新。
       // 原本只在回來那刻比 notesDraft === notesSaved——期間已存檔的話兩者相等，舊值照樣蓋回（審核 B-2）
       const edited = gen !== editGen;
@@ -1541,6 +1563,8 @@
       } catch (_) {}
     };
     win.addEventListener('pagehide', onPageHide);
+    // v3.21.0：圖卡存了 / 刪了 → 面板開著就重畫「圖卡」一列
+    if (o.textshots && typeof o.textshots.onChange === 'function') o.textshots.onChange(() => { if (opened) render(); });
 
     // 拆掉這個面板（清單頁換一篇開時用）：存筆記、拿掉監聽與節點
     function destroy() {

@@ -749,7 +749,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, createReadState, bindReadStateDisplay, PROGRESS_DONE_RATIO, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, createReadState, bindReadStateDisplay, PROGRESS_DONE_RATIO, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo, attachTitleCopy, titleElOf, createTextshotStore, openSavedTextshots, savedTextshotsApi, cleanTextshots };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -951,7 +951,16 @@
     if (!id) { rlog('缺少文章 ID', {}, 'warn'); setStatus(_t('缺少文章 ID')); return; }
     const meta = parseMeta(params.get('meta'));
     // v2.2.10：feed 卡片帶入的來源分頁，退出 / 封存後導回同一分頁
-    const backHref = feedUrl(params.get('tab'));
+    // v3.21.0：網頁版把網址收短成 article.html?id=<id>（meta、tab 讀完就不留在網址列；來源分頁記在 history.state）。
+    // 要在進閱讀模式之前換——閱讀位置的 key 取自當時的網址
+    const RC0 = global.__JReadReaderCache;
+    const fromTab = RC0 && typeof RC0.articleTab === 'function' ? RC0.articleTab(global) : params.get('tab');
+    if (RC0 && typeof RC0.shortenArticleUrl === 'function' && RC0.shortenArticleUrl(global)) {
+      // 自己換的網址不是換頁：對齊 main.js 的路由偵測，免得被當成 SPA 導航退出閱讀模式
+      const NS0 = global.__JRead;
+      try { if (NS0 && typeof NS0.syncSpaRouteKey === 'function') NS0.syncSpaRouteKey(); } catch (_) { /* */ }
+    }
+    const backHref = feedUrl(fromTab);
 
     // v1.6.0：讀設定（含儲存服務二擇一 + 兩服務憑證），走 PC.getArticle dispatcher。
     const DEF = global.__JReadSettingsDefaults || {};
@@ -963,7 +972,7 @@
     })).then((s) => {
       if (s && s.theme) doc.documentElement.setAttribute('data-theme', s.theme);
       const { service, creds, ok } = PC.resolveServiceCredentials(s);
-      rlog('進場', { id, tab: params.get('tab') || '', service, hasMeta: !!meta, linked: !!ok });
+      rlog('進場', { id, tab: fromTab || '', service, hasMeta: !!meta, linked: !!ok });
       if (!ok) {
         setStatus(service === 'instapaper'
           ? _t('尚未連結 Instapaper 帳號，請到擴充功能的進階設定連結')
@@ -974,7 +983,7 @@
       }
       // review D-06：tab＝來源分頁 id，A 鍵封存用它查這個分頁可不可封存
       // v3.12.0：hl＝文章重點頁點進來的那條重點 id（進場後跳過去，jumpToHighlight）
-      const ctx = { NS, doc, PC, service, creds, backHref, tab: params.get('tab'), jumpHl: params.get('hl') || '' };
+      const ctx = { NS, doc, PC, service, creds, backHref, tab: fromTab, jumpHl: params.get('hl') || '' };
       const fetchT0 = Date.now();
       // v3.4.7：這篇存在本機的圖（App 離線預載；沒有就空 Map），永不 reject
       const cachedImages = (c) => (c && c.store && typeof c.store.getImages === 'function'
@@ -1172,6 +1181,8 @@
     const onPosition = ctx.readOnly ? null : attachProgressSync(
       Object.assign({}, docData, { reading_progress: startProgress }), ctx, { readState });
     if (!onPosition) readState = null;
+    // v3.21.0：這篇存下來的圖卡（圖卡頁「儲存圖卡」、文章資訊「圖卡」共用這一份）。只有 JReader 有
+    ctx.cards = createTextshotStore(docData, ctx);
     const info = ctx.readOnly ? null : attachInfoPanel(docData, container, ctx, {
       readState,
       onEdit: editCtl ? () => editCtl.start() : null,
@@ -1193,6 +1204,8 @@
     attachSourceKey(docData, ctx);
     // v3.5.6：摘要折疊的點擊與記憶（公開分享頁也有：狀態存訪客自己的瀏覽器）
     attachSummaryToggle(container, ctx);
+    // v3.21.0：長按標題複製標題（公開分享頁也有）
+    attachTitleCopy(container, ctx);
     // v3.1.0：告訴 JReader「剛打開這篇」（Progress 分頁排序）
     if (!ctx.readOnly) markOpened(docData, ctx);
     bindReadStateDisplay(readState, NS);
@@ -1401,7 +1414,7 @@
     const { NS, doc, PC, service, creds } = ctx;
     const a = actions || {};
     try {
-      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, readState: a.readState || null, onEdit: a.onEdit, onRefetch: a.onRefetch, onSummary: a.onSummary, onMeta: a.onMeta });
+      return INFO.attach({ doc, win: global, NS, PC, service, creds, docData, container, tab: ctx.tab, readState: a.readState || null, onEdit: a.onEdit, onRefetch: a.onRefetch, textshots: savedTextshotsApi(docData, ctx), onSummary: a.onSummary, onMeta: a.onMeta });
     } catch (_) { return null; }
   }
 
@@ -1473,7 +1486,7 @@
         doc, win: global, bodyEl, docId: String(docData.id || ''), token: creds.token, base: creds.base,
         PC, NS, storage,
         // v3.6.0：點既有重點 →「圖卡」
-        onTextshot: (id, items) => openTextshot(docData, items, id, { doc, NS })
+        onTextshot: (id, items) => openTextshot(docData, items, id, { doc, NS, cards: ctx.cards })
       });
     } catch (_) { return null; }  // 畫重點掛不上不影響閱讀
   }
@@ -1515,6 +1528,88 @@
       return Math.max(0, parseFloat(v) || 0);
     } catch (_) { return 0; }
   }
+  // v3.21.0：儲存圖卡（Jimmy 2026-12-06「儲存當篇文章製作好的圖卡，以後從文章資訊就能看到儲存的圖卡」）。
+  // 存的是「怎麼畫」（文字、標題、作者列、樣式、比例），不是圖檔——打開時照這份重畫；存在 JReader 這篇文章上
+  //（PUT /api/v1/documents/<id>/textshots 整組蓋過去），所以換裝置也看得到。Readwise / Instapaper 沒有地方存，不提供。
+  // 每次寫入前先向伺服器要最新的一份再改（文章快取不一定有這欄、別台裝置可能剛存過；整組蓋過去不能拿舊的蓋）；
+  // 要不到（離線）就不寫。docData.textshots 是畫面讀的那一份，改了通知 onChange（文章資訊面板重畫）
+  const TEXTSHOTS_MAX = 50;
+  function cleanTextshots(v) {
+    return Array.isArray(v) ? v.filter((c) => c && typeof c.id === 'string' && c.id && typeof c.text === 'string' && c.text.trim()) : [];
+  }
+  function createTextshotStore(docData, ctx, deps) {
+    const d = deps || {};
+    const PC = ctx && ctx.PC;
+    const creds = ctx && ctx.creds;
+    if (!ctx || ctx.readOnly || ctx.service !== 'jreader' || !docData || !docData.id || !creds || !creds.token) return null;
+    if (!PC || typeof PC.setJReaderTextshots !== 'function' || typeof PC.getJReaderDocument !== 'function') return null;
+    const rw = { token: creds.token, base: creds.base };
+    const id = String(docData.id);
+    const now = d.now || (() => new Date());
+    const newId = d.newId || (() => 'ts' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    const listeners = [];
+    let rev = 0;
+    const list = () => cleanTextshots(docData.textshots);
+    const set = (v) => {
+      docData.textshots = cleanTextshots(v);
+      rev++;
+      for (const fn of listeners) { try { fn(); } catch (_) { /* */ } }
+    };
+    const fail = (r, action) => ({
+      ok: false,
+      message: r && PC.serviceErrorMessage ? PC.serviceErrorMessage(r, { action, service: 'jreader' }) : _t('{action}失敗，稍後再試', { action })
+    });
+    async function write(action, mutate) {
+      let got;
+      try { got = await PC.getJReaderDocument(Object.assign({ id }, rw)); } catch (_) { got = null; }
+      if (!got || !got.ok || !got.doc) return fail(got, action);
+      const next = mutate(cleanTextshots(got.doc.textshots));
+      if (next.message) return { ok: false, message: next.message };
+      let r;
+      try { r = await PC.setJReaderTextshots(Object.assign({ id, textshots: next.list }, rw)); } catch (_) { r = null; }
+      if (!r || !r.ok) return fail(r, action);
+      set(r.textshots);
+      return { ok: true };
+    }
+    const str = (v) => (v == null ? '' : String(v));
+    return {
+      list,
+      get rev() { return rev; },
+      onChange: (fn) => { if (typeof fn === 'function') listeners.push(fn); },
+      // 文章資訊面板重抓文件後帶回伺服器的那份；重抓期間這裡寫過（rev 變了）就不拿舊快照蓋回
+      sync: (v, atRev) => { if (atRev === rev && Array.isArray(v)) set(v); },
+      save: (card) => write(_t('儲存'), (base) => {
+        if (base.length >= TEXTSHOTS_MAX) return { message: _t('最多存 {n} 張圖卡，請先刪掉幾張', { n: TEXTSHOTS_MAX }) };
+        const c = card || {};
+        // 一模一樣的已經存過（連按兩次、或同一張再存一次）：不重複存
+        const same = (x) => ['text', 'title', 'byline', 'style', 'ratio'].every((k) => str(x[k]) === str(c[k]));
+        if (base.some(same)) return { message: _t('這張圖卡已經存過了') };
+        return { list: base.concat([{
+          id: newId(), text: str(c.text), title: str(c.title), byline: str(c.byline), style: str(c.style), ratio: str(c.ratio),
+          created_at: now().toISOString()
+        }]) };
+      }),
+      remove: (cardId) => write(_t('刪除'), (base) => ({ list: base.filter((c) => c.id !== cardId) }))
+    };
+  }
+  // 打開已存的圖卡（文章資訊面板「圖卡」一列點進來）：每張照存的樣子畫，可以再存成圖片、分享或刪除
+  function openSavedTextshots(docData, cards, startId, deps) {
+    if (!cards) return null;
+    const items = cards.list().map((c) => ({ id: c.id, savedId: c.id, text: c.text, title: c.title || '', byline: c.byline || '', style: c.style, ratio: c.ratio }));
+    return openTextshot(docData, items, startId, Object.assign({}, deps, { cards }));
+  }
+  // 給文章資訊面板的那一面：清單、打開、重抓後同步、變動通知
+  function savedTextshotsApi(docData, ctx) {
+    const cards = ctx && ctx.cards;
+    if (!cards) return null;
+    return {
+      list: cards.list,
+      get rev() { return cards.rev; },
+      sync: cards.sync,
+      onChange: cards.onChange,
+      open: (cardId) => openSavedTextshots(docData, cards, cardId, { doc: ctx.doc, NS: ctx.NS })
+    };
+  }
   function openTextshot(docData, items, startId, deps) {
     const d = deps || {};
     const doc = d.doc || global.document;
@@ -1543,7 +1638,10 @@
       items: list, index, title: (docData && docData.title) || '', byline: textshotByline(docData), onClose: close,
       fontStack: fontInfo.fontStack, fontFaceCss: fontInfo.fontFaceCss, safeBottom: readSafeBottom(doc),
       saveImage: nativeShare ? nativeShare('save') : undefined,
-      shareImage: nativeShare ? nativeShare('share') : undefined
+      shareImage: nativeShare ? nativeShare('share') : undefined,
+      // v3.21.0：儲存圖卡／刪除圖卡（有這篇的圖卡存放處才給，圖卡頁依此決定出不出按鈕）
+      saveCard: d.cards ? (card) => d.cards.save(card) : undefined,
+      removeCard: d.cards ? (savedId) => d.cards.remove(savedId) : undefined
     };
     // v3.6.4：載不起來（網頁版伺服器沒回圖卡頁＝JReader 2026-11-26 修前的 404）要說出來，不能只閃一下就關
     const fail = () => {
@@ -1699,6 +1797,88 @@
       trigger();
     }, true);
     return { trigger };
+  }
+
+  // v3.21.0：長按文章標題＝複製標題到剪貼簿（Jimmy 2026-12-06「文章頁長按文章標題，複製標題到剪貼簿」）。
+  // 觸控、滑鼠都算：按住 TITLE_COPY_MS、位移不超過 TITLE_COPY_SLOP_PX（超過＝捲動或拖曳選字，不算）。
+  // 標題＝容器裡主文（[data-jread-reader-body]）以外的 <h1>；編輯文章中（contenteditable）不觸發。
+  // 複製時機：時間到就試一次；iOS Safari 的剪貼簿要使用者手勢，計時器裡會被拒 → 放手（pointerup）時再試一次。
+  // 長按後放手補發的 click 吞掉（不然會切換沉浸閱讀）；Android 長按另送的 contextmenu 也吞掉。
+  // 觸控裝置上標題關掉文字選取與系統長按選單（article.html 的 CSS 讀 data-jread-title-copy），長按才不會變成選字
+  const TITLE_COPY_MS = 500;
+  const TITLE_COPY_SLOP_PX = 10;
+  const TITLE_COPY_CLICK_GUARD_MS = 800;
+  const TITLE_COPY_ATTR = 'data-jread-title-copy';
+  Object.assign(api, { TITLE_COPY_MS, TITLE_COPY_SLOP_PX, TITLE_COPY_ATTR });   // const 在 api 物件之後才宣告，這裡補上
+  function titleElOf(container, target) {
+    const h = target && target.closest ? target.closest('h1') : null;
+    if (!h || !container || !container.contains(h)) return null;
+    const body = container.querySelector('[data-jread-reader-body]');
+    if (body && body.contains(h)) return null;
+    if (h.isContentEditable || h.closest('[contenteditable="true"], [contenteditable="plaintext-only"]')) return null;
+    return h;
+  }
+  function attachTitleCopy(container, ctx, deps) {
+    const d = deps || {};
+    const NS = ctx && ctx.NS;
+    const win = d.win || global;
+    if (!container || !win) return null;
+    const toast = (msg, kind) => {
+      try { if (NS && NS.toast && typeof NS.toast.show === 'function') NS.toast.show(msg, { kind, id: 'jr-title-copy' }); } catch (_) { /* */ }
+    };
+    const write = async (text) => {
+      try { await win.navigator.clipboard.writeText(text); return true; } catch (_) { return false; }
+    };
+    for (const h of Array.from(container.querySelectorAll('h1'))) {
+      if (titleElOf(container, h)) h.setAttribute(TITLE_COPY_ATTR, '');
+    }
+    let lp = null;        // { x, y, timer, text, fired, done }
+    let firedAt = 0;
+    const clear = () => { if (lp && lp.timer) win.clearTimeout(lp.timer); lp = null; };
+    const finish = async (state, last) => {
+      if (state.done) return;
+      const ok = await write(state.text);
+      if (state.done) return;
+      if (ok) { state.done = true; toast(_t('已複製標題'), 'success'); }
+      else if (last) { state.done = true; toast(_t('複製失敗'), 'error'); }
+    };
+    container.addEventListener('pointerdown', (e) => {
+      clear();
+      if (e.button != null && e.button !== 0) return;
+      const h = titleElOf(container, e.target);
+      // 只收半形空白與換行；標題裡的全形空白照留
+      const text = h ? String(h.textContent || '').replace(/[ \t\r\n]+/g, ' ').trim() : '';
+      if (!text) return;
+      const state = { x: e.clientX, y: e.clientY, text, fired: false, done: false, timer: 0 };
+      state.timer = win.setTimeout(() => {
+        state.timer = 0;
+        state.fired = true;
+        firedAt = Date.now();
+        finish(state, false);
+      }, TITLE_COPY_MS);
+      lp = state;
+    });
+    container.addEventListener('pointermove', (e) => {
+      if (!lp || lp.fired) return;
+      if (Math.abs(e.clientX - lp.x) > TITLE_COPY_SLOP_PX || Math.abs(e.clientY - lp.y) > TITLE_COPY_SLOP_PX) clear();
+    });
+    const up = () => {
+      const state = lp;
+      clear();
+      if (state && state.fired) { firedAt = Date.now(); finish(state, true); }
+    };
+    container.addEventListener('pointerup', up);
+    container.addEventListener('pointercancel', () => {
+      const state = lp;
+      clear();
+      if (state && state.fired && !state.done) finish(state, true);
+    });
+    const guard = (e) => {
+      if (Date.now() - firedAt < TITLE_COPY_CLICK_GUARD_MS && titleElOf(container, e.target)) { e.preventDefault(); e.stopPropagation(); }
+    };
+    container.addEventListener('click', guard, true);
+    container.addEventListener('contextmenu', guard, true);
+    return { get pending() { return !!lp; } };
   }
 
   // 進場失敗出口：移除半套容器、把狀態列放回 body 開頭，顯示文案 + 回 feed 連結
