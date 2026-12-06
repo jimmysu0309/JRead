@@ -198,6 +198,47 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return (title || '').split(/\s+[|\-—–·]\s+|｜/)[0].trim();
     },
 
+    // v3.20.2：過長標題收短（Jimmy 2026-12-06 回報：X 推文沒有標題 heading，
+    // 送出的標題退回 document.title，而 X 把整則推文近 300 字塞進 <title> →
+    // JReader 文章頁標題變成一整段）。只給「退回 document.title」那條路用——
+    // 卡片內真 heading 是作者寫的標題，且 buildCleanHtml 靠「heading 文字＝
+    // payload title」去重，截了會讓內文多一條重複標題。
+    //   - 寬度單位：CJK / 全形字算 2、其餘算 1；上限 TITLE_MAX_WIDTH（120＝
+    //     60 個中文字或 120 個英文字母），沒超過原樣回傳
+    //   - 切點優先序：上限內最後一個句末標點（落在後 40% 才採用，免得只剩
+    //     開頭幾個字）→ 最後一個子句標點或空白（後 60%）→ 硬切
+    //   - 收尾去掉殘留的分隔標點與沒收的開引號，補「…」；問號驚嘆號保留
+    clampLongTitle(title) {
+      const t = (title || '').replace(/\s+/g, ' ').trim();
+      const MAX = 120;
+      const wide = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
+      const chars = Array.from(t);
+      let width = 0;
+      let keep = chars.length;
+      for (let i = 0; i < chars.length; i++) {
+        width += wide.test(chars[i]) ? 2 : 1;
+        if (width > MAX) { keep = i; break; }
+      }
+      if (keep === chars.length) return t;
+      const head = chars.slice(0, keep).join('');
+      const lastMatchEnd = (re) => {
+        let end = -1;
+        let m;
+        while ((m = re.exec(head))) end = m.index + m[0].length;
+        return end;
+      };
+      let cut = head;
+      const sentenceEnd = lastMatchEnd(/[。！？!?]|\.(?=\s)/g);
+      if (sentenceEnd >= head.length * 0.4) {
+        cut = head.slice(0, sentenceEnd);
+      } else {
+        const clauseEnd = lastMatchEnd(/[，、；：,;:\s]/g);
+        if (clauseEnd >= head.length * 0.6) cut = head.slice(0, clauseEnd);
+      }
+      cut = cut.replace(/[\s，、；：,;:。.\-—–·|/「『（(《〈“‘"']+$/, '');
+      return (cut || head) + '…';
+    },
+
     // v0.7.251：標題比對用的標點正規化（detector + cleaner 共用，單一資料源）。
     // 動機：站點的 og:title / document.title（meta 標籤、CMS 後台輸出）常用
     // ASCII 直引號 / 撇號（' " ...），但渲染出的 <h1> 經排版 JS/CSS 或編輯器
