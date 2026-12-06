@@ -236,6 +236,15 @@
       badge.textContent = loc;
       meta.appendChild(badge);
     }
+    // v3.22.0：別的帳號分享來的（JReader shared_from）→ 副標最前面標「<名字> 分享」，附言放 title
+    const from = doc.shared_from && typeof doc.shared_from === 'object' && typeof doc.shared_from.name === 'string' ? doc.shared_from : null;
+    if (from && from.name.trim()) {
+      const sb = document.createElement('span');
+      sb.className = 'jr-loc-badge jr-shared-badge';
+      sb.textContent = _t('{name} 分享', { name: from.name.trim() });
+      if (typeof from.note === 'string' && from.note.trim()) sb.title = from.note.trim();
+      meta.appendChild(sb);
+    }
     const src = document.createElement('span');
     src.className = 'jr-card-src';
     src.textContent = formatMeta(doc);
