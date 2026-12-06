@@ -99,21 +99,26 @@
     return list.concat(name);
   }
 
-  // 自動完成：前綴比對、不分大小寫、排除已加上的，最多 6 個
+  // 標籤選單的候選：排除已加上的與保留名稱，依最近使用時間新到舊排（伺服器 GET /api/v1/tags 的
+  // last_used_at＝最近一次被加到某篇文章的時間；Jimmy 2026-12-07「以使用過的時間排序」）。
+  // 沒打字＝全部列出（v3.23.0：點輸入框就跳出選單）；有打字＝前綴比對、不分大小寫。最多 SUGGEST_MAX 個，清單自己捲
+  // 伺服器沒給 last_used_at（舊版）時維持伺服器原本的順序（篇數多到少）
+  const SUGGEST_MAX = 50;
   function suggestTags(all, typed, current) {
     const q = String(typed || '').trim().toLowerCase();
-    if (!q) return [];
     const have = new Set((current || []).map((t) => t.toLowerCase()));
     // v3.5.2：保留名稱（jshared＝分享中，由伺服器管）不列入候選——使用者不能自己加
     const R = rcNow();
     const reserved = (n) => !!(R && typeof R.isReservedTagName === 'function' && R.isReservedTagName(n));
-    const hits = (all || []).map((t) => String(t.name || t))
-      .filter((n) => n.toLowerCase().startsWith(q) && !have.has(n.toLowerCase()) && !reserved(n));
+    const rows = (all || []).map((t, i) => ({ name: String((t && t.name) || t), at: String((t && t.last_used_at) || ''), i }))
+      .filter((r) => r.name && (!q || r.name.toLowerCase().startsWith(q)) && !have.has(r.name.toLowerCase()) && !reserved(r.name));
+    rows.sort((a, b) => (a.at === b.at ? a.i - b.i : a.at < b.at ? 1 : -1)); // ISO 時間字串可直接比；沒有時間的排最後
+    const hits = rows.map((r) => r.name);
     // v3.4.4：完全相同的排第一——清單預設選第一個、Enter 直接加（Jimmy 2026-11-25），
     // 打完整名稱時 Enter 加的就是它本身，不會變成名稱更長的另一個標籤
-    const exact = hits.findIndex((n) => n.toLowerCase() === q);
+    const exact = q ? hits.findIndex((n) => n.toLowerCase() === q) : -1;
     if (exact > 0) hits.unshift(hits.splice(exact, 1)[0]);
-    return hits.slice(0, 6);
+    return hits.slice(0, SUGGEST_MAX);
   }
 
   // 目前閱讀進度（0–1）：翻頁模式讀頁碼，捲動模式讀捲動位置
@@ -218,6 +223,7 @@
       position: absolute; left: 0; right: 0; top: 34px; z-index: 1; padding: 4px;
       background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
       box-shadow: 0 6px 18px rgba(0,0,0,.16);
+      max-height: 204px; overflow-y: auto; overscroll-behavior: contain; /* v3.23.0：約 6 列半，露出半列提示還能捲 */
     }
     .suggest[hidden] { display: none; }
     .suggest button {
@@ -1276,17 +1282,22 @@
       const drawSuggest = () => {
         const items = suggestTags(allTags || [], input.value, tags);
         sug.textContent = '';
-        // v3.4.4：有命中就預設選第一個，Enter 直接加上它（Jimmy 2026-11-25「預設 highlight 在搜尋命中的
-        // tag，按 enter 即可輸入」）。要加一個清單裡沒有的新標籤：Esc 先收起清單，再按 Enter
-        active = items.length ? 0 : -1;
+        // v3.4.4：有打字且命中就預設選第一個，Enter 直接加上它（Jimmy 2026-11-25「預設 highlight 在搜尋命中的
+        // tag，按 enter 即可輸入」）。要加一個清單裡沒有的新標籤：Esc 先收起清單，再按 Enter。
+        // v3.23.0：沒打字時（點輸入框跳出的整份選單）不預選——空的輸入框按 Enter 不該加上任何標籤，用方向鍵或點選
+        active = items.length && input.value.trim() ? 0 : -1;
         sug.hidden = !items.length;
+        sug.scrollTop = 0;
         items.forEach((name, i) => {
           const b = el(doc, 'button', i === active ? 'active' : null, name);
           b.type = 'button';
-          b.addEventListener('pointerdown', (e) => { e.preventDefault(); commit(name); });
+          // v3.23.0：選單可捲（觸控要能滑），所以改在 click 才加；原本 pointerdown 就加，手指一碰就選到
+          b.addEventListener('click', () => commit(name));
           sug.appendChild(b);
         });
       };
+      // 按在選單上不搶走輸入框的焦點（焦點離開會收起選單、click 就落空）；捲軸照常能拖
+      sug.addEventListener('mousedown', (e) => e.preventDefault());
       const commit = (name) => {
         // v3.5.2：保留名稱不能自己建（輸入框留著字，讓使用者改）
         const R = rcNow();
@@ -1314,7 +1325,11 @@
         })();
         return loading;
       };
-      input.addEventListener('focus', loadTags);
+      // v3.23.0：點輸入框（或 L 鍵把游標放進來）就跳出選單，不必先打字（Jimmy 2026-12-07）。
+      // 總表已經在手上就直接畫；還沒有就等 loadTags 抓完自己畫。選完收起後再點一下輸入框重新打開
+      const openSuggest = () => { if (allTags) drawSuggest(); loadTags(); };
+      input.addEventListener('focus', openSuggest);
+      input.addEventListener('click', () => { if (sug.hidden) openSuggest(); });
       input.addEventListener('input', () => { drawSuggest(); loadTags(); });
       // 按鍵不掛在 input 上：閱讀模式的按鍵守門（main.js keyguard，window capture）看到的
       // target 是 shadow host、不是輸入框，會整個攔掉。改由 attach 時先註冊的 window
@@ -1325,8 +1340,10 @@
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           if (!btns.length) return;
           e.preventDefault();
-          active = e.key === 'ArrowDown' ? (active + 1) % btns.length : (active - 1 + btns.length) % btns.length;
+          if (sug.hidden) { sug.hidden = false; return; } // 收起來了：方向鍵先把選單叫回來
+          active = e.key === 'ArrowDown' ? (active + 1) % btns.length : (active < 0 ? btns.length - 1 : (active - 1 + btns.length) % btns.length);
           btns.forEach((b, i) => b.classList.toggle('active', i === active));
+          try { btns[active].scrollIntoView({ block: 'nearest' }); } catch (_) { /* jsdom */ }
         } else if (e.key === 'Enter') {
           e.preventDefault();
           // 清單收起（Esc）時 Enter＝照打的字新增
@@ -1788,7 +1805,7 @@
     return R && typeof R.hostOf === 'function' ? R.hostOf(url) : '';
   }
 
-  const api = { attach, versionTime, sharedFromOf, SEND_NOTE_MAX, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, currentProgress, WIDE_MIN_PX, HOST_ID };
+  const api = { attach, versionTime, sharedFromOf, SEND_NOTE_MAX, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, SUGGEST_MAX, currentProgress, WIDE_MIN_PX, HOST_ID };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

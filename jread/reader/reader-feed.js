@@ -1147,6 +1147,7 @@
           limit: paging.limit
         });
         updateMore(docs.length);
+        applyFeedPos();
       }
 
       // v3.1.0：「載入更多」。paging＝目前這份清單的翻頁狀態：limit＝顯示幾篇、cursor＝API 下一頁、
@@ -1155,6 +1156,71 @@
       // tail＝「載入更多」向 API 抓回來的第 2 頁以後（review 2026-12-03 D-02：背景更新只重抓第一頁，
       // 這些要留著接回去，cursor 也不能被第一頁的蓋掉）
       const paging = { limit: MAX_ITEMS, cursor: null, gen: 0, loading: false, tail: [] };
+      // v3.23.0：回到清單時接回原本的位置（Jimmy 2026-12-07「在文章卡片展開幾頁時，進入某篇文章，出來時就會回到
+      // 原本資料夾的頂部」）。點進文章是整頁換到 article.html、退出再整頁載入 reader.html，所以離開這一頁時
+      //（pagehide）把「哪份清單、展開到幾篇、畫面上第一張卡片是哪篇、它離畫面頂端多遠、捲到哪」記在這個分頁的
+      // sessionStorage；下次這一頁啟動、載入的是同一份清單就照著展開並捲回去。只用一次（啟動時讀出就刪），
+      // 搜尋畫面不記（它有自己的 restoreSearch）。卡片還在就對齊卡片（上面多了新文章也對得上），
+      // 不在了（剛被封存 / 刪除）退回原本的捲動位置
+      const FEED_POS_KEY = 'jread:feedPos';
+      const FEED_POS_MAX_LIMIT = 1000; // 展開篇數上限：壞掉的紀錄不會讓啟動時一路抓到底
+      function takeFeedPos() {
+        try {
+          const raw = global.sessionStorage.getItem(FEED_POS_KEY);
+          if (raw == null) return null;
+          global.sessionStorage.removeItem(FEED_POS_KEY);
+          const p = JSON.parse(raw);
+          if (!p || typeof p.key !== 'string') return null;
+          const limit = Math.min(FEED_POS_MAX_LIMIT, Math.max(MAX_ITEMS, Math.floor(Number(p.limit)) || MAX_ITEMS));
+          const y = Math.max(0, Number(p.y) || 0);
+          return { key: p.key, limit, y, anchorId: p.anchorId != null ? String(p.anchorId) : null, anchorTop: Number(p.anchorTop) || 0 };
+        } catch (_) { return null; }
+      }
+      const feedScrollY = () => global.scrollY || (doc.documentElement && doc.documentElement.scrollTop) || 0;
+      function saveFeedPos() {
+        try {
+          const searching = !!(lib && lib.isSearching());
+          if (searching || !shown || !currentTab || shown.cfg !== currentTab) { global.sessionStorage.removeItem(FEED_POS_KEY); return; }
+          const y = feedScrollY();
+          let anchorId = null;
+          let anchorTop = 0;
+          for (const c of listEl.querySelectorAll('.jr-card[data-doc-id]')) {
+            const r = c.getBoundingClientRect();
+            if (r.bottom > 0) { anchorId = c.getAttribute('data-doc-id'); anchorTop = r.top; break; }
+          }
+          // 沒展開也沒捲動＝預設狀態，不必記
+          if (paging.limit <= MAX_ITEMS && y <= 8) { global.sessionStorage.removeItem(FEED_POS_KEY); return; }
+          global.sessionStorage.setItem(FEED_POS_KEY, JSON.stringify({ key: listKeyFor(currentTab), limit: paging.limit, y, anchorId, anchorTop }));
+        } catch (_) { /* 私密模式 / jsdom：不記，回來照舊從頂部 */ }
+      }
+      global.addEventListener('pagehide', saveFeedPos);
+      // 進行中的接回：takeFeedPos() 的結果。每次畫清單（先快取、後網路）都對一次位置；
+      // 使用者一動手（滾輪 / 觸控 / 按鍵 / 按下滑鼠）就放手，不把人拉回去。不能用「捲動位置跟上次設的不同」
+      // 判斷：版面變高變矮時瀏覽器自己會改 scrollY（真 Chromium 實測：卡片剛畫出來比定案高，縮回去時
+      // scrollY 被夾小，誤判成使用者捲過、位置差 22px）
+      let restoring = null;
+      const FEED_POS_INPUTS = ['wheel', 'touchstart', 'keydown', 'pointerdown'];
+      function dropFeedPos() {
+        restoring = null;
+        for (const t of FEED_POS_INPUTS) global.removeEventListener(t, dropFeedPos, true);
+      }
+      function beginFeedPos(pos) {
+        dropFeedPos();
+        if (!pos) return;
+        restoring = Object.assign({}, pos);
+        for (const t of FEED_POS_INPUTS) global.addEventListener(t, dropFeedPos, true);
+      }
+      function applyFeedPos() {
+        if (!restoring) return;
+        const card = restoring.anchorId == null ? null
+          : Array.from(listEl.querySelectorAll('.jr-card[data-doc-id]')).find((c) => c.getAttribute('data-doc-id') === restoring.anchorId);
+        // 卡片還沒出現、而且畫的還只是快取那一小份：先不動（不然會先跳到快取清單的底、等網路回來再跳一次）
+        if (!card && !restoring.final) return;
+        try {
+          if (card) global.scrollBy(0, card.getBoundingClientRect().top - restoring.anchorTop);
+          else global.scrollTo(0, restoring.y);
+        } catch (_) { /* jsdom */ }
+      }
       let moreBtn = null;
       if (listEl && listEl.parentNode) {
         moreBtn = doc.createElement('button');
@@ -1164,6 +1230,26 @@
         moreBtn.hidden = true;
         listEl.parentNode.insertBefore(moreBtn, listEl.nextSibling);
         moreBtn.addEventListener('click', () => loadMore());
+      }
+      // 對完位置後版面還會再變（真 Chromium 實測：卡片剛畫出來比定案高，之後才縮回去），所以再盯
+      // FEED_POS_SETTLE_MS：清單高度一變就重新對齊。使用者一動手（dropFeedPos）或時間到就結束，
+      // 之後的重畫不再對位置
+      const FEED_POS_SETTLE_MS = 1500;
+      function settleFeedPos(gen) {
+        const cur = restoring;
+        if (!cur) return;
+        let ro = null;
+        const stop = () => {
+          if (ro) { try { ro.disconnect(); } catch (_) {} ro = null; }
+          if (restoring === cur) dropFeedPos();
+        };
+        if (typeof global.ResizeObserver !== 'function') { stop(); return; } // jsdom：沒有版面，直接結束
+        ro = new global.ResizeObserver(() => {
+          if (restoring !== cur || gen !== loadGen) { stop(); return; }
+          applyFeedPos();
+        });
+        ro.observe(listEl);
+        global.setTimeout(stop, FEED_POS_SETTLE_MS);
       }
       // v3.1.0：垃圾桶相關動作的確認（reader-dialog.js）。對話框模組不在（理論上不會）就保守地不動作
       async function confirmTrashAction(kind, docItem, count) {
@@ -1410,9 +1496,14 @@
         if (!refresh) tabGen++;
         const listKey = listKeyFor(cfg);
         if (!refresh) { paging.limit = MAX_ITEMS; paging.cursor = null; paging.loading = false; paging.tail = []; }
+        // v3.23.0：啟動時接回上次的位置（opts.restore，只有這一頁第一次載入帶）；換清單 / 不是同一份就作廢
+        const restore = !refresh && opts && opts.restore && opts.restore.key === listKey ? opts.restore : null;
+        if (!refresh) beginFeedPos(restore);
+        if (restore) paging.limit = restore.limit;
         if (!refresh && selectHook) selectHook.exit(); // 換清單就離開多選
         updateTrashUi(cfg);
         let freshArrived = false;
+        let restoreTail = null; // 接回位置時補抓後面幾頁的結果（{ cursor }）
         let cachedSig = null;  // 非 null = 畫面上是快取版本
         if (!refresh) showMsg(_t('載入中…'), false);
 
@@ -1456,8 +1547,29 @@
           });
         };
 
-        return PC.listDocuments({ service, creds, query: cfg.query }).then((r) => {
+        return PC.listDocuments({ service, creds, query: cfg.query }).then(async (r) => {
           if (gen !== loadGen) return; // 已切到別的分頁——過期回應丟棄
+          // v3.23.0：接回位置時上次展開超過第一頁（100 篇）→ 先把後面幾頁抓齊再畫，卡片才都在。
+          // 抓不到就用抓到的（位置對不上時 applyFeedPos 退回捲動位置，瀏覽器自己夾在頁尾）
+          if (restore && r && r.ok) {
+            const got = (r.results || []).slice();
+            const seen = new Set(got.map((d) => d && d.id));
+            let cursor = r.nextPageCursor || null;
+            while (cursor && got.length < restore.limit) {
+              let more;
+              try { more = await PC.listDocuments({ service, creds, query: Object.assign({}, cfg.query, { pageCursor: cursor }) }); } catch (_) { more = null; }
+              if (gen !== loadGen) return;
+              if (!more || !more.ok) break;
+              const added = (more.results || []).filter((d) => d && !seen.has(d.id));
+              for (const d of added) seen.add(d.id);
+              paging.tail = paging.tail.concat(added);
+              got.push(...added);
+              cursor = more.nextPageCursor || null;
+              if (!added.length) break; // 伺服器一直回同一頁：不空轉
+            }
+            restoreTail = { cursor };
+          }
+          if (restore && restoring) restoring.final = true; // 網路結果到了（成功或失敗）：這次畫的就是定案
           freshArrived = true;
           if (!r || !r.ok) {
             fail(archiveErrorMessage(r, _t('更新清單')), archiveErrorMessage(r, _t('載入')));
@@ -1467,13 +1579,14 @@
           // D-02：背景更新時清單已經用「載入更多」翻過頁——第一頁用新的，後面幾頁沿用（去掉已經出現在
           // 第一頁的），cursor 維持在原本翻到的地方
           const firstPage = r.results || [];
-          const keepTail = refresh && paging.tail.length > 0;
+          const keepTail = (refresh || !!restoreTail) && paging.tail.length > 0;
           const firstIds = keepTail ? new Set(firstPage.map((d) => d && d.id)) : null;
           if (keepTail) paging.tail = paging.tail.filter((d) => d && !firstIds.has(d.id));
           const all = keepTail ? firstPage.concat(paging.tail) : firstPage;
           const docs = firstPage.slice(0, FEED_CACHE_ITEMS);
           const hadMore = !!paging.cursor;
-          if (!keepTail) paging.cursor = r.nextPageCursor || null;
+          if (restoreTail) paging.cursor = restoreTail.cursor;
+          else if (!keepTail) paging.cursor = r.nextPageCursor || null;
           if (cfg.subview) { subCount = typeof r.count === 'number' ? r.count : null; renderHeadCount(); }
           if (useCache) RC.writeFeed(local, account, listKey, docs, FEED_CACHE_ITEMS);
           scheduleOffline(cfg, docs);
@@ -1502,6 +1615,16 @@
           const detail = String(err && err.message || err);
           if (offline()) { fail(_t('沒有網路連線，更新清單失敗'), _t('沒有網路連線，載入失敗')); return; }
           fail(_t('更新清單失敗：{detail}', { detail }), _t('載入失敗：{detail}', { detail }));
+        }).then(() => {
+          if (!restore) return;
+          // v3.23.0：接回位置到此為止（等 fail 那條「改畫快取」跑完）。之後的重畫（背景更新、封存卡片、
+          // 載入更多）不再對位置——不然錨點那張卡被封存時會被拉回舊的捲動位置
+          global.setTimeout(() => {
+            if (gen !== loadGen || !restoring) return;
+            restoring.final = true;
+            applyFeedPos(); // 「清單沒變不重畫」那條路沒經過 showDocs，這裡補對一次
+            settleFeedPos(gen);
+          }, 0);
         });
       }
 
@@ -1873,6 +1996,8 @@
       global.addEventListener('focus', onForeground);
       syncAutoTimer();
 
+      // v3.23.0：上次離開清單時的位置（讀出就刪；回到的是搜尋畫面也一樣作廢）
+      const feedPos = takeFeedPos();
       // ?tab= 指定的分頁，沒指定 = 第一個；?tab=search（搜尋結果點進文章再退出）由工具列叫回查詢
       if (lib && lib.restoreSearch(global.location && global.location.search)) {
         // 從搜尋結果的文章退回：記住開始搜尋時的分頁，之後 Esc 離開搜尋回那裡（一般分頁或同作者 / 同網域子清單）
@@ -1880,8 +2005,8 @@
         try { from = global.sessionStorage.getItem(LIB.SEARCH_FROM_KEY); } catch (_) { from = null; }
         currentTab = (from && (tabs.find((t) => t.id === from) || (RC && typeof RC.subviewTab === 'function' && RC.subviewTab(from)))) || initialTab;
       }
-      else if (isAppPage) loadLocalThumbs().then(() => loadList(initialTab));
-      else loadList(initialTab);
+      else if (isAppPage) loadLocalThumbs().then(() => loadList(initialTab, { restore: feedPos }));
+      else loadList(initialTab, { restore: feedPos });
       // v2.2.13：下拉更新入口（iOS App ViewController 的 UIRefreshControl 呼叫）
       // 搜尋中下拉＝重跑這次搜尋，不能把搜尋結果換成分頁清單（2026-11-24 審核 A-1）
       api.refreshCurrent = () => (lib && lib.isSearching() ? lib.refreshSearch() : loadList(currentTab, { refresh: true }));
