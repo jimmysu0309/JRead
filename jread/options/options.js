@@ -14,7 +14,7 @@ function _t(s, p) { var I = globalThis.__JReadI18n; return I ? I.t(s, p) : (p ? 
 
 // v0.8.158：theme / fontSize / titleFontSize / contentWidth / fontWeight 已移到
 // popup（工具列圖示選單）即時調整，options 不再列出這幾欄（避免雙入口 drift）。
-const fields = ['uiLanguage', 'storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'appIcon'];
+const fields = ['uiLanguage', 'storageService', 'readwiseToken', 'jreaderUrl', 'jreaderToken', 'readwiseSummary', 'aiProvider', 'geminiApiKey', 'geminiModel', 'claudeApiKey', 'claudeModel', 'openaiApiKey', 'openaiModel', 'compatBaseUrl', 'compatApiKey', 'compatModel', 'debugLog', 'blockPageShortcuts', 'pangu', 'linkFollowReader', 'editModeEnabled', 'idleCursorHide', 'mouseRevealButtons', 'spaceScrollRatio', 'positionMemoryDays', 'threeFingerTap', 'floatingIcon', 'floatingIconSize', 'progressBarStyle', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'feedShowProgress', 'appIcon'];
 
 // v0.8.154：懸浮按鈕啟用旗標的解析（settings-defaults.js 單一資料源）。
 // 未設過（非 boolean）時一律預設勾（v0.8.158）——checkbox 顯示初值與
@@ -198,6 +198,7 @@ function readFieldFromDom(id) {
     // keyguard.spec.js 用「case 'blockPageShortcuts' 之後 120 字元內要出現
     // .checked」的鄰近性 regex 當 forcing function，接在尾端會把它推出視窗。
     case 'idleCursorHide':
+    case 'feedShowProgress':   // v3.20.0
     case 'debugLog':
     case 'blockPageShortcuts': case 'pangu': case 'linkFollowReader': case 'editModeEnabled': case 'readwiseSummary':
       return el.checked;
@@ -289,7 +290,7 @@ function applyFieldToDom(id, value) {
   if (!el) return;
   // 使用者正在編輯的欄位不回寫（避免打字途中被外部變更清掉）
   if (el === document.activeElement) return;
-  if (id === 'blockPageShortcuts' || id === 'pangu' || id === 'linkFollowReader' || id === 'editModeEnabled' || id === 'idleCursorHide') {
+  if (id === 'blockPageShortcuts' || id === 'pangu' || id === 'linkFollowReader' || id === 'editModeEnabled' || id === 'idleCursorHide' || id === 'feedShowProgress') {
     el.checked = value !== false;
   } else if (id === 'debugLog') {
     // v1.8.0：預設 false——只有明確為 true 才勾選（同 threeFingerTap）

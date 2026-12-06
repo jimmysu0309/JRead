@@ -205,6 +205,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     feedFontScale: 100,
     feedTitleLines: 2,
     feedSummaryLines: 2,
+    // v3.20.0：文章列表卡片顯示閱讀進度（Jimmy 2026-12-06）。沒讀完＝卡片底緣細線、讀完＝副標最後面的 ✓；
+    // false＝都不顯示。套用在 reader/reader-feed.js applyFeedText（<html> 的 class jr-hide-progress）
+    feedShowProgress: true,
     // v1.5.4：原 showPageNumber 開關已移除——翻頁模式底部頁碼指示（「3 / 43」）
     // 一律顯示（拿掉頂端進度條後它是唯一進度載體）。
     // v0.8.40：閱讀位置記憶效期（天）。文章看到一半離開時記住閱讀位置
@@ -910,7 +913,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     'theme', 'fontSize', 'titleFontSize', 'contentWidth', 'fontFamily', 'latinSerif', 'latinSans',
     'fontWeight', 'lineHeight', 'paragraphSpacing', 'textJustify', 'pangu',
     'uiLanguage',
-    'pagedMode', 'mouseRevealButtons', 'readerSummaryOpen', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'spaceScrollRatio', 'idleCursorHide', 'progressBarStyle',
+    'pagedMode', 'mouseRevealButtons', 'readerSummaryOpen', 'feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'feedShowProgress', 'spaceScrollRatio', 'idleCursorHide', 'progressBarStyle',
     'positionMemoryDays', 'syncScrollOnExit',
     'floatingIcon', 'floatingIconOpacity', 'floatingIconSize', 'floatingIconPos',
     'blockPageShortcuts', 'customShortcuts',

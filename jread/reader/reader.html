@@ -363,6 +363,13 @@
   .jr-card-meta { display: flex; align-items: baseline; min-width: 0; }
   .jr-card-src { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .jr-card-date { flex: 0 0 auto; white-space: nowrap; }
+  /* v3.20.0 卡片閱讀進度（reader-feed.js cardProgress）：沒讀完＝底緣 3px 細線（長度＝進度，在 .jr-card-link 裡
+     絕對定位、不佔高度，圓角由 .jr-card 的 overflow:hidden 裁）；讀完＝副標最後面的 ✓（副標的灰色、加粗）。
+     設定「顯示閱讀進度」關掉時 applyFeedText 在 <html> 加 jr-hide-progress */
+  .jr-card-progress { position: absolute; left: 0; bottom: 0; height: 3px; max-width: 100%; background: var(--link); pointer-events: none; }
+  .jr-card-done { flex: 0 0 auto; white-space: nowrap; }
+  .jr-card-done-mark { font-weight: 700; }
+  .jr-hide-progress .jr-card-progress, .jr-hide-progress .jr-card-done { display: none; }
   .jr-card-summary {
     margin-top: 6px; font-size: calc(13px * var(--jr-feed-scale, 1)); line-height: 1.55; color: var(--muted);
     display: var(--jr-summary-display, -webkit-box); -webkit-line-clamp: var(--jr-summary-lines, 2); -webkit-box-orient: vertical; overflow: hidden;

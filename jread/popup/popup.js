@@ -46,6 +46,7 @@ const mouseRevealRow = document.getElementById('mouse-reveal-row');
 const feedTextGroup = document.getElementById('feed-text-group');
 const feedScaleValEl = document.getElementById('feed-scale-val');
 const feedTitleBtns = document.querySelectorAll('[data-feed-title]');
+const feedProgressCb = document.getElementById('feed-progress-cb'); // v3.20.0
 const feedSummaryBtns = document.querySelectorAll('[data-feed-summary]');
 // v1.9.0：設定檔列
 const profileSelect = document.getElementById('profile-select');
@@ -278,6 +279,7 @@ function render(settings) {
   }
   for (const btn of feedTitleBtns) btn.classList.toggle('active', btn.dataset.feedTitle === String(settings.feedTitleLines || 2));
   for (const btn of feedSummaryBtns) btn.classList.toggle('active', btn.dataset.feedSummary === String(settings.feedSummaryLines == null ? 2 : settings.feedSummaryLines));
+  if (feedProgressCb) feedProgressCb.checked = settings.feedShowProgress !== false; // v3.20.0：預設開
   // 邊界 disable
   // 字級 Auto 模式下 - 按鈕 disable、+ 按鈕從 Auto 跳到 DEFAULT
   document.querySelector('[data-action="font-dec"]').disabled =
@@ -573,6 +575,7 @@ if (mouseRevealCb) {
     const v = btn.dataset.feedSummary;
     save({ feedSummaryLines: v === 'all' ? 'all' : Number(v) });
   });
+  if (feedProgressCb) feedProgressCb.addEventListener('change', () => { if (settingsReady) save({ feedShowProgress: feedProgressCb.checked }); });
 }
 document.querySelector('[data-action="font-dec"]').addEventListener('click', () => {
   if (!settingsReady) return; // v1.7.42 R3 guard（見 settingsReady 註解）

@@ -341,7 +341,8 @@
     if (!storage || typeof storage.set !== 'function') return Promise.resolve(false);
     const run = () => readFeedCache(storage).then((c) => {
       const cache = (c && c.account === account) ? c : { v: FEED_VERSION, account, lists: {} };
-      mutate(cache);
+      // mutate 明確回 false＝沒有東西要改，不寫（v3.20.0 patchFeedDoc：清單快取裡沒有這篇時不白寫一次）
+      if (mutate(cache) === false) return false;
       return Promise.resolve(storage.set({ [FEED_KEY]: cache })).then(() => true);
     }).catch(() => false);
     const p = feedWriteChain.then(run, run);
@@ -368,6 +369,26 @@
         const e = cache.lists[k];
         if (e && Array.isArray(e.docs)) e.docs = e.docs.filter((d) => ids.indexOf(d.id) < 0);
       }
+    });
+  }
+
+  // v3.20.0：改清單快取裡某一篇的欄位（所有分頁的同一篇一起改）。文章頁寫回閱讀進度時用：
+  // 卡片畫閱讀進度後，回清單先畫的是快取那份——不跟著改的話會先閃出舊進度、背景更新回來才跳成新的。
+  // 只收 FEED_FIELDS 裡的欄位；快取裡沒有這篇、或值都沒變就不寫
+  function patchFeedDoc(storage, account, id, patch) {
+    const keys = Object.keys(patch || {}).filter((k) => k !== 'id' && FEED_FIELDS.indexOf(k) >= 0);
+    if (id == null || !keys.length) return Promise.resolve(false);
+    return updateFeedCache(storage, account, (cache) => {
+      let changed = false;
+      for (const k of Object.keys(cache.lists)) {
+        const e = cache.lists[k];
+        if (!e || !Array.isArray(e.docs)) continue;
+        for (const d of e.docs) {
+          if (!d || String(d.id) !== String(id)) continue;
+          for (const f of keys) if (d[f] !== patch[f]) { d[f] = patch[f]; changed = true; }
+        }
+      }
+      return changed;
     });
   }
 
@@ -855,7 +876,7 @@
     FEED_KEY, HIGHLIGHT_KEY, LOCAL_CACHE_KEYS, DB_NAME, ARTICLE_BUDGET, IDB_TIMEOUT_MS,
     FEED_TABS, isTabArchivable,
     accountKey, slimDoc, feedDoc, formatDay, locationLabel, themeColorsOf, pageThemeColors, sourceUrlOf, openSourceUrl, hostOf, ACTION_DONE, READ_DONE_RATIO, isReadDone, trashKeepDays, TRASH_KEEP_DAYS_FALLBACK, subviewUrl, subviewTab, FEED_FIELDS, setFeedNotice, takeFeedNotice, FEED_NOTICE_KEY, byteSize, withTimeout,
-    readFeed, writeFeed, removeFromFeed, findFeedDoc, feedSignature,
+    readFeed, writeFeed, removeFromFeed, patchFeedDoc, findFeedDoc, feedSignature,
     isStale, planEviction, noteLocations, flushLocations, LOCATION_FLUSH_MS, pickImageUrl, THUMB_PREFIX, openArticleStore, clearArticleStore, articleStoreUsage,
     OWN_WRITE_KEY, OWN_WRITE_MAX, OWN_WRITE_SLACK_MS, readOwnWrites, planOwnWrite
   };

@@ -144,6 +144,22 @@
     };
   }
 
+  // v3.20.0（Jimmy 2026-12-06「在卡片加入閱讀進度顯示」）：卡片要畫的閱讀進度。
+  //   none＝不畫（沒有值、0、不是數字；Instapaper 沒有這個欄位）
+  //   partial＝底緣細線，長度＝進度（ratio 0–1；pct 給說明文字用，至少 1）
+  //   done＝讀完（門檻正本 reader-cache READ_DONE_RATIO）：不畫線，副標最後面一個 ✓
+  // 設定 feedShowProgress 關掉時元素照建、由 <html> 的 class 藏（applyFeedText），切換不必重畫清單
+  function cardProgress(doc) {
+    const raw = doc ? doc.reading_progress : null;
+    if (raw == null || typeof raw === 'boolean' || raw === '') return { state: 'none' };
+    const v = Number(raw);
+    if (!Number.isFinite(v) || v <= 0) return { state: 'none' };
+    const RC = global.__JReadReaderCache;
+    const done = RC && typeof RC.isReadDone === 'function' ? RC.isReadDone(v) : v >= 0.98;
+    if (done) return { state: 'done' };
+    return { state: 'partial', ratio: v, pct: Math.max(1, Math.round(v * 100)) };
+  }
+
   // 建一張 feed 卡片：連結（縮圖 + 標題 + meta，導到 article.html?id=&meta=）疊在
   // 滑動底層（.jr-swipe-bg，左右兩側動作標籤）上方。doc 需含 id；缺 id 的不建
   //（回 null）。v2.2.10：opts.tabId 帶進 &tab=，文章頁退出時導回同一分頁
@@ -231,6 +247,21 @@
       dt.textContent = (src.textContent ? '　·　' : '') + day;
       meta.appendChild(dt);
     }
+    // v3.20.0：閱讀進度。讀完＝副標最後面的 ✓（分隔點另放，不跟著加粗）
+    const prog = cardProgress(doc);
+    if (prog.state === 'done') {
+      const dn = document.createElement('span');
+      dn.className = 'jr-card-done';
+      if (meta.textContent) dn.appendChild(document.createTextNode('　·　'));
+      const mark = document.createElement('span');
+      mark.className = 'jr-card-done-mark';
+      mark.setAttribute('role', 'img');
+      mark.setAttribute('aria-label', _t('已讀完'));
+      mark.title = _t('已讀完');
+      mark.textContent = '✓';
+      dn.appendChild(mark);
+      meta.appendChild(dn);
+    }
     body.appendChild(h2);
     body.appendChild(meta);
     // v3.1.0：摘要（最多兩行，CSS 截斷）
@@ -241,6 +272,15 @@
       body.appendChild(sm);
     }
     link.appendChild(body);
+    // v3.20.0：沒讀完＝卡片底緣細線。放在連結裡（滑動時跟著卡片面一起移動），絕對定位、不佔高度
+    if (prog.state === 'partial') {
+      const bar = document.createElement('span');
+      bar.className = 'jr-card-progress';
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', _t('已讀 {n}%', { n: prog.pct }));
+      bar.style.width = (Math.round(prog.ratio * 1000) / 10) + '%';
+      link.appendChild(bar);
+    }
 
     card.appendChild(link);
     return card;
@@ -724,7 +764,8 @@
   // 設定 → <html> 的 CSS 變數（reader.html 的 .jr-card-* 讀）：--jr-feed-scale、--jr-title-lines、--jr-summary-lines、
   // --jr-summary-display、--jr-feed-font。字型＝文章同一個組合（settings-defaults composeFontStack），內嵌字型的 @font-face
   // 由 styler.fontFaceCssFor 給（同一份字型清單），注入 <style id="jr-feed-fonts">。純函式 feedTextVars 供 spec 直接測
-  const FEED_TEXT_KEYS = ['feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'fontFamily', 'latinSerif', 'latinSans'];
+  // v3.20.0：feedShowProgress（卡片閱讀進度，預設開）不是 CSS 變數，是 <html> 的 class jr-hide-progress
+  const FEED_TEXT_KEYS = ['feedFontScale', 'feedTitleLines', 'feedSummaryLines', 'feedShowProgress', 'fontFamily', 'latinSerif', 'latinSans'];
   const FEED_SCALE_MIN = 80;
   const FEED_SCALE_MAX = 150;
   function feedTextVars(s, deps) {
@@ -747,13 +788,16 @@
       '--jr-summary-lines': sum === 'all' ? 'none' : String(sum || 1),
       '--jr-summary-display': sum === 0 ? 'none' : '-webkit-box'
     };
-    return { vars, scale, title, summary: sum, stack: typeof stack === 'string' && stack.trim() ? stack : '' };
+    // 只有明確存成 false 才關（沒設過＝預設開）
+    const progress = o.feedShowProgress === undefined || o.feedShowProgress === null ? DEFS.feedShowProgress !== false : o.feedShowProgress !== false;
+    return { vars, scale, title, summary: sum, progress, stack: typeof stack === 'string' && stack.trim() ? stack : '' };
   }
   function applyFeedText(doc, s, deps) {
     const d = deps || {};
     const r = feedTextVars(s, d);
     const root = doc.documentElement;
     for (const k of Object.keys(r.vars)) root.style.setProperty(k, r.vars[k]);
+    root.classList.toggle('jr-hide-progress', !r.progress);
     const NS = d.NS || global.__JRead;
     const styler = NS && NS.styler;
     // 字型堆疊經 styler 同一道文法檢查（sanitizeFontFamily，擋結構注入）；不合法或 styler 不在就不套、維持頁面預設字型
@@ -771,7 +815,7 @@
   const api = {
     feedTextVars, applyFeedText, FEED_TEXT_KEYS,
     setLocalThumbsForTest,
-    formatMeta, formatCardDate, encodeMeta, createCard, cardCaps, attachKeyboardNav, KB_KEYS, trashConfirmText, TRASH_ACTIONS, pickInitialTab, renderFeed, actionCard, archiveCard, archiveErrorMessage,
+    formatMeta, formatCardDate, encodeMeta, createCard, cardProgress, cardCaps, attachKeyboardNav, KB_KEYS, trashConfirmText, TRASH_ACTIONS, pickInitialTab, renderFeed, actionCard, archiveCard, archiveErrorMessage,
     swipeThreshold, swipeDecision, swipeOffset, openCardMenu, closeCardMenu, clearSelectionInCard,
     LONG_PRESS_MS, LONG_PRESS_SLOP_PX, HIDE_ARCHIVE_KEY,
     MAX_ITEMS, MORE_STEP, FEED_TABS, LATER_TEXT, INBOX_TEXT, SWIPE_OUT_MS
@@ -1698,7 +1742,7 @@
           else if (ev.kind === 'restore') { if (cfg && cfg.trash) removedIds.set(d.id, scopeKeyFor(cfg)); }
           else if (ev.kind === 'move' && ev.location) removedIds.set(d.id, LEFT_FOR_PREFIX + ev.location);
           if (shown && shown.cfg === cfg) {
-            // v3.8.3：設為已閱讀（kind 'progress'）＝清單這份資料的進度改成 100%（卡片不畫進度；右鍵選單在「設為已閱讀／設為未讀」之間切換看它）
+            // v3.8.3：設為已閱讀（kind 'progress'）＝清單這份資料的進度改成 100%（v3.20.0 起卡片畫進度：重畫後變成 ✓；右鍵選單在「設為已閱讀／設為未讀」之間切換也看它）
             // v3.13.1：產生摘要（kind 'summary'）＝卡片的摘要換新
             // v3.14.0：編輯文章資訊（kind 'meta'）＝卡片的標題、作者、網站、日期、封面、摘要換新
             const patch = ev.kind === 'move' ? { location: ev.location } : ev.kind === 'progress' ? { reading_progress: d.reading_progress }
