@@ -511,12 +511,22 @@ extension ViewController {
     /// body：{ text, name }。把文字寫成暫存檔（UTF-8）、開系統分享面板——存到「檔案」、AirDrop、傳給其他 App。
     /// 檔名去掉路徑字元；寫檔失敗退回分享純文字。iPad 要指定 popover 錨點，否則當掉。回 JSON 字串 { ok }
     func shareFile(_ body: [String: Any], reply: @escaping (String) -> Void) {
-        guard let text = body["text"] as? String, !text.isEmpty else {
+        // v3.25.0：b64＝二進位檔（上傳的原始 PDF 等，shim shareFileBytes）；text＝文字檔（重點匯出）
+        let items: [Any]
+        if let b64 = body["b64"] as? String, let data = Data(base64Encoded: b64), !data.isEmpty {
+            let url = Self.safeTempURL(name: body["name"] as? String, fallback: "JRead.pdf")
+            guard (try? data.write(to: url, options: .atomic)) != nil else {
+                reply("{\"ok\":false}")
+                return
+            }
+            items = [url]
+        } else if let text = body["text"] as? String, !text.isEmpty {
+            let url = Self.safeTempURL(name: body["name"] as? String, fallback: "JRead.md")
+            items = (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil ? [url] : [text]
+        } else {
             reply("{\"ok\":false}")
             return
         }
-        let url = Self.safeTempURL(name: body["name"] as? String, fallback: "JRead.md")
-        let items: [Any] = (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil ? [url] : [text]
         let vc = UIActivityViewController(activityItems: items, applicationActivities: nil)
         if let pop = vc.popoverPresentationController {
             pop.sourceView = view

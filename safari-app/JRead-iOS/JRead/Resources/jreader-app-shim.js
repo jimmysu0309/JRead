@@ -364,6 +364,11 @@
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
   }
+  function bytesToB64(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s);
+  }
   function appFetch(input, init) {
     const opts = init || {};
     const req = (typeof Request !== 'undefined' && input instanceof Request) ? input : null;
@@ -381,11 +386,19 @@
     if (typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams) {
       if (!headers['content-type']) headers['content-type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
       body = body.toString();
+    }
+    // v3.25.0 上傳檔案：位元組（Uint8Array / ArrayBuffer）轉成 base64 交給原生（bodyB64），原生解回 Data 當 httpBody
+    let bodyB64 = null;
+    if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
+      bodyB64 = bytesToB64(body instanceof ArrayBuffer ? new Uint8Array(body) : new Uint8Array(body.buffer, body.byteOffset, body.byteLength));
+      body = null;
     } else if (body !== undefined && body !== null && typeof body !== 'string') {
       return Promise.reject(new TypeError('JReader App：不支援的 fetch body 型別')); // i18n-ignore：開發者錯誤，不給使用者看
     }
     const method = String(opts.method || (req && req.method) || 'GET').toUpperCase();
-    const p = call({ op: 'fetch', url: abs.href, method, headers, body: body == null ? null : body }).then((r) => {
+    const msg = { op: 'fetch', url: abs.href, method, headers, body: body == null ? null : body };
+    if (bodyB64 != null) msg.bodyB64 = bodyB64;
+    const p = call(msg).then((r) => {
       if (!r || r.error) throw new TypeError('Load failed' + (r && r.error ? '：' + r.error : ''));
       const status = r.status | 0;
       const nullBody = status === 204 || status === 205 || status === 304 || method === 'HEAD';
@@ -744,6 +757,11 @@
       .catch(() => ({ ok: false }));
   }
 
-  window.__jreadApp = { haptic, hapticPrepare, hideInputAccessory, shareImage, shareFile, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
+  // v3.25.0 開啟上傳的原始檔（PDF 等二進位檔）：base64 交給原生寫成暫存檔、開系統分享面板
+  function shareFileBytes(b64, name) {
+    return call({ op: 'shareFile', b64: String(b64 || ''), name: String(name || 'JRead.pdf') })
+      .then((r) => !!(r && r.ok)).catch(() => false);
+  }
+  window.__jreadApp = { haptic, hapticPrepare, hideInputAccessory, shareImage, shareFile, shareFileBytes, ready, onForeground, _remoteChange: host.applyRemote, isApp: true, sampleTopColor, sampleTopBand, installEdgeBack, EDGE_DRAG_ATTR, EDGE_ANIM_MS, backToFeed, installImmersive, installNoPinch, setSafeBottom };
 })(__JReadHostShimCore);
 })();

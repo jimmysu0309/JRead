@@ -888,7 +888,7 @@
   //     HTTP；validateReadwiseToken 沒有 429 分類——都是收斂前的既有行為，刻意不統一）
   // 回 { result }（已分類的錯誤，呼叫端直接 return）或 { res }（交給呼叫端判讀）。
   // rateLimitResult 是 function declaration（定義在下方），hoist 後可用。
-  async function readwiseRequest({ token, fetchImpl, precheck, url, method, body, keepalive, timeoutMs, defaultTimeoutMs, classify, headers } = {}) {
+  async function readwiseRequest({ token, fetchImpl, precheck, url, method, body, rawBody, keepalive, timeoutMs, defaultTimeoutMs, classify, headers } = {}) {
     const f = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
     if (!f) return { result: { ok: false, error: 'NO_FETCH' } };
     if (!token || typeof token !== 'string' || !token.trim()) {
@@ -910,6 +910,10 @@
     if (typeof body === 'function') {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body());
+    } else if (rawBody && rawBody.data) {
+      // v3.25.0：原樣送出的位元組（上傳檔案）。rawBody＝{ data: Uint8Array, type }
+      opts.headers['Content-Type'] = rawBody.type || 'application/octet-stream';
+      opts.body = rawBody.data;
     }
     let res;
     try {
@@ -1422,6 +1426,103 @@
     const u = typeof url === 'string' ? url.trim() : '';
     if (!/^https?:\/\/\S+$/i.test(u)) return Promise.resolve({ ok: false, error: 'INVALID_URL' });
     return saveToJReader({ token, base, payload: { url: u, source: JREADER_URL_SAVE_SOURCE }, fetchImpl, timeoutMs });
+  }
+
+  // v3.25.0 上傳檔案存成文章（Jimmy 2026-12-07「請規劃上傳 Markdown、Plain Text & pdf」）：
+  //   POST <base>/api/v1/upload?filename=<檔名>&format=<markdown|text|pdf>，body＝檔案位元組。
+  // 類型看副檔名（伺服器也認同一組；上限同伺服器 src/upload.ts，這裡先擋免得白傳）。
+  // Markdown / 純文字一律轉成 UTF-8 再送：伺服器（Cloudflare Workers）的 TextDecoder 不認 Big5
+  const UPLOAD_TIMEOUT_MS = 180000;
+  const UPLOAD_MAX_TEXT_BYTES = 10 * 1024 * 1024;
+  const UPLOAD_MAX_PDF_BYTES = 50 * 1024 * 1024;
+  const UPLOAD_ACCEPT = '.md,.markdown,.txt,.pdf,text/markdown,text/plain,application/pdf';
+  const UPLOAD_CONTENT_TYPE = { pdf: 'application/pdf', markdown: 'text/markdown; charset=utf-8', text: 'text/plain; charset=utf-8' };
+  function uploadFileType(name) {
+    const m = /\.([A-Za-z0-9]+)$/.exec(String(name || ''));
+    const ext = m ? m[1].toLowerCase() : '';
+    if (ext === 'pdf') return 'pdf';
+    if (ext === 'md' || ext === 'markdown' || ext === 'mdown' || ext === 'mkd') return 'markdown';
+    if (ext === 'txt' || ext === 'text') return 'text';
+    return null;
+  }
+  function uploadMaxBytes(type) {
+    return type === 'pdf' ? UPLOAD_MAX_PDF_BYTES : UPLOAD_MAX_TEXT_BYTES;
+  }
+  // 文字檔位元組 → 字串。順序：BOM（UTF-8 / UTF-16）→ 嚴格 UTF-8 → 嚴格 Big5（台灣舊文字檔）→ GB18030（不會失敗，
+  // 最後的退路）。回 { text, encoding }
+  function decodeTextBytes(bytes) {
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    const dec = (enc, fatal) => new TextDecoder(enc, { fatal: !!fatal }).decode(b);
+    if (b.length >= 2 && b[0] === 0xFF && b[1] === 0xFE) return { text: dec('utf-16le'), encoding: 'utf-16le' };
+    if (b.length >= 2 && b[0] === 0xFE && b[1] === 0xFF) return { text: dec('utf-16be'), encoding: 'utf-16be' };
+    try { return { text: dec('utf-8', true).replace(/^\uFEFF/, ''), encoding: 'utf-8' }; } catch (_) { /* 不是 UTF-8 */ }
+    for (const enc of ['big5', 'gb18030']) {
+      try { return { text: dec(enc, true), encoding: enc }; } catch (_) { /* 這個編碼解不開或執行環境沒有，試下一個 */ }
+    }
+    return { text: dec('utf-8', false), encoding: 'utf-8' };
+  }
+  async function uploadToJReader({ token, base, name, bytes, location, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const filename = String(name || '').trim();
+    const type = uploadFileType(filename);
+    if (!type) return { ok: false, error: 'UNSUPPORTED_TYPE' };
+    let data = bytes instanceof Uint8Array ? bytes : (bytes ? new Uint8Array(bytes) : new Uint8Array(0));
+    if (!data.length) return { ok: false, error: 'EMPTY_FILE' };
+    if (data.length > uploadMaxBytes(type)) return { ok: false, error: 'TOO_LARGE', maxBytes: uploadMaxBytes(type) };
+    if (type !== 'pdf') {
+      data = new TextEncoder().encode(decodeTextBytes(data).text);
+      if (data.length > uploadMaxBytes(type)) return { ok: false, error: 'TOO_LARGE', maxBytes: uploadMaxBytes(type) };
+    }
+    const qs = 'filename=' + encodeURIComponent(filename) + '&format=' + type + (location ? '&location=' + encodeURIComponent(location) : '');
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: UPLOAD_TIMEOUT_MS, method: 'POST',
+      url: () => apiUrl(base, '/api/v1/upload') + '?' + qs,
+      rawBody: { data, type: UPLOAD_CONTENT_TYPE[type] }
+    });
+    if (r.result) return r.result;
+    const body = await readJsonBody(r.res);
+    if (!r.res.ok) {
+      const code = body && typeof body.error === 'string' ? body.error : '';
+      const known = ['TOO_LARGE', 'UNSUPPORTED_TYPE', 'EMPTY_FILE', 'INVALID_FILE', 'INVALID_ENCODING'];
+      return { ok: false, status: r.res.status, error: known.indexOf(code) >= 0 ? code : 'HTTP', maxBytes: body && body.max_bytes };
+    }
+    return { ok: true, status: r.res.status, data: body || {}, type };
+  }
+  // 上傳失敗的原因 → 給使用者看的一句話（清單頁的上傳、拖放共用）
+  function uploadErrorMessage(r) {
+    const e = r && r.error;
+    const mb = (n) => Math.round((n || 0) / 1024 / 1024);
+    if (e === 'UNSUPPORTED_TYPE') return _t('只能上傳 Markdown、純文字與 PDF');
+    if (e === 'TOO_LARGE') return _t('檔案太大（上限 {n}MB）', { n: mb(r.maxBytes) || 50 });
+    if (e === 'EMPTY_FILE') return _t('檔案是空的');
+    if (e === 'INVALID_FILE') return _t('這不是有效的 PDF 檔');
+    if (e === 'INVALID_ENCODING') return _t('看不懂這個文字檔的編碼');
+    return serviceErrorMessage(r, { action: _t('上傳') });
+  }
+  // 上傳的文章轉檔失敗的原因（v3 list 的 file.error）→ 一句話
+  function uploadFailureText(code) {
+    if (code === 'NO_TEXT') return _t('這份 PDF 沒有可以抽出的文字（可能是掃描檔）');
+    if (code === 'PASSWORD') return _t('這份 PDF 有密碼保護');
+    if (code === 'INVALID_FILE') return _t('這不是有效的 PDF 檔');
+    return _t('轉成文章失敗');
+  }
+  // 原檔：GET <base>/api/v1/documents/<id>/file。回 { ok, bytes, contentType }；網頁版（同源 cookie）可以直接用
+  // jreaderFileUrl 開新分頁，擴充與 App 帶 token 抓回來再開
+  function jreaderFileUrl({ base, id, download } = {}) {
+    if (!normalizeApiBase(base) || !id) return '';
+    return `${apiUrl(base, '/api/v1/documents/')}${encodeURIComponent(String(id).trim())}/file${download ? '?download=1' : ''}`;
+  }
+  async function fetchJReaderFile({ token, base, id, fetchImpl, timeoutMs } = {}) {
+    if (!normalizeApiBase(base)) return { ok: false, error: 'NO_BASE' };
+    const r = await readwiseRequest({
+      token, fetchImpl, timeoutMs, defaultTimeoutMs: UPLOAD_TIMEOUT_MS, method: 'GET',
+      precheck: () => (!id || typeof id !== 'string' || !id.trim()) ? { ok: false, error: 'NO_ID' } : null,
+      url: () => jreaderFileUrl({ base, id })
+    });
+    if (r.result) return r.result;
+    if (!r.res.ok) return { ok: false, status: r.res.status, error: r.res.status === 404 ? 'NOT_FOUND' : 'HTTP' };
+    const buf = await r.res.arrayBuffer();
+    return { ok: true, status: r.res.status, bytes: new Uint8Array(buf), contentType: (r.res.headers && r.res.headers.get && r.res.headers.get('Content-Type')) || '' };
   }
 
   // 「剛打開這篇」：PATCH <base>/api/v3/update/<id>/ { opened: true }。JReader 只記最後閱讀時間
@@ -2436,6 +2537,9 @@
     listJReaderVersions,
     restoreJReaderVersion,
     saveUrlToJReader,
+    // v3.25.0：上傳檔案（Markdown / 純文字 / PDF）
+    uploadToJReader, uploadFileType, uploadMaxBytes, decodeTextBytes, uploadErrorMessage, uploadFailureText, jreaderFileUrl, fetchJReaderFile,
+    UPLOAD_ACCEPT, UPLOAD_MAX_TEXT_BYTES, UPLOAD_MAX_PDF_BYTES,
     getJReaderDocument,
     markJReaderOpened,
     setJReaderNotes,

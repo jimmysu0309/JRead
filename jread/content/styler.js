@@ -5537,6 +5537,8 @@ html.${HTML_CLASS}.jread-orion body {
       // v3.9.0：統一作者列是欄位拼起來的 metadata（分隔符「　·　」含全形空白，會被當成中文
       // 語境、把作者名之間的「, 」轉成「，」），不補空白、不轉標點
       if (p.hasAttribute && p.hasAttribute(META_LINE_ATTR)) return true;
+      // v3.25.0：JReader 文章頁的作者列同樣是欄位拼的（上傳檔案的來源是檔名，「台灣高鐵.pdf」的句點不是句號）
+      if (p.hasAttribute && p.hasAttribute('data-jread-reader-byline')) return true;
       const ce = p.getAttribute && p.getAttribute('contenteditable');
       // review 2026-12-03 E-14：plaintext-only 等其他非 false 的值也是可編輯區
       if (ce != null && ce !== 'false') return true;

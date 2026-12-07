@@ -171,6 +171,8 @@ nonisolated enum NativeFetch {
         req.httpMethod = (body["method"] as? String) ?? "GET"
         for (k, v) in (body["headers"] as? [String: String]) ?? [:] { req.setValue(v, forHTTPHeaderField: k) }
         if let b = body["body"] as? String { req.httpBody = Data(b.utf8) }
+        // v3.25.0 上傳檔案：二進位內容由 shim 轉成 base64（bodyB64）
+        else if let b64 = body["bodyB64"] as? String, let data = Data(base64Encoded: b64) { req.httpBody = data }
         URLSession.shared.dataTask(with: req) { data, response, error in
             let out: String
             if let error {
