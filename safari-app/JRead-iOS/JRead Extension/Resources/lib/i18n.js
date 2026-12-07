@@ -158,7 +158,7 @@
     "觸控裝置三指輕點頁面即切換閱讀模式": "On touch devices, tap the page with three fingers to toggle reader mode",
     "App 圖示": "App icon",
     "JRead App 在主畫面上的圖示。下次開啟 JRead App 時套用，iOS 會跳出「已更改圖示」提示": "The JRead App's Home Screen icon. Applied the next time you open the JRead App; iOS will show an “icon changed” notice",
-    "藍底白字（預設）": "White on blue (default)",
+    "灰底黑字（預設）": "Black on gray (default)",
     "白底黑字": "Black on white",
     "選一個稍後閱讀服務並連結。啟用後在工具列圖示選單點「送到<服務>」會把 JRead 處理過的乾淨內容存進去，也能在 JReader 內直接讀取該服務的文章。憑證儲存在瀏覽器的同步空間，只會送到你連結的服務": "Pick a read-later service and link it. Once set up, “Send to <service>” in the toolbar icon menu saves JRead's cleaned-up content there, and JReader can read that service's articles directly. Credentials are stored in your browser's sync storage and are only sent to the service you linked",
     "稍後閱讀服務": "Read-later service",

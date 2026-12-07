@@ -349,7 +349,8 @@
       padding: 6px 0 0 8.6px;
       font: 700 22px/1 Georgia, "Times New Roman", serif;
     }
-    .app-icon-blue { background: #2b6cb0; color: #ffffff; }
+    /* v3.26.0：預設圖示改灰卡底黑字（原本 .app-icon-blue 藍底白字） */
+    .app-icon-gray { background: #ededed; color: #1a1a1a; }
     .app-icon-white { background: #ffffff; color: #141414; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18); }
 
     /* v1.7.37 閱讀進度條樣式預覽：三格不同底色（深 / 淺 / 照片）各畫一條 62% 的
@@ -1072,7 +1073,7 @@
     <div class="field-group">
       <div class="field">
         <div class="size-options app-icon-options" id="appIcon" role="radiogroup" aria-label="App 圖示">
-          <label><input type="radio" name="appIcon" value="default"><span class="app-icon-swatch app-icon-blue" aria-hidden="true">J</span><span>藍底白字（預設）</span></label>
+          <label><input type="radio" name="appIcon" value="default"><span class="app-icon-swatch app-icon-gray" aria-hidden="true">J</span><span>灰底黑字（預設）</span></label>
           <label><input type="radio" name="appIcon" value="white"><span class="app-icon-swatch app-icon-white" aria-hidden="true">J</span><span>白底黑字</span></label>
         </div>
       </div>
