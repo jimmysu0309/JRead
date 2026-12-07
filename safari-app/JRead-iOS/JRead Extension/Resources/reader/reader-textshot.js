@@ -1,7 +1,7 @@
 // JRead — Textshot：把重點做成文字圖卡（v3.6.0，Jimmy 2026-11-26，參考 Readwise Reader 的 textshot）
 // -----------------------------------------------------------------------------
 // 已定（Jimmy 2026-11-26）：一律左右對齊；不分日夜模式；第一版兩種樣式（白底＋漸層字、漸層底＋白字）；
-// 卡片底部放「JRead」字樣；按鈕用中文（「儲存圖片」「分享」）；v3.6.1：字型沿用 JRead 目前的顯示字型（不給選）、
+// 卡片底部放「JRead」字樣；按鈕用中文（「下載圖片」「分享」；v3.25.1 前叫「儲存圖片」）；v3.6.1：字型沿用 JRead 目前的顯示字型（不給選）、
 // 字少時比例不變整張縮小
 //
 // 架構：閱讀頁（article.html）點重點 →「圖卡」→ 在 <html> 直下掛全螢幕 iframe 開 reader/textshot.html，
@@ -244,6 +244,22 @@
     return chars.join('').replace(/\s+$/, '') + '…';
   }
 
+  // v3.25.1：標題最多兩行（Jimmy 2026-12-07「圖卡標題應該要能收兩行，不限制在只能一行」）。照內文同一套斷行
+  //（避頭尾、英文不拆字），超過 maxLines 的部分併進最後一行、尾端截斷加「…」。回每行的字串陣列
+  const TITLE_MAX_LINES = 2;
+  const TITLE_LINE_HEIGHT = 1.4;   // 乘 metaSize
+  function wrapTitle(text, measure, maxWidth, maxLines) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return [];
+    const max = Math.max(1, maxLines || TITLE_MAX_LINES);
+    const str = (line) => line.items.map((x) => x.t).join('');
+    const lines = layoutLines(tokenize(s), measure, maxWidth);
+    if (lines.length <= max) return lines.map((l) => str(l).trim());
+    const out = lines.slice(0, max - 1).map((l) => str(l).trim());
+    out.push(ellipsize(lines.slice(max - 1).map(str).join('').trim(), measure, maxWidth));
+    return out;
+  }
+
   // ---- 畫圖 --------------------------------------------------------------------
   function paintFill(ctx, spec, x, y, w, h) {
     if (spec.type === 'solid') return spec.color;
@@ -254,7 +270,9 @@
 
   // 圖卡版面（純函式，spec 直接測）。R＝比例的原尺寸；measureAt(size) 回該字級的 measure。回 { scale, W, H（縮後的
   // 邏輯尺寸）, pad, metaSize, box, fit }。字級、留白、標題字都用原尺寸計、不跟著縮
-  function layoutCard(text, measureAt, R, hasTitle) {
+  // title：true＝有標題（算一行）；{ text, measure }＝照該寬度實際折出的行數（最多 TITLE_MAX_LINES）留位置——
+  // 圖卡縮小後變窄，標題可能從一行變兩行，所以每個候選尺寸各算一次
+  function layoutCard(text, measureAt, R, title) {
     const base = Math.min(R.w, R.h);
     const pad = Math.round(base * 0.085);
     const metaSize = Math.round(base * 0.03);
@@ -262,8 +280,13 @@
     const quoteSize = Math.round(base * 0.05);
     // v3.6.3：行高 1.55 → 1.35（Jimmy 2026-11-26「圖卡內文行距太開」）
     const lh = LINE_HEIGHT;
+    const titleLines = (W) => {
+      if (!title) return 0;
+      if (title === true || !title.measure) return 1;
+      return wrapTitle(title.text, title.measure, W - pad * 2).length;
+    };
     const boxFor = (W, H) => {
-      const top = pad + (hasTitle ? metaSize * 1.4 : 0);
+      const top = pad + titleLines(W) * metaSize * TITLE_LINE_HEIGHT;
       const footTop = H - pad - metaSize * 1.2;
       return { x: pad, y: top + gap, w: W - pad * 2, h: Math.max(10, footTop - gap - (top + gap)) };
     };
@@ -295,7 +318,13 @@
     const ctx = canvas.getContext('2d');
     const font = (size, weight) => (weight || 400) + ' ' + size + 'px ' + stack;
     const measurer = (f) => { ctx.font = f; return (s) => ctx.measureText(s).width; };
-    const L = layoutCard(opts.text, (size) => measurer(font(size, 600)), R, !!opts.title);
+    // measurer 共用同一個 ctx：量標題前各自把 ctx.font 設回去（量內文與量標題交錯進行）
+    const titleFont = (size) => font(size, 500);
+    const metaSize0 = Math.round(Math.min(R.w, R.h) * 0.03);
+    const titleMeasure = (s) => { ctx.font = titleFont(metaSize0); return ctx.measureText(s).width; };
+    const quoteMeasureAt = (size) => (s) => { ctx.font = font(size, 600); return ctx.measureText(s).width; };
+    const hasTitle = !!String(opts.title || '').trim();
+    const L = layoutCard(opts.text, quoteMeasureAt, R, hasTitle ? { text: opts.title, measure: titleMeasure } : false);
     const W = L.W;
     const H = L.H;
     const k = R.w / W;   // 畫回原尺寸的放大倍率
@@ -309,10 +338,11 @@
     const pad = L.pad;
     const metaSize = L.metaSize;
     const innerW = W - pad * 2;
-    if (opts.title) {
-      const m = measurer(font(metaSize, 500));
+    if (hasTitle) {
+      const tl = wrapTitle(opts.title, titleMeasure, innerW);
+      ctx.font = titleFont(metaSize);
       ctx.fillStyle = S.meta;
-      ctx.fillText(ellipsize(opts.title, m, innerW), pad, pad + metaSize);
+      tl.forEach((line, i) => ctx.fillText(line, pad, pad + metaSize + i * metaSize * TITLE_LINE_HEIGHT));
     }
     const bottom = H - pad;
     const brandSize = Math.round(metaSize * 0.9);
@@ -393,6 +423,13 @@
     // v3.21.0：這張的樣式與比例。已存的圖卡用自己存的（這次改過就用改的），其他用這台裝置上次選的
     const looks = new Map();
     const isSaved = () => !!(items[index] && items[index].savedId);
+    // v3.25.1：這次開著時存下來的圖卡（Jimmy 2026-12-07「圖卡儲存完，這邊應該要改完顯示刪除圖卡」）。
+    // 第幾個重點 → { id, key }；畫面上的文字與樣式還跟存的那份一樣（key 相同）才算「已存」、顯示刪除圖卡，
+    // 改了文字或樣式就是另一張、變回儲存圖卡（原本就能把同一個重點存成好幾種樣子）
+    const kept = new Map();
+    const cardNow = () => { const c = current(); const lk = look(); return { text: c.text, title: c.title, byline: c.byline, style: lk.style, ratio: lk.ratio }; };
+    const cardKey = (c) => JSON.stringify([c.text, c.title, c.byline, c.style, c.ratio]);
+    const keptId = () => { const k = kept.get(index); return k && k.key === cardKey(cardNow()) ? k.id : ''; };
     const look = () => {
       const l = looks.get(index) || {};
       const it = items[index] || {};
@@ -428,8 +465,9 @@
       if (nameEl) nameEl.textContent = STYLES[lk.style].label;
       const keepBtn = $('#ts-keep');
       const removeBtn = $('#ts-remove');
-      if (keepBtn) keepBtn.hidden = !(typeof data.saveCard === 'function' && !isSaved());
-      if (removeBtn) removeBtn.hidden = !(typeof data.removeCard === 'function' && isSaved());
+      const savedNow = isSaved() || !!keptId();
+      if (keepBtn) keepBtn.hidden = !(typeof data.saveCard === 'function' && !savedNow);
+      if (removeBtn) removeBtn.hidden = !(typeof data.removeCard === 'function' && savedNow);
       const counter = $('#ts-count');
       if (counter) counter.textContent = items.length > 1 ? (index + 1) + ' / ' + items.length : '';
       for (const b of doc.querySelectorAll('[data-style]')) b.setAttribute('aria-pressed', String(b.getAttribute('data-style') === lk.style));
@@ -483,7 +521,7 @@
       if (CI && nav && nav.clipboard && typeof nav.clipboard.write === 'function') {
         try { await nav.clipboard.write([new CI({ 'image/png': blob })]); return { ok: true, message: _t('已複製圖片，可直接貼上') }; } catch (_) { /* */ }
       }
-      return { ok: false, message: _t('這個瀏覽器不支援分享圖片，請改用「儲存圖片」') };
+      return { ok: false, message: _t('這個瀏覽器不支援分享圖片，請改用「下載圖片」') };
     };
     const act = async (fn, fallback) => {
       if (busy) return;
@@ -585,16 +623,32 @@
     on('#ts-keep', () => cardAct(async () => {
       const c = current();
       if (!c.text.trim()) { setStatus(_t('圖卡沒有文字')); return; }
-      const lk = look();
-      const r = await data.saveCard({ text: c.text, title: c.title, byline: c.byline, style: lk.style, ratio: lk.ratio });
+      const card = cardNow();
+      const at = index;
+      const r = await data.saveCard(card);
+      // 回的 id＝存放處那張的 id（剛存的，或「已經存過」的那張）：記下來，按鈕換成刪除圖卡
+      if (r && r.id) { kept.set(at, { id: String(r.id), key: cardKey(card) }); draw(); }
       setStatus(r && r.ok ? (r.message || _t('已儲存圖卡，可從文章資訊查看')) : ((r && r.message) || _t('儲存失敗，稍後再試')));
     }));
     on('#ts-remove', () => cardAct(async () => {
+      // 這次開著時存的（重點還在，只是拿掉存下來的那張）：刪完按鈕變回儲存圖卡
+      if (!isSaved()) {
+        const id = keptId();
+        if (!id) return;
+        const at = index;
+        const r0 = await data.removeCard(id);
+        if (!r0 || !r0.ok) { setStatus((r0 && r0.message) || _t('刪除失敗，稍後再試')); return; }
+        kept.delete(at);
+        draw();
+        setStatus(_t('已刪除圖卡'));
+        return;
+      }
       const r = await data.removeCard(items[index].savedId);
       if (!r || !r.ok) { setStatus((r && r.message) || _t('刪除失敗，稍後再試')); return; }
       items.splice(index, 1);
       edits.clear();
       looks.clear();
+      kept.clear();
       if (!items.length) { close(); return; }
       index = Math.min(index, items.length - 1);
       if (editing) fillInputs();
@@ -647,7 +701,7 @@
     return { draw, go, close, get index() { return index; }, prefs, toBlob, setEditing, current, look, get count() { return items.length; }, get editing() { return editing; } };
   }
 
-  const api = { tokenize, layoutLines, justifyLine, fitQuote, ellipsize, layoutCard, render, mount, loadPrefs, savePrefs, fileName, RATIOS, STYLES, DEFAULT_PREFS, DEFAULT_STACK, PREFS_KEY, BRAND, NO_START, NO_END, SCALE_MIN, FILL_MAX, LINE_HEIGHT };
+  const api = { tokenize, layoutLines, justifyLine, fitQuote, ellipsize, wrapTitle, layoutCard, render, mount, loadPrefs, savePrefs, fileName, RATIOS, STYLES, DEFAULT_PREFS, DEFAULT_STACK, PREFS_KEY, BRAND, NO_START, NO_END, SCALE_MIN, FILL_MAX, LINE_HEIGHT };
   global.__JReadTextshot = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

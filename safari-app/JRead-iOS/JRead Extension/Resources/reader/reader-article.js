@@ -1564,12 +1564,13 @@
       try { got = await PC.getJReaderDocument(Object.assign({ id }, rw)); } catch (_) { got = null; }
       if (!got || !got.ok || !got.doc) return fail(got, action);
       const next = mutate(cleanTextshots(got.doc.textshots));
-      if (next.message) return { ok: false, message: next.message };
+      // v3.25.1：id＝這個動作對到的那張（剛存的，或「已經存過」的那張），圖卡頁拿它把按鈕換成刪除圖卡
+      if (next.message) return next.id ? { ok: false, message: next.message, id: next.id } : { ok: false, message: next.message };
       let r;
       try { r = await PC.setJReaderTextshots(Object.assign({ id, textshots: next.list }, rw)); } catch (_) { r = null; }
       if (!r || !r.ok) return fail(r, action);
       set(r.textshots);
-      return { ok: true };
+      return next.id ? { ok: true, id: next.id } : { ok: true };
     }
     const str = (v) => (v == null ? '' : String(v));
     return {
@@ -1583,9 +1584,11 @@
         const c = card || {};
         // 一模一樣的已經存過（連按兩次、或同一張再存一次）：不重複存
         const same = (x) => ['text', 'title', 'byline', 'style', 'ratio'].every((k) => str(x[k]) === str(c[k]));
-        if (base.some(same)) return { message: _t('這張圖卡已經存過了') };
-        return { list: base.concat([{
-          id: newId(), text: str(c.text), title: str(c.title), byline: str(c.byline), style: str(c.style), ratio: str(c.ratio),
+        const dup = base.find(same);
+        if (dup) return { message: _t('這張圖卡已經存過了'), id: dup.id };
+        const cid = newId();
+        return { id: cid, list: base.concat([{
+          id: cid, text: str(c.text), title: str(c.title), byline: str(c.byline), style: str(c.style), ratio: str(c.ratio),
           created_at: now().toISOString()
         }]) };
       }),

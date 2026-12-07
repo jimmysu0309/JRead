@@ -722,7 +722,7 @@
     "{title} 圖卡": "{title} textshot",
     "已下載圖片": "Image downloaded",
     "已複製圖片，可直接貼上": "Image copied, ready to paste",
-    "這個瀏覽器不支援分享圖片，請改用「儲存圖片」": "This browser can't share images. Use “Save image” instead",
+    "這個瀏覽器不支援分享圖片，請改用「下載圖片」": "This browser can't share images. Use “Download image” instead",
     "圖片產生失敗": "Couldn't create the image",
     "JRead 圖卡": "JRead Textshot",
     "編輯文字": "Edit text",
@@ -730,7 +730,7 @@
     "上一個重點": "Previous highlight",
     "下一個重點": "Next highlight",
     "作者列": "Byline",
-    "儲存圖片": "Save image",
+    "下載圖片": "Download image",
     "載入中…": "Loading…",
     "復原\u0004revert": "Revert",
 
