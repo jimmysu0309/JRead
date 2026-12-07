@@ -1153,14 +1153,22 @@
   }
   // v3.6.7：列表頁的齒輪（左下）與搜尋圓鈕（右下）在視窗夠寬時貼螢幕角落、離邊距離比照文章頁（articleFabEdges）
   //（Jimmy 2026-11-26「如果瀏覽器空間足夠，請將齒輪和搜尋兩個按鈕擺到螢幕下方左右角落，比照文章閱讀的按鈕安排」）。
-  // 「夠寬」＝卡片欄（640 置中）兩側各放得下一顆圓鈕＋間隔：(寬 − 640) / 2 ≥ 圓鈕 36＋邊距＋留白 → 取 760。
-  // 不夠寬維持 v3.5.0：對齊卡片欄左右緣、離底 20px。搜尋圓鈕（reader-library.js）讀這支，兩顆同一份判斷
-  const FEED_CORNER_MIN_WIDTH = 760;
+  // 「夠寬」＝卡片欄（640 置中）兩側的空白各放得下一顆圓鈕（36）＋兩邊各留 FEED_FAB_MIN_GAP：
+  // (寬 − 640) / 2 ≥ 36 ＋ 2 × 6 → 736（v3.26.1；原本 760）。
+  // v3.26.1：iPad mini 直式寬 744，原本落在「不夠寬」→ 對齊卡片欄邊緣、整顆疊在卡片上（Jimmy 2026-12-07
+  // 「iPad 橫式 icon 位置正常，轉到直式 icon 會與卡片重疊」）。兩側空白 52px 其實放得下，只是照標準離邊距離
+  //（App 20px）擺會壓到卡片 4px——空白不夠放「標準離邊＋圓鈕＋間隔」時改成在空白裡置中，不碰卡片。
+  // 再窄（手機）兩側沒有空白可放，維持 v3.5.0：對齊卡片欄左右緣、離底 20px。搜尋圓鈕（reader-library.js）讀這支，兩顆同一份判斷
+  const FEED_COLUMN_WIDTH = 640;
+  const FEED_FAB_MIN_GAP = 6;
+  const FEED_CORNER_MIN_WIDTH = FEED_COLUMN_WIDTH + 2 * (GEAR_HIT + 2 * FEED_FAB_MIN_GAP);
   function feedFabPos() {
     const w = window.innerWidth || (document.documentElement && document.documentElement.clientWidth) || 0;
     if (w < FEED_CORNER_MIN_WIDTH) return { corner: false, side: null, bottom: null };
     const ed = articleFabEdges();
-    return { corner: true, side: ed.side, bottom: ed.bottom };
+    const gutter = (w - FEED_COLUMN_WIDTH) / 2;
+    const fits = ed.side + GEAR_HIT + FEED_FAB_MIN_GAP <= gutter;
+    return { corner: true, side: fits ? ed.side : Math.floor((gutter - GEAR_HIT) / 2), bottom: ed.bottom };
   }
   const SAFE_BOTTOM_CSS = 'max(env(safe-area-inset-bottom, 0px), var(--__jread-app-safe-bottom, 0px))';
   const SAFE_TOP_CSS = 'env(safe-area-inset-top, 0px)';

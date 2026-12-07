@@ -694,7 +694,9 @@
   // 輸入框裡、選字中、帶修飾鍵、事件已被別人處理（右鍵選單、確認框、快速鍵說明開著）都不收
   // v3.4.4：D＝刪除（移到垃圾桶，JReader 才有這個動作；走右鍵選單同一份 'trash'，先跳確認框、再按 D 確認）
   // v3.10.0：封存 E → A（Jimmy 2026-12-01「E 是編輯，A 是存檔」；文章頁 E 改成編輯文章，清單頁跟著換，同一個動作兩頁同一個鍵）
-  const KB_KEYS = { j: 'next', k: 'prev', enter: 'open', a: 'archive', l: 'later', v: 'source', d: 'trash' };
+  // v3.26.1：上下鍵＝J / K（Jimmy 2026-12-07「使用上下鍵在資料夾的卡片間移動，enter 開啟閱讀」）。
+  // 焦點在下拉選單（<select>）上時上下鍵留給選單本身
+  const KB_KEYS = { j: 'next', k: 'prev', arrowdown: 'next', arrowup: 'prev', enter: 'open', a: 'archive', l: 'later', v: 'source', d: 'trash' };
   function attachKeyboardNav(listEl, doc) {
     if (!listEl || !doc) return null;
     let selId = null;
@@ -727,6 +729,7 @@
       // 焦點在按鈕上（點過分頁鈕、排序鈕後焦點留在那裡）：字母鍵照收，Enter 留給按鈕本身
       // （原本整個略過，點完分頁 J / K 就失效——2026-11-24 審核 A-9）
       if (tag === 'BUTTON' && cmd === 'open') return;
+      if (tag === 'SELECT' && String(e.key || '').indexOf('Arrow') === 0) return;
       // 多選中只收移動（J / K）；勾選用 X（reader-select），單篇動作暫停
       if (singleActionsPaused() && cmd !== 'next' && cmd !== 'prev') return;
       const list = cards();
