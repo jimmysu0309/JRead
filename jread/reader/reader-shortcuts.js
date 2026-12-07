@@ -30,7 +30,7 @@
   const SHORTCUTS = [
     { page: 'feed', keys: ['/'], get label() { return _t('搜尋文章'); }, when: (c) => c.library },
     { page: 'feed', keys: ['Esc'], get label() { return _t('離開搜尋結果、收起工具列'); }, when: (c) => c.library },
-    { page: 'feed', keys: ['J', 'K'], get label() { return _t('下一篇、上一篇'); } },
+    { page: 'feed', keys: ['J', 'K', '↓', '↑'], get label() { return _t('下一篇、上一篇'); } },   // v3.26.1：上下鍵同 J / K
     { page: 'feed', keys: ['Enter'], get label() { return _t('打開選到的文章'); } },
     { page: 'feed', keys: ['A'], get label() { return _t('封存選到的文章'); } },
     { page: 'feed', keys: ['L'], get label() { return _t('加入 Later（Instapaper：加星）'); } },
