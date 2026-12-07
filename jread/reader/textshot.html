@@ -52,7 +52,7 @@
   .acts button { height: 40px; padding: 0 20px; border-radius: 20px; font-size: 15px; display: inline-flex; align-items: center; gap: 8px; }
   #ts-save { background: #1f2937; color: #f3f4f6; }
   #ts-share { background: #60a5fa; color: #0b1220; font-weight: 600; }
-  /* v3.21.0：儲存圖卡（存進這篇文章，之後從文章資訊打開）／刪除圖卡（看已存的圖卡時）。兩顆不會同時出現 */
+  /* v3.21.0：儲存圖卡（存進這篇文章，之後從文章資訊打開）／刪除圖卡（看已存的圖卡時；v3.25.1 起這張剛存完也換成它）。兩顆不會同時出現 */
   #ts-keep, #ts-remove { background: #1f2937; color: #f3f4f6; }
   .acts button[hidden] { display: none; }
   .acts svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -102,7 +102,7 @@
     <div class="ed-acts"><button id="ts-reset" type="button">還原</button><button id="ts-done" type="button">完成</button></div>
   </div>
   <div class="acts">
-    <button id="ts-save" type="button"><svg viewBox="0 0 24 24"><path d="M12 4v12M6 10l6 6 6-6M5 20h14"/></svg>儲存圖片</button>
+    <button id="ts-save" type="button"><svg viewBox="0 0 24 24"><path d="M12 4v12M6 10l6 6 6-6M5 20h14"/></svg>下載圖片</button>
     <button id="ts-share" type="button"><svg viewBox="0 0 24 24"><path d="M12 15V4M7 8l5-5 5 5M5 13v6h14v-6"/></svg>分享</button>
     <button id="ts-keep" type="button" hidden><svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-4-5 4z"/></svg>儲存圖卡</button>
     <button id="ts-remove" type="button" hidden><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg>刪除圖卡</button>
