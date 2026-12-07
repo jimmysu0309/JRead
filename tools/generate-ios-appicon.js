@@ -9,7 +9,7 @@
 // 圓角交給 iOS 遮罩（app icon 不可含 alpha，透明圓角會被 iOS 合成成黑 / 白邊）。
 //
 // 產出：
-//   blue  → AppIcon.appiconset/universal-icon-1024@1x.png（主圖示）
+//   gray  → AppIcon.appiconset/universal-icon-1024@1x.png（主圖示；v3.26.0 起灰卡底 #ededed 黑字，原本藍底白字）
 //   white → AppIcon-White.appiconset/universal-icon-1024@1x.png（替代圖示，
 //           設定頁「App 圖示」切換；ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES 登記）
 //
@@ -28,7 +28,8 @@ const XCASSETS = path.join(ROOT, 'safari-app', 'JRead-iOS', 'JRead', 'Assets.xca
 const N = 1024;
 
 const ICONS = [
-  { src: 'app-icon-blue.svg', set: 'AppIcon.appiconset' },
+  // v3.26.0：主圖示改灰卡底黑字（Jimmy 2026-12-07「全部 W3」）；app-icon-blue.svg 留著當舊版原稿、不再產出
+  { src: 'app-icon-gray.svg', set: 'AppIcon.appiconset' },
   { src: 'app-icon-white.svg', set: 'AppIcon-White.appiconset' }
 ];
 
