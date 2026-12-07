@@ -794,7 +794,11 @@
   // v2.1.0：fallbackEntry——外部位置（JReader 文章頁傳入 Readwise reading_progress
   // 換算的 { mode: 'ratio', ratio }）。v2.4.14 起與本機記錄誰優先由
   // pickRestoreEntry 決定（外部比本機遠超過 5% 才用外部）。
-  function restore(key, el, entryOverride, fallbackEntry) {
+  // v3.26.3：startAtTop＝這篇已讀完（JReader Article View 進場時外部進度 ≥ 讀完門檻）——一律從頭開始，不套本機記錄
+  //（Jimmy 2026-12-08「已讀完的文章再度開啟時，一律從第一頁開啟」）。值是 { rw, rwAt? }：這次看到的外部進度，
+  // 當成這個 session 的 remoteSeen 寫進之後的本機記錄（設為未讀後重開，pickRestoreEntry 才認得外部進度變了）。
+  // 進場捲動同步（entryOverride）與跳到重點（jumped）不受影響：前者只有一般網頁才有，後者在下面照舊優先
+  function restore(key, el, entryOverride, fallbackEntry, startAtTop) {
     // v1.7.49：進場捲動同步 override（main.js captureEnterScrollAnchor）——
     // 使用者在原頁已捲離文首才開閱讀模式，以原頁當下位置為準、不套 storage
     // 的上次位置（兩者衝突時「剛才讀到哪」才是使用者要的）。memMap seed 照舊
@@ -818,12 +822,19 @@
       if (sessionKey !== key) return;
       if (jumped) { if (map) memMap = map; return; } // v3.12.0：已經跳到重點，不再還原
       if (!map) {
+        if (startAtTop) { logRestore(null, fallbackEntry, null, true); return; }
         // storage 讀取失敗：本機記錄不可知，外部位置照套
         logRestore(null, fallbackEntry, fallbackEntry || null, true);
         if (fallbackEntry) applyWithReassert(key, fallbackEntry, el);
         return;
       }
       memMap = map; // seed 記憶體 map：之後寫入走同步路徑（不再 async 讀回）
+      if (startAtTop) {
+        remoteSeen = Number.isFinite(startAtTop.rw)
+          ? (Number.isFinite(startAtTop.rwAt) ? { rw: startAtTop.rw, rwAt: startAtTop.rwAt } : { rw: startAtTop.rw }) : null;
+        logRestore(map[key] || null, fallbackEntry, null, false);
+        return;
+      }
       const now = Date.now();
       // v2.4.11（review D-02）：新 key 沒有記錄時，找升級前帶 &meta / &tab 的舊 key
       const entry = map[key] || legacyKeyMatch(map, key, now, days);
@@ -849,6 +860,7 @@
   // installKeyguard 之前（listener 順序 invariant）呼叫。
   // v1.7.49：opts.entryOverride——進場捲動同步的 entry（見 restore 註解）
   // v2.1.0：opts.fallbackEntry——外部位置（見 restore / pickRestoreEntry 註解）。
+  // v3.26.3：opts.startAtTop——已讀完的文章從頭開始（見 restore 註解）。
   // 位置記憶停用（days=0）時不套：它是跨 session 記憶的一種，受同一個開關管
   function beginSession(key, settings, el, opts) {
     endSession(); // 保險：理論上 enter 前必 exit
@@ -888,7 +900,7 @@
     remoteSeen = null;
     onPosition = opts && typeof opts.onPosition === 'function' ? opts.onPosition : null;
     installListeners();
-    restore(key, articleEl, override, opts && opts.fallbackEntry);
+    restore(key, articleEl, override, opts && opts.fallbackEntry, opts && opts.startAtTop);
   }
 
   // v1.7.43 T11：session 收尾共用（endSession 與 setDays(0) 停用路徑原本各寫
