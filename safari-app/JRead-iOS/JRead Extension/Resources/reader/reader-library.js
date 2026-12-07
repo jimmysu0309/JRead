@@ -119,7 +119,8 @@
   }
 
   // 貼網址後的暫時卡片（抓取中）。不是 reader-feed 的卡片：沒有文章可開、沒有動作
-  function createPendingCard(url, document) {
+  // opts（v3.25.0 上傳檔案用）：{ title＝卡片標題（預設是網域）, busyText＝處理中的字 }
+  function createPendingCard(url, document, opts) {
     const card = document.createElement('article');
     card.className = 'jr-card jr-pending is-busy';
     const link = document.createElement('div');
@@ -130,10 +131,10 @@
     body.className = 'jr-card-body';
     const h2 = document.createElement('h2');
     h2.className = 'jr-card-title';
-    h2.textContent = hostOf(url);
+    h2.textContent = opts && opts.title ? opts.title : hostOf(url);
     const meta = document.createElement('div');
     meta.className = 'jr-card-meta';
-    meta.textContent = _t('正在抓取內文…');
+    meta.textContent = opts && opts.busyText ? opts.busyText : _t('正在抓取內文…');
     body.appendChild(h2);
     body.appendChild(meta);
     link.appendChild(thumb);
@@ -147,7 +148,9 @@
     const document = card.ownerDocument;
     card.classList.remove('is-busy');
     const meta = card.querySelector('.jr-card-meta');
-    if (meta) {
+    if (meta && !url) {
+      meta.textContent = message; // 上傳的檔案沒有原網頁可開
+    } else if (meta) {
       meta.textContent = message + '　·　';
       const a = document.createElement('a');
       a.href = url;
@@ -181,6 +184,8 @@
     }
   }
 
+  const UPLOAD_BATCH_MAX = 10; // 一次最多上傳幾個檔案
+  const APP_PDF_MAX_BYTES = 20 * 1024 * 1024; // iOS App：PDF 要轉成 base64 經原生橋送出，太大會吃光記憶體
   const HISTORY_BLUR_MS = 250; // 搜尋框失焦後多久收起搜尋歷史（觸控點歷史項目時 blur 先到、click 後到）
 
   function el(document, tag, cls, text) {
@@ -205,8 +210,8 @@
     search.enterKeyHint = 'search';
     const add = el(document, 'button', 'jr-tool-btn jr-tool-add', '＋');
     add.type = 'button';
-    add.title = _t('貼網址存文章');
-    add.setAttribute('aria-label', _t('貼網址存文章'));
+    add.title = _t('貼網址或上傳檔案');
+    add.setAttribute('aria-label', _t('貼網址或上傳檔案'));
     add.setAttribute('aria-expanded', 'false');
     // v3.8.0：AI 搜尋切換鈕（有 Gemini key、用 token 連 JReader 時才出現，attach 判斷）
     const ai = el(document, 'button', 'jr-tool-btn jr-tool-ai', 'AI');
@@ -239,8 +244,23 @@
     url.autocomplete = 'off';
     const submit = el(document, 'button', 'jr-tool-btn jr-addrow-submit', _t('儲存'));
     submit.type = 'submit';
+    // v3.25.0：上傳檔案（Markdown / 純文字 / PDF）。按鈕開系統的選檔視窗；真正的 <input type=file> 藏著
+    const upload = el(document, 'button', 'jr-tool-btn jr-addrow-upload', _t('上傳檔案'));
+    upload.type = 'button';
+    upload.title = _t('上傳 Markdown、純文字或 PDF');
+    const file = el(document, 'input', 'jr-addrow-file');
+    file.type = 'file';
+    file.multiple = true;
+    file.hidden = true;
+    file.tabIndex = -1;
+    file.setAttribute('aria-hidden', 'true');
     addRow.appendChild(url);
     addRow.appendChild(submit);
+    addRow.appendChild(upload);
+    addRow.appendChild(file);
+    // 把檔案拖進清單頁時的提示（整頁一個虛線框；attach 控制顯示）
+    const drop = el(document, 'div', 'jr-drop', _t('放開就上傳（Markdown、純文字、PDF）'));
+    drop.hidden = true;
 
     const filter = el(document, 'div', 'jr-filter');
     filter.hidden = true;
@@ -321,7 +341,7 @@
     svg.appendChild(circle);
     svg.appendChild(line);
     fab.appendChild(svg);
-    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, filter, history, searchHead, searchCount, sortBar, basisBar, folderBar, pending };
+    return { root, inner, bar, close, fab, search, ai, add, tags, addRow, url, submit, upload, file, drop, filter, history, searchHead, searchCount, sortBar, basisBar, folderBar, pending };
   }
 
   // env：{ doc, win, PC, service, creds, toast, listEl, tabsEl, msgEl, showMsg, hideMsg,
@@ -827,8 +847,9 @@
       if (e.key === 'Escape') { e.preventDefault(); setAddOpen(false); }
     });
 
-    async function trackPending(id, url) {
-      const card = createPendingCard(url, doc);
+    // opts（上傳檔案）：{ title, busyText, failText(doc) }；url 給空字串＝沒有原網頁可開
+    async function trackPending(id, url, opts) {
+      const card = createPendingCard(url, doc, opts);
       card.setAttribute('data-doc-id', id);
       pendingIds.add(id);
       ui.pending.insertBefore(card, ui.pending.firstChild);
@@ -847,7 +868,8 @@
         now: () => Date.now()
       });
       if (res.status === 'ready') { dismiss(); return res; }
-      settlePendingCard(card, url, res.status === 'failed' ? _t('抓不到內文') : _t('仍在處理，稍後重新整理'), dismiss);
+      const failText = opts && typeof opts.failText === 'function' ? opts.failText(res.doc) : _t('抓不到內文');
+      settlePendingCard(card, url, res.status === 'failed' ? failText : _t('仍在處理，稍後重新整理'), dismiss);
       return res;
     }
 
@@ -892,6 +914,96 @@
       return r;
     }
     ui.addRow.addEventListener('submit', (e) => { e.preventDefault(); submitUrl(ui.url.value); });
+
+    // ---- 上傳檔案（v3.25.0，Jimmy 2026-12-07）：「上傳檔案」鈕選檔，或把檔案拖進清單頁 ----
+    // 一次最多 UPLOAD_BATCH_MAX 個、一個一個傳。Markdown / 純文字當場轉好；PDF 伺服器在背景抽文字，
+    // 沿用貼網址的「處理中」卡片輪詢。App 裡 PDF 另有較小的上限（位元組要先轉成 base64 才過得了原生橋）
+    const canUpload = typeof PC.uploadToJReader === 'function';
+    ui.upload.hidden = !canUpload;
+    if (canUpload && PC.UPLOAD_ACCEPT) ui.file.accept = PC.UPLOAD_ACCEPT;
+    let uploading = false;
+    async function uploadFiles(fileList) {
+      const files = Array.from(fileList || []);
+      if (!files.length || uploading || !canUpload) return [];
+      if (files.length > UPLOAD_BATCH_MAX) { env.toast(_t('一次最多上傳 {n} 個檔案', { n: UPLOAD_BATCH_MAX }), 'error'); return []; }
+      uploading = true;
+      ui.upload.disabled = true;
+      ui.upload.textContent = _t('上傳中…');
+      const results = [];
+      let landed = false; // 有新文章進 Inbox（要切過去 / 更新清單）
+      for (const f of files) {
+        const name = String(f && f.name || '');
+        let r;
+        try {
+          const type = PC.uploadFileType(name);
+          const appMax = win.__jreadApp && type === 'pdf' ? APP_PDF_MAX_BYTES : 0;
+          if (!type) r = { ok: false, error: 'UNSUPPORTED_TYPE' };
+          else if (appMax && f.size > appMax) r = { ok: false, error: 'TOO_LARGE', maxBytes: appMax };
+          else if (f.size > PC.uploadMaxBytes(type)) r = { ok: false, error: 'TOO_LARGE', maxBytes: PC.uploadMaxBytes(type) };
+          else r = await PC.uploadToJReader(Object.assign({ name, bytes: new Uint8Array(await f.arrayBuffer()) }, rw));
+        } catch (_) { r = { ok: false, error: 'NETWORK' }; }
+        results.push(r);
+        if (!r || !r.ok) {
+          env.toast(_t('{name}：{reason}', { name, reason: PC.uploadErrorMessage(r || { error: 'NETWORK' }) }), 'error');
+          continue;
+        }
+        const data = r.data || {};
+        if (data.existed) {
+          const loc = locationLabel(data.location);
+          env.toast(loc ? _t('這個檔案已經上傳過了（在 {folder}）', { folder: loc }) : _t('這個檔案已經上傳過了'), 'info');
+          continue;
+        }
+        if (!landed) {
+          // 第一個成功的：收起工具列、回到 Inbox（同貼網址）
+          landed = true;
+          setAddOpen(false);
+          const wasSearching = searching;
+          if (wasSearching) { ui.search.value = ''; exitSearch(false); } else setExpanded(false);
+          if (env.currentTabId() !== 'new') env.switchTab('new');
+          else if (wasSearching) env.reload();
+        }
+        if (data.status === 'processing') {
+          trackPending(String(data.id), '', {
+            title: name, busyText: _t('正在轉成文章…'),
+            failText: (d) => PC.uploadFailureText(d && d.file && d.file.error)
+          });
+        } else {
+          env.toast(_t('已上傳：{title}', { title: data.title || name }), 'success');
+        }
+      }
+      uploading = false;
+      ui.upload.disabled = false;
+      ui.upload.textContent = _t('上傳檔案');
+      // 當場轉好的（Markdown / 純文字）：背景更新目前的清單讓新卡片出現；PDF 等處理完由 trackPending 更新
+      if (landed && !searching && results.some((r) => r && r.ok && r.data && !r.data.existed && r.data.status !== 'processing')) {
+        if (typeof env.refreshView === 'function') env.refreshView(); else env.reload();
+      }
+      return results;
+    }
+    ui.upload.addEventListener('click', () => { if (!uploading) ui.file.click(); });
+    ui.file.addEventListener('change', () => {
+      const picked = Array.from(ui.file.files || []);
+      ui.file.value = ''; // 同一個檔案可以再選一次
+      uploadFiles(picked);
+    });
+    // 拖放：只有拖的是檔案才接手（拖文字、拖連結不管）。dragenter / dragleave 會在子元素之間來回觸發，用計數判斷真的離開
+    const hasFiles = (e) => !!(e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0);
+    let dragDepth = 0;
+    const setDropping = (on) => { ui.drop.hidden = !on; if (!on) dragDepth = 0; };
+    const onDragEnter = (e) => { if (!canUpload || !hasFiles(e)) return; e.preventDefault(); dragDepth++; setDropping(true); };
+    const onDragOver = (e) => { if (!canUpload || !hasFiles(e)) return; e.preventDefault(); if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'; };
+    const onDragLeave = (e) => { if (!canUpload || !hasFiles(e)) return; dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) setDropping(false); };
+    const onDrop = (e) => {
+      if (!canUpload || !hasFiles(e)) return;
+      e.preventDefault();
+      setDropping(false);
+      uploadFiles(e.dataTransfer.files);
+    };
+    doc.body.appendChild(ui.drop);
+    doc.addEventListener('dragenter', onDragEnter);
+    doc.addEventListener('dragover', onDragOver);
+    doc.addEventListener('dragleave', onDragLeave);
+    doc.addEventListener('drop', onDrop);
 
     // ---- 標籤篩選 ----（activeTag 宣告在搜尋狀態旁邊：exitSearch / runSearch 也會重畫篩選標記）
     let menu = null;
@@ -1443,6 +1555,7 @@
       exitSearch,
       restoreSearch,
       submitUrl,
+      uploadFiles,
       runSearch,
       // 多選做完批次動作後重跑目前的查詢（同一頁、同排序與資料夾）
       refreshSearch: (ids) => (aiMode ? refreshAi(ids) : (current ? runSearch(current.q, false) : null)),

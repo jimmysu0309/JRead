@@ -271,6 +271,8 @@
     .share-url { display: block; margin: 0 0 8px; font-size: 13px; word-break: break-all; }
     .share-row { display: flex; gap: 8px; flex-wrap: wrap; }
     /* v3.14.0 編輯文章資訊：標題旁「編輯」、表單每欄一個 label＋輸入框，寬度一律撐滿（同標籤輸入框） */
+    .file-name { word-break: break-all; }
+    .file-error { margin-top: 4px; font-size: 13px; }
     .edit-meta, .copy-title { flex: 0 0 auto; margin-top: 2px; font-size: 13px; }
     .meta-form { margin: 0 0 16px; }
     .meta-field { display: block; margin: 0 0 10px; }
@@ -770,6 +772,54 @@
       return pushTags();
     }
 
+    // v3.25.0 開啟上傳的原始檔。三條路：
+    //   - 網頁版（同源登入）：直接開 /api/v1/documents/<id>/file（瀏覽器內建的 PDF 檢視器）
+    //   - iOS App：抓回位元組交給原生分享面板（WKWebView 開不了 blob）
+    //   - 擴充（帶 token）：抓回來做成 blob 網址開新分頁；被擋就改成下載
+    let fileBusy = false;
+    function bytesToB64(bytes) {
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+      return win.btoa(s);
+    }
+    async function openOriginalFile() {
+      const f = data.file;
+      if (!f || fileBusy) return;
+      if (creds.token === PC.HOST_SESSION_TOKEN && typeof PC.jreaderFileUrl === 'function') {
+        const u = PC.jreaderFileUrl({ base: creds.base, id });
+        if (u) { win.open(u, '_blank', 'noopener'); return; }
+      }
+      fileBusy = true;
+      render();
+      let r;
+      try { r = await PC.fetchJReaderFile(Object.assign({ id }, rw)); } catch (_) { r = null; }
+      fileBusy = false;
+      render();
+      if (!r || !r.ok) {
+        toast(r && r.error === 'NOT_FOUND' ? _t('找不到原始檔') : PC.serviceErrorMessage(r || { error: 'NETWORK' }, { action: _t('開啟原始檔') }), 'error');
+        return;
+      }
+      const app = win.__jreadApp;
+      if (app && typeof app.shareFileBytes === 'function') {
+        try { await app.shareFileBytes(bytesToB64(r.bytes), String(f.name)); } catch (_) { toast(_t('開啟原始檔失敗'), 'error'); }
+        return;
+      }
+      const type = f.type === 'pdf' ? 'application/pdf' : 'text/plain;charset=utf-8';
+      const url = win.URL.createObjectURL(new win.Blob([r.bytes], { type }));
+      let opened = null;
+      try { opened = win.open(url, '_blank'); } catch (_) { opened = null; }
+      if (!opened) {
+        const a = doc.createElement('a');
+        a.href = url;
+        a.download = String(f.name);
+        a.style.display = 'none';
+        doc.body.appendChild(a);
+        a.click();
+        doc.body.removeChild(a);
+      }
+      win.setTimeout(() => { try { win.URL.revokeObjectURL(url); } catch (_) { /* 已釋放 */ } }, 60000);
+    }
+
     // 分享：create 產生（成功自動複製）、copy 複製、stop 停止（先確認）
     async function copyText(text) {
       try {
@@ -979,7 +1029,24 @@
       // v3.1.0（Jimmy 2026-11-24「側欄點作者，顯示同一個作者的文章，點網域顯示同個網域的文章」）：
       // 網域、作者是按鈕，點了回清單看同網域 / 同作者的文章；開原文另外一個連結
       const host = data.source_url ? hostOf(data.source_url) : '';
-      if (data.source_url) {
+      // v3.25.0：上傳的檔案（JReader `file`：{ name, type, size, error }）沒有原文網址——來源列顯示檔名與「開啟原始檔」；
+      // 轉成文章失敗（掃描檔、有密碼）時多一行原因，原檔照樣開得了
+      if (data.file && data.file.name) {
+        const wrap = doc.createDocumentFragment();
+        wrap.appendChild(el(doc, 'span', 'file-name', String(data.file.name)));
+        if (typeof PC.fetchJReaderFile === 'function') {
+          wrap.appendChild(el(doc, 'span', 'sep', '　·　'));
+          const ob = el(doc, 'button', 'linkbtn open-file', fileBusy ? _t('載入中…') : _t('開啟原始檔'));
+          ob.type = 'button';
+          ob.disabled = fileBusy;
+          ob.addEventListener('click', openOriginalFile);
+          wrap.appendChild(ob);
+        }
+        if (data.file.error && typeof PC.uploadFailureText === 'function') {
+          wrap.appendChild(el(doc, 'div', 'muted file-error', PC.uploadFailureText(data.file.error)));
+        }
+        put(row(_t('來源'), wrap));
+      } else if (data.source_url) {
         const wrap = doc.createDocumentFragment();
         if (host) {
           wrap.appendChild(pivot(host, 'site', host, _t('看這個網站的其他文章')));

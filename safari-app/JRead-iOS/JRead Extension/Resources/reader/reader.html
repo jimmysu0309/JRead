@@ -248,6 +248,15 @@
   .jr-tool-close { width: 40px; padding: 0; font-size: 20px; font-weight: 500; color: var(--muted); }
   .jr-tools, .jr-addrow { display: flex; gap: 8px; align-items: stretch; }
   .jr-addrow { margin-bottom: 8px; }
+  .jr-addrow-upload { white-space: nowrap; }
+  .jr-addrow-file { display: none; }
+  /* v3.25.0：把檔案拖進清單頁時的整頁提示（不擋事件，拖放由 document 接） */
+  .jr-drop {
+    position: fixed; inset: 12px; z-index: 60; display: flex; align-items: center; justify-content: center;
+    border: 2px dashed var(--link); border-radius: 16px; background: color-mix(in srgb, var(--bg) 82%, transparent);
+    color: var(--text); font-size: 17px; font-weight: 600; pointer-events: none;
+  }
+  .jr-drop[hidden] { display: none; }
   .jr-addrow[hidden], .jr-filter[hidden], .jr-search-head[hidden], .jr-tabs[hidden] { display: none; }
   .jr-search, .jr-addrow-url {
     flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 14px;
