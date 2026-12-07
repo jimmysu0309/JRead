@@ -378,10 +378,11 @@
   // v3.5.3：設定「滑鼠移動浮現按鈕」（mouseRevealButtons）。只在有滑鼠的非 App 文章頁生效——觸控裝置點按時
   // 瀏覽器會補送相容的 mousemove，不擋的話設定從電腦同步過來後手機一點就浮現又自己收。顯示 / 收起的判定在
   // reader-immersive.js（setMouseReveal），這裡只讀設定、轉交；immersive 比本檔晚載入，裝好時會來問 mouseRevealPref
-  let mouseRevealRaw = false;
+  // v3.25.2：預設開（沒設過＝開，只有明確 false 才關；與 settings-defaults 一致）
+  let mouseRevealRaw = true;
   function mouseRevealPref() { return ARTICLE_GEAR && !APP_PAGE && FINE_POINTER && mouseRevealRaw === true; }
   function applyMouseReveal(v) {
-    mouseRevealRaw = v === true;
+    mouseRevealRaw = v !== false;
     const I = window.__JReadImmersive;
     if (I && I.instance && typeof I.instance.setMouseReveal === 'function') I.instance.setMouseReveal(mouseRevealPref());
   }
@@ -1308,7 +1309,7 @@
     fIco.appendChild(buildIcon('sliders'));
     const fLabel = document.createElement('span');
     fLabel.className = 'label';
-    fLabel.textContent = _t('功能選單');
+    fLabel.textContent = _t('外觀設定');   // v3.25.2：原名「功能選單」（Jimmy 2026-12-07 改名；程式內仍叫 feature menu）
     featureItem.appendChild(fIco);
     featureItem.appendChild(fLabel);
     featureItem.addEventListener('click', (e) => {
@@ -1566,6 +1567,7 @@
     applySize(undefined); applyOpacity(undefined); applyPos(undefined); applySitePosIf(undefined); applyEnabled(RESOLVE(undefined));
     applyStorageService(undefined); applyJreaderUrl(undefined);
     applyProfiles(undefined); applyActiveProfile(undefined);
+    applyMouseReveal(undefined);   // v3.25.2：讀不到設定＝預設開
   };
   // v1.9.14：本機套用狀態另讀 storage.local（readLocalState 永不 reject）
   if (PROFILES) PROFILES.readLocalState().then(applyProfileState);

@@ -193,9 +193,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // v0.7.227：翻頁模式（電子書式水平翻頁）。預設 false = 垂直卷動。
     pagedMode: false,
     // v3.5.3：JRead 閱讀頁（文章頁）的圓鈕（齒輪、文章資訊、回到列表）滑鼠一動就浮現、停 2 秒收起
-    //（Jimmy 2026-11-26「在設定中加入選項：滑鼠移動浮現按鈕」）。預設 false＝v3.5.0 起的行為：點一下畫面
-    // 才出現。只對有滑鼠的裝置有意義（popup 在觸控裝置不顯示這列）；邏輯在 reader/reader-immersive.js
-    mouseRevealButtons: false,
+    //（Jimmy 2026-11-26「在設定中加入選項：滑鼠移動浮現按鈕」）。v3.25.2 起預設 true（Jimmy 2026-12-07
+    //「改為預設開啟」）；關掉＝v3.5.0 的行為：點一下畫面才出現。沒設過的人跟著變成開、明確關過的維持關。
+    // 只對有滑鼠的裝置有意義（popup 在觸控裝置不顯示這列）；邏輯在 reader/reader-immersive.js
+    mouseRevealButtons: true,
     // v3.5.6：JRead 文章頁標題下的「摘要」折疊是否展開（Jimmy 2026-11-26：記憶折疊或展開，所有文章共用）。
     // 點「摘要」切換時寫回；邏輯在 reader/reader-article.js attachSummaryToggle
     readerSummaryOpen: false,
