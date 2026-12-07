@@ -104,6 +104,13 @@
   // 沒打字＝全部列出（v3.23.0：點輸入框就跳出選單）；有打字＝前綴比對、不分大小寫。最多 SUGGEST_MAX 個，清單自己捲
   // 伺服器沒給 last_used_at（舊版）時維持伺服器原本的順序（篇數多到少）
   const SUGGEST_MAX = 50;
+  // 摘要分段：換行分段、去頭尾空白、空段不算。跟 reader-article.js 的 summaryParagraphs 是同一份規則的雙實作
+  //（清單頁不載 reader-article.js、公開分享頁不載本檔，所以各放一份）；兩邊結果一致由
+  // jreader-v3240-copy-title.spec.js 守門，改一邊要改另一邊
+  function summaryParagraphs(text) {
+    return String(text || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+  }
+
   function suggestTags(all, typed, current) {
     const q = String(typed || '').trim().toLowerCase();
     const have = new Set((current || []).map((t) => t.toLowerCase()));
@@ -235,7 +242,9 @@
       padding: 0; border: 0; background: none; color: var(--link); font: inherit; cursor: pointer;
       text-decoration: underline; text-underline-offset: 2px;
     }
-    .summary { white-space: pre-wrap; }
+    /* v3.24.0：每段一個項目符號（同文章頁標題下的摘要）；outside 標記讓換行的字對齊在點的後面 */
+    .summary { margin: 0; padding: 0 0 0 1.2em; list-style: disc outside; }
+    .summary li { margin: 0 0 2px; }
     .summary-actions { margin-top: 8px; }
     .act:disabled { opacity: 0.55; cursor: default; }
     .notes {
@@ -262,7 +271,7 @@
     .share-url { display: block; margin: 0 0 8px; font-size: 13px; word-break: break-all; }
     .share-row { display: flex; gap: 8px; flex-wrap: wrap; }
     /* v3.14.0 編輯文章資訊：標題旁「編輯」、表單每欄一個 label＋輸入框，寬度一律撐滿（同標籤輸入框） */
-    .edit-meta { flex: 0 0 auto; margin-top: 2px; font-size: 13px; }
+    .edit-meta, .copy-title { flex: 0 0 auto; margin-top: 2px; font-size: 13px; }
     .meta-form { margin: 0 0 16px; }
     .meta-field { display: block; margin: 0 0 10px; }
     .meta-input {
@@ -927,6 +936,18 @@
 
       const head = el(doc, 'div', 'head');
       head.appendChild(el(doc, 'h2', 'title', metaForm ? _t('編輯文章資訊') : (data.title || _t('（無標題）'))));
+      // v3.24.0：標題旁「複製」＝複製文章標題（Jimmy 2026-12-07）。垃圾桶裡的也能複製；沒有標題、編輯中不列。
+      // 複製的是畫面上這個標題（存檔後 data 已更新），在 click 裡直接寫剪貼簿（iOS 只認手勢當下）
+      if (!metaForm && data.title) {
+        const cb = el(doc, 'button', 'linkbtn copy-title', _t('複製'));
+        cb.type = 'button';
+        cb.setAttribute('aria-label', _t('複製文章標題'));
+        cb.addEventListener('click', async () => {
+          const ok = await copyText(String(data.title));
+          toast(ok ? _t('已複製標題') : _t('複製失敗'), ok ? 'success' : 'error');
+        });
+        head.appendChild(cb);
+      }
       // v3.14.0：標題旁「編輯」（垃圾桶裡的不給改；編輯中不列）
       if (!metaForm && canEditMeta()) {
         const eb = el(doc, 'button', 'linkbtn edit-meta', _t('編輯'));
@@ -1119,7 +1140,13 @@
       const canSummarize = !data.deleted_at && typeof PC.summarizeJReaderDocument === 'function';
       if ((data.summary || canSummarize) && !metaForm) {
         const box = doc.createDocumentFragment();
-        if (data.summary) box.appendChild(el(doc, 'div', 'summary', String(data.summary)));
+        // v3.24.0：摘要每段開頭一個項目符號（Jimmy 2026-12-07「文章資訊的摘要也加入項目符號」），同文章頁標題下的摘要
+        const paras = summaryParagraphs(data.summary);
+        if (paras.length) {
+          const ul = el(doc, 'ul', 'summary');
+          for (const para of paras) ul.appendChild(el(doc, 'li', '', para));
+          box.appendChild(ul);
+        }
         if (canSummarize) {
           const wrap = el(doc, 'div', data.summary ? 'summary-actions' : '');
           const b = el(doc, 'button', 'act', summaryBusy ? _t('產生中…') : (data.summary ? _t('重新產生摘要') : _t('產生摘要')));
@@ -1805,7 +1832,7 @@
     return R && typeof R.hostOf === 'function' ? R.hostOf(url) : '';
   }
 
-  const api = { attach, versionTime, sharedFromOf, SEND_NOTE_MAX, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, SUGGEST_MAX, currentProgress, WIDE_MIN_PX, HOST_ID };
+  const api = { attach, versionTime, sharedFromOf, SEND_NOTE_MAX, docProgress, OPEN_ATTR, OPEN_CSS, trashNote, ymd, readingMinutes, CJK_CHARS_PER_MIN, LATIN_WORDS_PER_MIN, tagNames, addTag, suggestTags, SUGGEST_MAX, summaryParagraphs, currentProgress, WIDE_MIN_PX, HOST_ID };
 
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;

@@ -662,6 +662,8 @@
     "{n} 則重點 · 最後畫於 {date}": "{n} {n|highlight|highlights} · last on {date}",
     "{n} 則重點": "{n} {n|highlight|highlights}",
     "複製": "Copy",
+    "複製文章標題": "Copy article title",
+    "已複製標題": "Title copied",
     "把這篇的重點複製成 Markdown": "Copy this article's highlights as Markdown",
     "把這篇的重點存成 Markdown 檔": "Save this article's highlights as a Markdown file",
     "文章重點 — JRead": "Highlights — JRead",
