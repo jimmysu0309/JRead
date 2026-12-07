@@ -40,6 +40,7 @@
 
   const EDITING_ATTR = 'data-jread-editing';      // <html> 上：編輯模式中（畫重點的選取工具列看到就不出來）
   const BLOCK_ATTR = 'data-jread-edit-block';     // 可編輯的區塊；值 'changed'＝改過
+  const RUN_ATTR = 'data-jread-edit-run';         // 散落文字的暫時外殼（v3.26.2，looseRuns）
   const BAR_ID = '__jread-edit-bar';
   const STYLE_ID = '__jread-edit-style';
   // 搜尋命中的標示（CSS Custom Highlight API：只登記 Range、不改 DOM）
@@ -275,7 +276,10 @@
   }
 
   // 把各區塊的修改套到原稿的複本上，回 { html, applied, failed }。source＝{ root, map }（reader-article
-  // articleSource）；edits＝[{ el（畫面上的區塊）, before, after }]。原稿本身不動（存失敗可以再試）
+  // articleSource）；edits＝[{ el（畫面上的區塊）, before, after, range? }]。原稿本身不動（存失敗可以再試）。
+  // range＝{ first, last }：散落文字（looseRuns）在原稿裡對應的那一串節點，沒有就用 map 找 el 的原稿元素。
+  // v3.26.2：改後整段沒有字（只剩空白 / 換行）＝刪掉這一段——原稿元素整個拿掉（pruneEmptied），不留空的 <p>
+  //（Jimmy 2026-12-07「如果一段的文字被清空，也清空段落本來的佔位」；之前清空後瀏覽器補的 <br> 會被當成換行存回去）
   function buildEditedHtml(source, edits, excise) {
     const root = source.root;
     const all = Array.from(root.querySelectorAll('*'));
@@ -283,20 +287,76 @@
     const cloneAll = clone.querySelectorAll('*');
     const index = new Map();
     all.forEach((e, i) => index.set(e, i));
-    let applied = 0;
-    const failed = [];
-    for (const ed of edits) {
+    // 原稿節點 → 複本的同一個節點（文字節點也行）。先全部找好再動手：套修改會切文字節點、搬節點，位置會跑掉
+    const cloneOf = (node) => {
+      const path = [];
+      for (let n = node; n && n !== root; n = n.parentNode) {
+        if (!n.parentNode) return null;
+        path.push(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+      }
+      let c = clone;
+      for (let i = path.length - 1; i >= 0 && c; i--) c = c.childNodes[path[i]];
+      return c || null;
+    };
+    const jobs = edits.map((ed) => {
+      if (ed.range) return { ed, first: cloneOf(ed.range.first), last: cloneOf(ed.range.last) };
       const srcEl = source.map.get(ed.el);
       const idx = srcEl ? index.get(srcEl) : undefined;
-      const target = idx != null ? cloneAll[idx] : null;
-      if (!target) { failed.push(ed); continue; }
-      const plan = planBlockEdit(visibleText(target, excise), ed.before, ed.after);
-      if (!plan) { failed.push(ed); continue; }
-      if (!plan.length) continue;
-      if (!applyHunks(target, plan, excise)) { failed.push(ed); continue; }
-      applied++;
+      return { ed, target: idx != null ? cloneAll[idx] : null };
+    });
+    let applied = 0;
+    const failed = [];
+    for (const job of jobs) {
+      const ed = job.ed;
+      let target = job.target;
+      let wrapped = false;
+      if (ed.range) {
+        target = wrapRange(job.first, job.last);
+        wrapped = !!target;
+      }
+      if (!target || !target.parentNode) { failed.push(ed); continue; }
+      const emptied = isBlankText(ed.after);
+      const plan = planBlockEdit(visibleText(target, excise), ed.before, emptied ? '' : ed.after);
+      const ok = !!plan && (!plan.length || applyHunks(target, plan, excise));
+      if (ok && plan.length && emptied) pruneEmptied(target, clone);
+      if (wrapped && target.parentNode) unwrap(target);
+      if (!ok) { failed.push(ed); continue; }
+      if (plan.length) applied++;
     }
     return { html: clone.innerHTML, applied, failed };
+  }
+
+  function isBlankText(t) { return !String(t == null ? '' : t).replace(/[\s ]+/g, ''); }
+  // 同一個父節點下 first…last 這一串節點包進一個暫時的 <span>（套修改用，套完 unwrap）；不是同一串回 null
+  function wrapRange(first, last) {
+    if (!first || !last || !first.parentNode || first.parentNode !== last.parentNode) return null;
+    const nodes = [];
+    for (let n = first; n; n = n.nextSibling) { nodes.push(n); if (n === last) break; }
+    if (nodes[nodes.length - 1] !== last) return null;
+    const span = first.ownerDocument.createElement('span');
+    first.parentNode.insertBefore(span, first);
+    for (const n of nodes) span.appendChild(n);
+    return span;
+  }
+  function unwrap(span) {
+    const p = span.parentNode;
+    if (!p) return;
+    while (span.firstChild) p.insertBefore(span.firstChild, span);
+    p.removeChild(span);
+  }
+  // 清空的段落：元素整個拿掉；拿掉後外層也空了（沒有字、沒有圖表）就一路往上拿，到 root 為止。
+  // 裡面還有圖 / 影片 / 表格的不動（只是字沒了）；表格的格子與列不動（拿掉會讓欄位錯位）
+  const PRUNE_KEEP_SEL = 'img, picture, video, audio, iframe, svg, math, canvas, object, embed, hr, table';
+  const PRUNE_KEEP_TAGS = new Set(['td', 'th', 'tr', 'thead', 'tbody', 'tfoot', 'table', 'caption', 'body', 'html']);
+  function pruneEmptied(el, root) {
+    let cur = el;
+    while (cur && cur !== root && cur.nodeType === 1 && cur.parentNode) {
+      if (PRUNE_KEEP_TAGS.has(String(cur.localName || '').toLowerCase())) break;
+      if (!isBlankText(cur.textContent) || cur.querySelector(PRUNE_KEEP_SEL)) break;
+      const p = cur.parentNode;
+      p.removeChild(cur);
+      cur = p;
+    }
   }
 
   // 畫面主文裡可以編輯的區塊：有原稿對應、裡面沒有別的區塊、有字、畫得出來
@@ -310,6 +370,61 @@
       if (!el.textContent || !el.textContent.trim()) continue;
       if (!vis(el)) continue;
       out.push(el);
+    }
+    return out;
+  }
+
+  // v3.26.2（Jimmy 2026-12-07「編輯文章時有部分編輯不到」：Substack 的「升級為付費訂閱」是直接放在主文容器底下的
+  // <a>，前後是 <p>）：散落文字＝「裡面還有別的區塊」的容器底下，沒被任何葉節點區塊包住的字與行內元素（裸的連結、
+  // 圖下方沒包 <p> 的圖說、文末的作者列）。editableBlocks 只收區塊元素，這些字沒有自己的區塊所以點不到。
+  // 回 [{ parent, nodes, range: { first, last } }]：nodes＝畫面上連續的一串節點（頭尾的空白、<br> 不算），
+  // range＝原稿裡對應的那一串——用前後相鄰的元素（都要有原稿對應）在原稿裡夾出來；夾不出來的不列。
+  // 呼叫端（begin）把 nodes 包進一個 <span> 當可編輯區塊，收掉編輯模式時拆掉
+  function isSkippable(n) {
+    if (n.nodeType === 8) return true;
+    if (n.nodeType === 3) return isBlankText(n.data);
+    return n.nodeType === 1 && String(n.localName || '').toLowerCase() === 'br';
+  }
+  function trimNodes(nodes) {
+    let s = 0;
+    let e = nodes.length;
+    while (s < e && isSkippable(nodes[s])) s++;
+    while (e > s && isSkippable(nodes[e - 1])) e--;
+    return nodes.slice(s, e);
+  }
+  function looseRuns(bodyEl, source, isRendered) {
+    if (!bodyEl || !source) return [];
+    const vis = isRendered || ((e) => e.getClientRects && e.getClientRects().length > 0);
+    const isBlockish = (n) => n.nodeType === 1 && (n.matches(BLOCK_SEL) || !!n.querySelector(BLOCK_SEL));
+    const parents = [bodyEl].concat(Array.from(bodyEl.querySelectorAll('*'))).filter((e) => e.querySelector(BLOCK_SEL));
+    const out = [];
+    for (const parent of parents) {
+      const kids = Array.from(parent.childNodes);
+      let i = 0;
+      while (i < kids.length) {
+        if (isBlockish(kids[i])) { i++; continue; }
+        let j = i;
+        while (j < kids.length && !isBlockish(kids[j])) j++;
+        const prev = i > 0 ? kids[i - 1] : null;      // 前後相鄰的區塊元素（沒有＝這一串在容器開頭 / 結尾）
+        const next = j < kids.length ? kids[j] : null;
+        const nodes = trimNodes(kids.slice(i, j));
+        i = j;
+        if (!nodes.length || isBlankText(nodes.map((n) => n.textContent || '').join(''))) continue;
+        // 整串都是畫不出來的元素（display:none 的 <time>）不列
+        if (nodes.every((n) => n.nodeType !== 3 || isBlankText(n.data))
+          && !nodes.some((n) => n.nodeType === 1 && !isBlankText(n.textContent) && vis(n))) continue;
+        if ((prev && !source.map.has(prev)) || (next && !source.map.has(next))) continue;
+        const srcPrev = prev ? source.map.get(prev) : null;
+        const srcNext = next ? source.map.get(next) : null;
+        const srcParent = source.map.get(parent) || (srcPrev || srcNext || {}).parentNode || null;
+        if (!srcParent) continue;
+        if ((srcPrev && srcPrev.parentNode !== srcParent) || (srcNext && srcNext.parentNode !== srcParent)) continue;
+        const srcNodes = [];
+        for (let n = srcPrev ? srcPrev.nextSibling : srcParent.firstChild; n && n !== srcNext; n = n.nextSibling) srcNodes.push(n);
+        const trimmed = trimNodes(srcNodes);
+        if (!trimmed.length) continue;
+        out.push({ parent, nodes, range: { first: trimmed[0], last: trimmed[trimmed.length - 1] } });
+      }
     }
     return out;
   }
@@ -753,10 +868,24 @@
     function begin() {
       const bodyEl = container.querySelector('[data-jread-reader-body]');
       const els = editableBlocks(bodyEl, source, o.isRendered);
+      // v3.26.2：散落文字（沒被段落包住的連結、圖說…）包進 <span data-jread-edit-run> 當可編輯區塊
+      const vis = o.isRendered || ((e) => e.getClientRects && e.getClientRects().length > 0);
+      const runs = [];
+      for (const r of looseRuns(bodyEl, source, o.isRendered)) {
+        const span = doc.createElement('span');
+        span.setAttribute(RUN_ATTR, '');
+        r.parent.insertBefore(span, r.nodes[0]);
+        for (const n of r.nodes) span.appendChild(n);
+        if (!vis(span)) { unwrap(span); continue; }
+        runs.push({ el: span, range: r.range });
+      }
       titleEl = findTitle();
-      if (!els.length && !titleEl) { toast(_t('這篇沒有可以編輯的文字'), 'info'); return false; }
+      if (!els.length && !runs.length && !titleEl) { toast(_t('這篇沒有可以編輯的文字'), 'info'); return false; }
       editing = true;
-      blocks = els.map((el) => ({ el, before: blockText(el), style: el.getAttribute('style') }));
+      blocks = els.map((el) => ({ el, before: blockText(el), style: el.getAttribute('style') }))
+        .concat(runs.map((r) => ({ el: r.el, before: blockText(r.el), style: null, range: r.range })));
+      // 文件順序（搜尋取代的上下一筆照這個順序走）
+      blocks.sort((x, y) => (x.el.compareDocumentPosition && (x.el.compareDocumentPosition(y.el) & 4) ? -1 : 1));
       titleBefore = titleEl ? cleanTitle(titleEl.textContent) : '';
       titleBlock = titleEl ? { el: titleEl, style: titleEl.getAttribute('style') } : null;
       hlBefore = readHighlights();
@@ -797,6 +926,7 @@
       editing = false;
       for (const b of blocks) { unmakeEditable(b.el); restoreStyle(b); }
       for (const f of Array.from(container.querySelectorAll('[' + FILLER_ATTR + ']'))) f.parentNode.removeChild(f);
+      for (const b of blocks) if (b.range) unwrap(b.el);   // 散落文字的暫時外殼拆掉
       if (titleBlock) { unmakeEditable(titleBlock.el); restoreStyle(titleBlock); }
       if (doc.body) restoreStyle({ el: doc.body, style: bodyStyle });
       blocks = [];
@@ -841,7 +971,7 @@
       if (c.title === '') { toast(_t('標題不能空白'), 'error'); return null; }
       let built = null;
       if (c.list.length) {
-        built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: blockText(b.el) })), excise);
+        built = buildEditedHtml(source, c.list.map((b) => ({ el: b.el, before: b.before, after: blockText(b.el), range: b.range })), excise);
         if (built.failed.length) {
           if (!built.applied && c.title == null) {
             toast(_t('這 {n} 段的排版跟原文對不上，無法存回', { n: built.failed.length }), 'error');
@@ -1036,7 +1166,7 @@
   const api = {
     FIND_HL, FIND_HL_CURRENT, UNDO_MAX,
     attach, changedHighlights, diffText, mergeHunks, piecesOf, blockText, textFragment, FILLER_ATTR, mapOffset, textNodesOf, visibleText, applyHunks, planBlockEdit, buildEditedHtml,
-    editableBlocks, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
+    editableBlocks, looseRuns, pruneEmptied, RUN_ATTR, cleanTitle, EDITING_ATTR, BLOCK_ATTR, BLOCK_SEL, BAR_ID, MAX_DRIFT_RATIO
   };
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = api;
