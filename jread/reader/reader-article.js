@@ -712,6 +712,16 @@
     };
   }
 
+  // v3.26.3：已讀完的文章進場從頭開始——回給位置記憶的 startAtTop（{ rw, rwAt? }＝這次看到的外部進度），
+  // 沒讀完 / 沒有讀完狀態回 null
+  function readStartAtTop(readState, progress, progressAt) {
+    if (!readState || !readState.isDone()) return null;
+    const rw = Number(progress);
+    if (!Number.isFinite(rw)) return null;
+    const at = typeof progressAt === 'number' ? progressAt : Date.parse(progressAt || '');
+    return Number.isFinite(at) ? { rw, rwAt: at } : { rw };
+  }
+
   // v3.17.0：這篇讀完了沒（Article View 一個 session 一份）。initial＝進場時採用的外部進度。
   //   isDone()、set(done, info)（info.sent＝這次已經送出去的進度值，給 attachProgressSync 對齊「上次送出」）、
   //   subscribe(fn(done, info))
@@ -749,7 +759,7 @@
     return tab ? 'reader.html?tab=' + encodeURIComponent(tab) : 'reader.html';
   }
 
-  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, createReadState, bindReadStateDisplay, PROGRESS_DONE_RATIO, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo, attachTitleCopy, titleElOf, createTextshotStore, openSavedTextshots, savedTextshotsApi, cleanTextshots };
+  const api = { articleSource, sanitizeInPlace, SANITIZE_EXCISE_TAGS, attachEdit, markOpened, refetchArticle, attachProgressSync, createReadState, readStartAtTop, bindReadStateDisplay, PROGRESS_DONE_RATIO, pickProgressDoc, feedUrl, sanitizeHtml, sanitizeDom, buildArticleContainer, formatDate, preloadImages, parseMeta, renderArticle, showEnterFailed, loadFromCache, progressFallbackEntry, pickProgress, attachArchiveKey, archiveKeyShape, buildArchiveEnd, archiveEndAllowed, resolveRelativeUrls, attachArchiveEnd, ARCHIVE_END_ATTR, attachSourceKey, isSourceKey, summaryForHeader, summaryParagraphs, buildSummaryBlock, attachSummaryToggle, applySummary, metaOnlySummary, SUMMARY_OPEN_KEY, withFeedSummary, openTextshot, textshotByline, readerFontInfo, attachTitleCopy, titleElOf, createTextshotStore, openSavedTextshots, savedTextshotsApi, cleanTextshots };
 
   // ---- 頁面 bootstrap ----
   // v2.5.1（2026-11-15 review D-07）：article.html 補載 lib/logger.js 後，除錯記錄的
@@ -1181,6 +1191,10 @@
     const onPosition = ctx.readOnly ? null : attachProgressSync(
       Object.assign({}, docData, { reading_progress: startProgress }), ctx, { readState });
     if (!onPosition) readState = null;
+    // v3.26.3（Jimmy 2026-12-08「已讀完的文章再度開啟時，一律從第一頁開啟」）：進場時已讀完＝從頭開始，不跳到這台
+    // 上次停的位置（讀完的文章外部進度本來就不跳，見 progressFallbackEntry；剩本機記錄會跳回文末或往回翻找的地方）。
+    // 跟讀完狀態同一個判斷（readState），沒有讀完狀態的（公開分享頁、Instapaper、PDF）照舊
+    const startAtTop = readStartAtTop(readState, startProgress, opts && opts.progressAt);
     // v3.21.0：這篇存下來的圖卡（圖卡頁「儲存圖卡」、文章資訊「圖卡」共用這一份）。只有 JReader 有
     ctx.cards = createTextshotStore(docData, ctx);
     const info = ctx.readOnly ? null : attachInfoPanel(docData, container, ctx, {
@@ -1240,7 +1254,7 @@
         showEnterFailed(doc, statusEl, container, err, backHref);
       };
       Promise.resolve()
-        .then(() => NS.enterFromContainer(container, (fallbackPosition || onPosition) ? { fallbackPosition, onPosition } : undefined))
+        .then(() => NS.enterFromContainer(container, (fallbackPosition || onPosition || startAtTop) ? { fallbackPosition, onPosition, startAtTop } : undefined))
         .then((ok) => {
           if (ok === false) { onEnterFailed(null); return; }
           const applied = {
@@ -1248,6 +1262,7 @@
             lang: container.getAttribute('lang') || '', category: docData.category || '',
             imgs: container.querySelectorAll('img').length,
             remoteProgress: fallbackPosition ? fallbackPosition.ratio : null,
+            fromTop: !!startAtTop,
             progressWrite: !!onPosition
           };
           // v2.5.5：翻頁模式的頁數等版面落定才讀（見 whenLayoutSettled）

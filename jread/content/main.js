@@ -450,7 +450,7 @@
       // v2.5.14：翻頁模式時把進場錨點換成真正的頁碼（見 resolveEnterPagedOverride）
       const entryOverride = opts ? resolveEnterPagedOverride(opts.enterScrollAnchor, opts.enterScrollRefs, opts.localPagedEntry) : undefined;
       NS.positionMemory.beginSession(spaRouteKey(location.href), settings, container,
-        opts ? { entryOverride, fallbackEntry: opts.fallbackPosition, onPosition: opts.onPosition } : undefined);
+        opts ? { entryOverride, fallbackEntry: opts.fallbackPosition, onPosition: opts.onPosition, startAtTop: opts.startAtTop } : undefined);
     }
     if (!settings || settings.blockPageShortcuts !== false) {
       installKeyguard();
@@ -545,7 +545,8 @@
     NS.state.hiddenEls = [];
     try {
       // v2.5.0：opts.onPosition 同樣透傳（JReader 把閱讀位置寫回 Readwise）
-      return finalizeEnter(container, settings, { fallbackPosition: opts && opts.fallbackPosition, onPosition: opts && opts.onPosition });
+      // v3.26.3：opts.startAtTop 透傳（已讀完的文章從頭開始，見 position-memory restore）
+      return finalizeEnter(container, settings, { fallbackPosition: opts && opts.fallbackPosition, onPosition: opts && opts.onPosition, startAtTop: opts && opts.startAtTop });
     } catch (err) {
       console.warn('[JRead] reader 頁套用版型失敗，還原半套狀態：', err);
       try { exitReaderModeImpl(); } catch (_) { /* 還原失敗：console 已有訊號 */ }
