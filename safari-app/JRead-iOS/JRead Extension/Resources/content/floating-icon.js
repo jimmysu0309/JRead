@@ -251,9 +251,16 @@
     /* v3.7.1：大小設定（applySize 寫 --fab-hit / --fab-icon） */
     .fab.gear.site { width: var(--fab-hit); height: var(--fab-hit); border-radius: calc(var(--fab-hit) / 2); }
     .fab.gear.site svg { width: var(--fab-icon); height: var(--fab-icon); }
-    /* 文章頁：齒輪疊在內文上，透明底會跟字混在一起（截圖驗證）——用頁面底色當實心底、不淡化。
-       平常本來就藏（沉浸閱讀），出現時要一眼看得到 */
-    .fab.gear.solid { opacity: 1; background: var(--bg, #ececec); border-color: var(--fab-ring, var(--muted, #6b6b6b)); }
+    /* 文章頁四個角落的圓鈕（齒輪、回到列表、文章資訊、搜尋；class 名 solid 是 v3.5.0 留下的，當時是實心底）。
+       v3.25.4：平常透明底＋光暈，跟一般網站的 J 同一種處理（Jimmy 2026-12-07「JReader 的四個角落的 icon 都用這種方式處理」）。
+       圖示是線條，光暈用 drop-shadow 疊兩層；框外一圈 box-shadow。--fab-halo＝閱讀卡底色 55%（applyFabTheme 寫）。
+       滑鼠移上、聚焦、選單開著回到實心底並拿掉光暈。v3.5.0 當時用實心底是因為透明底疊在內文上會跟字混在一起，
+       現在靠光暈把圖示跟底下的字隔開 */
+    .fab.gear.solid { opacity: .7; background: transparent; border-color: var(--fab-ring, var(--muted, #6b6b6b));
+      box-shadow: 0 0 0 1px var(--fab-halo, rgba(236,236,236,0.55)); }
+    .fab.gear.solid svg { filter: drop-shadow(0 0 1px var(--fab-halo, rgba(236,236,236,0.55))) drop-shadow(0 0 1px var(--fab-halo, rgba(236,236,236,0.55))); }
+    .fab.gear.solid:hover, .fab.gear.solid:focus-visible, .fab.gear.solid[aria-expanded="true"] { opacity: 1; background: var(--bg, #ececec); box-shadow: none; }
+    .fab.gear.solid:hover svg, .fab.gear.solid:focus-visible svg, .fab.gear.solid[aria-expanded="true"] svg { filter: none; }
     /* v3.5.1 網頁版文章頁右上角的「文章資訊」圓鈕：同一組齒輪樣式，fixed 到視窗右上（host 沒有
        transform / filter，fixed 子元素以視窗為準）。文章資訊面板掛上（NS.onReaderInfo）才出現 */
     .fab.info-fab, .fab.back-fab, .fab.find-fab { position: fixed; display: none; }   /* 位置在 applyGearPos 設 */
@@ -441,8 +448,11 @@
     try { c = RC.pageThemeColors(window, document); } catch (_e) { return; }
     if (!c) return;
     const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(String(c.fg || ''));
+    // v3.25.4：--fab-halo＝卡片底色 55%（透明底圓鈕的光暈，見 .fab.gear.solid 註解）
+    const bm = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(String(c.bg || ''));
     const vars = { '--bg': c.bg, '--card': c.bg, '--text': c.fg, '--muted': c.muted, '--line': c.line,
-      '--fab-ring': m ? 'rgba(' + m[1] + ',' + m[2] + ',' + m[3] + ',0.3)' : c.line };
+      '--fab-ring': m ? 'rgba(' + m[1] + ',' + m[2] + ',' + m[3] + ',0.3)' : c.line,
+      '--fab-halo': bm ? 'rgba(' + bm[1] + ',' + bm[2] + ',' + bm[3] + ',0.55)' : '' };
     for (const k of Object.keys(vars)) if (vars[k]) host.style.setProperty(k, vars[k]);
   }
   if (ARTICLE_GEAR) window.addEventListener('jread:chrome', refreshInfoFab);
