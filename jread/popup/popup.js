@@ -354,7 +354,7 @@ function render(settings) {
   }
   // v0.7.227：翻頁模式 checkbox（嚴格 === true，外部寫入非 boolean 當關）
   if (pagedModeCb) pagedModeCb.checked = settings.pagedMode === true;
-  if (mouseRevealCb) mouseRevealCb.checked = settings.mouseRevealButtons === true;
+  if (mouseRevealCb) mouseRevealCb.checked = settings.mouseRevealButtons !== false;   // v3.25.2 預設開
   // v1.9.0：設定檔 select / 按鈕狀態（命名中不重建，免得蓋掉輸入框）
   if (!profileNaming) renderProfiles(settings);
 }

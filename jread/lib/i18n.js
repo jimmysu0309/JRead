@@ -56,7 +56,7 @@
     "關閉無邊模式": "Turn off borderless mode",
     "啟動無邊模式": "Turn on borderless mode",
     "設定": "Settings",
-    "功能選單": "Quick settings",
+    "外觀設定": "Appearance",
     "JReader 總覽": "JReader dashboard",
     "圖片預覽": "Image preview",
     "此頁無法偵測主推文": "Couldn't find the main post on this page",

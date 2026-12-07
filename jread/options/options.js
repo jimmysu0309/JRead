@@ -290,12 +290,13 @@ function applyFieldToDom(id, value) {
   if (!el) return;
   // 使用者正在編輯的欄位不回寫（避免打字途中被外部變更清掉）
   if (el === document.activeElement) return;
-  if (id === 'blockPageShortcuts' || id === 'pangu' || id === 'linkFollowReader' || id === 'editModeEnabled' || id === 'idleCursorHide' || id === 'feedShowProgress') {
+  // v3.25.2：mouseRevealButtons 改預設 true，併進這組（排在 feedShowProgress 前、行尾不放註解：v3200 spec 用鄰近性比對）
+  if (id === 'blockPageShortcuts' || id === 'pangu' || id === 'linkFollowReader' || id === 'editModeEnabled' || id === 'idleCursorHide' || id === 'mouseRevealButtons' || id === 'feedShowProgress') {
     el.checked = value !== false;
   } else if (id === 'debugLog') {
     // v1.8.0：預設 false——只有明確為 true 才勾選（同 threeFingerTap）
     el.checked = value === true;
-  } else if (id === 'threeFingerTap' || id === 'mouseRevealButtons') {   // v3.5.3 mouseRevealButtons 同樣預設 false
+  } else if (id === 'threeFingerTap') {
     // v0.8.157：預設 false——只有明確為 true 才勾選
     el.checked = value === true;
   } else if (id === 'floatingIcon') {
