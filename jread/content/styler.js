@@ -3505,6 +3505,16 @@ ${BODY_TEXT_SEL} {
   padding-top: 0 !important;
   padding-bottom: 0 !important;
 }
+/* v3.26.8：段落接段落時清掉站方的 margin-top（Jimmy 2026-12-08 回報 Medium 一句一段的
+   文章「句子之間的空間都很大」）。Medium 對每個內文 <p> 設 margin-top: 2.14em（17px 字
+   ＝36px），相鄰 margin 取大值，蓋過上面 reader 的 margin-bottom 1em——段距實際是 36px、
+   而且調 paragraphSpacing 完全沒反應。一般長段落看不太出來，一句一段的文章每行之間
+   都空一行半。與上面清 padding、下面清 row-gap 同一個原則：段落垂直間距由 reader
+   margin-bottom 單一決定。只管 p 緊接在 p 後面：標題、圖、清單後面的第一段不動
+   （那些間距由各自的規則決定）。Auto 模式不進此分支、保留原站間距 */
+[${ARTICLE_ATTR}="1"] p + p {
+  margin-top: 0 !important;
+}
 /* v0.8.120：消除「站點 flex/grid 容器 row-gap」與 reader 段落 margin 疊加的
    雙倍間距。autosport.com（Motorsport CMS）的 .ms-article-content 是
    display:flex; flex-direction:column; gap:32px，flex 的 row-gap(32px) 與上面
