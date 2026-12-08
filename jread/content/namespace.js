@@ -851,6 +851,56 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return false;
     },
 
+    // v3.26.4：網頁存檔頁（archive.today 系各鏡像網域、Wayback Machine）的原始文章 URL。
+    // 動機（Jimmy 2026-12-08）：付費牆文章從 archive.ph 撈回來存進 JReader，存到的
+    // 網址是 https://archive.ph/Opcqj、網站欄顯示 archive.ph，不是文章原始出處。
+    //
+    // 結構訊號（不認網域，硬規則 3）：存檔服務給每份快照一個「自己網域＋擷取時間戳＋
+    // 完整原始網址」的正式位置——
+    //   archive.ph   <link rel="canonical" href="https://archive.ph/2026.12.06-093941/https://www.wsj.com/…">
+    //   Wayback      <link rel="canonical" href="https://web.archive.org/web/20241231053353/https://en.wikipedia.org/…">
+    //（兩者皆真頁面實測 2026-12-08；archive.ph 的 location 是短碼 /Opcqj、og:url 也是
+    // 短碼，只有 canonical 帶原始網址；Wayback 的 location 本身就是這個形狀。）
+    // 判定：候選＝目前網址＋同站的 canonical，任一個的路徑是
+    //   /[一段前綴/]<時間戳：至少 8 位數字，可夾 . 或 -，可帶 Wayback 的 id_ / if_ 後綴>/http(s)://…
+    // 且內嵌網址的網域 ≠ 目前頁面網域 → 回傳內嵌網址。時間戳是必要條件：單純
+    // 「路徑裡有一個網址」的頁面（轉址頁、翻譯代理）不是快照、不換。
+    // 只看同站 canonical：rel=bookmark 指向別的鏡像網域（archive.today）不採用，
+    // 被存檔的原頁殘留的 canonical（指向原站、或沒有 href）也自然落選。
+    archivedOriginalUrl(doc, currentUrl) {
+      let cur;
+      try { cur = new URL(currentUrl); } catch (_) { return null; }
+      if (!/^https?:$/i.test(cur.protocol)) return null;
+      const bareHost = (u) => u.hostname.replace(/^www\./i, '').toLowerCase();
+      const curHost = bareHost(cur);
+      const candidates = [cur];
+      if (doc && doc.querySelectorAll) {
+        for (const l of doc.querySelectorAll('link[rel~="canonical" i][href]')) {
+          const v = (l.getAttribute('href') || '').trim();
+          if (!v) continue;
+          let u;
+          try { u = new URL(v, currentUrl); } catch (_) { continue; }
+          if (!/^https?:$/i.test(u.protocol)) continue;
+          if (bareHost(u) !== curHost) continue;
+          candidates.push(u);
+        }
+      }
+      const SNAPSHOT_PATH_RE = /^\/(?:[a-z][\w-]*\/)?(\d[\d.\-]{6,24}\d)(?:[a-z]{2}_)?\/(https?):\/{1,2}([^/].*)$/i;
+      for (const u of candidates) {
+        // 用 href 去掉 origin 的原字串（保留內嵌網址自己的 query / hash）
+        const rest = u.href.slice(u.origin.length);
+        const m = SNAPSHOT_PATH_RE.exec(rest);
+        if (!m) continue;
+        if (m[1].replace(/\D/g, '').length < 8) continue;
+        let inner;
+        try { inner = new URL(m[2].toLowerCase() + '://' + m[3]); } catch (_) { continue; }
+        if (!inner.hostname || inner.hostname.indexOf('.') === -1) continue;
+        if (bareHost(inner) === curHost) continue;
+        return inner.href;
+      }
+      return null;
+    },
+
     // v1.6.19：RSS reader（Miniflux / FreshRSS 等自架閱讀器）閱讀頁的「原始文章 URL」。
     // 動機：在 RSS reader 內對某篇文章開閱讀模式、送 Readwise / Instapaper 儲存時，
     // location.href 是 RSS reader 自己的 URL（如 https://miniflux.example/unread/entry/123），
@@ -887,6 +937,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       if (articleEl && articleEl.querySelectorAll) roots.push(articleEl);
       const doc = (articleEl && articleEl.ownerDocument) || (typeof document !== 'undefined' ? document : null);
       if (doc && doc.documentElement && doc.documentElement.querySelectorAll) roots.push(doc.documentElement);
+      // v3.26.4：網頁存檔頁先判（要排在下面的出版端否決之前——存檔頁的 canonical
+      // 正是指回自己網域，會被當成「這頁宣告自己」而整段跳出）
+      const archived = this.archivedOriginalUrl(doc, currentUrl);
+      if (archived) return archived;
       // 2026-10-07 review C-7：出版端否決。link-blog 體裁（貼文標題本身就是指向被評論
       // 外站的連結）完全符合下面的「h1 整段是跨網域外連」，舊版會把 payload.url 換成
       // 外站文章——存進 Readwise 的變成「別人的文章」，且以 url 去重後同篇評論再也
