@@ -2566,10 +2566,18 @@ function matchBlockMarkers(text) {
 }
 
 // 純函式：HTML 是不是 bot 驗證頁（看 <title>）
+// 沒有標題的頁面：驗證頁通常是一個幾乎沒有內文的空殼，所以「沒標題＋內文很少」才算。
+// 電子報的網頁版（email HTML）常常沒有 <title> 或留空，但有幾千字內文（trk.wsj.com/view 實測
+// 7K 字），原本一律當成驗證頁、收不進語料庫
+const UNTITLED_REAL_PAGE_MIN_TEXT = 1500;
 function looksLikeBotChallengeHtml(html) {
-  const m = /<title[^>]*>([^<]*)<\/title>/i.exec(html || '');
+  const src = html || '';
+  const m = /<title[^>]*>([^<]*)<\/title>/i.exec(src);
   const title = m ? m[1].trim() : '';
-  return !title || BOT_CHALLENGE_TITLE_RE.test(title);
+  if (title) return BOT_CHALLENGE_TITLE_RE.test(title);
+  const text = src.replace(/<(script|style|noscript|template)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim();
+  return text.length < UNTITLED_REAL_PAGE_MIN_TEXT;
 }
 
 async function fetchHtmlSnapshot(url) {

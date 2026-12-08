@@ -921,6 +921,64 @@
     }
   }
 
+  // ---- v3.26.5：單欄版面表格的「一段一列」主文 ------------------------------
+  // 場景（WSJ 電子報的網頁版 trk.wsj.com/view/…，MJML 產出的 email HTML）：整篇是
+  // 一層層單欄表格，每個段落各自住在一列的唯一一格裡
+  //（p < div < td < tr < tbody < table(31 列) < td < … < table.content < div）。
+  // signal 的分數只往上傳兩層（parent / grandparent），每一段的分數都停在自己那一格，
+  // 沒有任何容器累積到兩段以上 → 贏家是「字最多的那一段」，閱讀模式只剩開頭一段
+  //（真站 probe：選中 442 字的 p 外層 div，整頁 7.2K 字）。
+  //
+  // 通則：選中的元素若包在一串**連續的單欄表格**裡（每一列都只有一格＝純粹拿表格當
+  // 直向堆疊的版面骨架），而且這疊表格裡另有夠多「段落格」（唯一一格、裡面沒有再包
+  // 表格、有實質文字），主文就是整疊——升到最外層單欄表格的父容器。
+  //
+  // 這條驗 X、不驗 Y：
+  //   - 只看表格結構，不看 role="presentation"、class、站名（硬規則 3）
+  //   - 多欄表格（導覽格 + 內容格的老式版面、討論串的縮排格 + 留言格、資料表）
+  //     在第一層就斷鏈，不經過這條
+  //   - 選中的元素已佔整疊文字一半以上（單欄表格只是外框、主文本來就選對）不動
+  //   - 不負責清掉整疊裡的廣告列 / 頁尾列，那是 cleaner 的事
+  const STACK_MIN_PROSE_CELLS = 3;   // 選中元素之外至少要有幾個段落格
+  const STACK_PROSE_CELL_MIN = 80;   // 段落格最低權重字數（CJK 加權，同 CONT_MIN_PARA_WEIGHT：拉丁 80 字 / CJK 40 字）
+  const STACK_MAX_OWN_RATIO = 0.5;   // 選中元素佔整疊文字低於這個比例才升
+  const STACK_HOST_TAGS = new Set(['DIV', 'SECTION', 'MAIN', 'ARTICLE', 'TD', 'CENTER']);
+  function isSingleColumnTable(table) {
+    const rows = table.rows;
+    if (!rows || rows.length === 0) return false;
+    for (const r of rows) if (r.cells.length !== 1) return false;
+    return true;
+  }
+  function promoteThroughSingleColumnTables(el) {
+    let cur = el;
+    let top = null;
+    while (cur) {
+      const td = cur.tagName === 'TD' ? cur : (cur.parentElement && cur.parentElement.closest('td'));
+      if (!td) break;
+      const table = td.closest('table');
+      if (!table || !isSingleColumnTable(table)) break;
+      top = table;
+      cur = table.parentElement;
+    }
+    if (!top) return el;
+    const host = top.parentElement;
+    if (!host || !STACK_HOST_TAGS.has(host.tagName) || host === el || !host.contains(el)) return el;
+    // 字數門檻一律用 CJK 加權（翻成中文後字數約剩一半，按拉丁字數校準的門檻會整個失效）
+    const hostText = scoredText(host);
+    const hostLen = hostText.length;
+    if (NS.cjkWeightedLen(hostText) < MIN_TEXT_LEN || scoredTextLen(el) >= hostLen * STACK_MAX_OWN_RATIO) return el;
+    if (isLinkDirectory(host, hostLen)) return el;
+    let proseCells = 0;
+    for (const cell of host.querySelectorAll('td')) {
+      const row = cell.parentElement;
+      if (!row || !row.cells || row.cells.length !== 1) continue;
+      if (cell.querySelector('table') || cell.contains(el) || el.contains(cell)) continue;
+      if (NS.cjkWeightedLen(getText(cell).trim()) < STACK_PROSE_CELL_MIN) continue;
+      if (++proseCells >= STACK_MIN_PROSE_CELLS) return host;
+    }
+    return el;
+  }
+
   function detectByHeuristic() {
     // v0.7.144：開 cache、整個 heuristic run 期間 isSignalExcluded 共用
     return withAncestorCache(_detectByHeuristicImpl);
@@ -1008,7 +1066,18 @@
       candidates.push({ el, score, textLen, ld, posHit, negHit });
     }
 
-    if (candidates.length === 0) return null;
+    if (candidates.length === 0) {
+      // v3.26.5：單欄版面表格「一段一列」的頁面，每一段的容器各自不到 MIN_TEXT_LEN 時候選會整個空掉
+      //（WSJ 電子報翻成中文後每段 100 多字，實測四個策略全 null →「此頁無法偵測主文」）。
+      // 從分數最高的幾個小容器試著升到整疊表格的外層容器；升得上去（容器自己過 MIN_TEXT_LEN、
+      // 有夠多段落格）才算數，升不上去照舊回 null
+      const seeds = Array.from(scoreMap.entries()).sort((x, y) => y[1] - x[1]).slice(0, 5);
+      for (const [seedEl] of seeds) {
+        const host = promoteThroughSingleColumnTables(seedEl);
+        if (host !== seedEl) return { el: host, confidence: MIN_CONFIDENCE, strategy: 'heuristic', ambiguous: false };
+      }
+      return null;
+    }
 
     // top-N 競爭分析（Readability.js `nbTopCandidates` 精神）：
     // 只挑 top 1 在「top1 vs top2 分數差距小」的場景很危險——舊 heuristic
@@ -1042,7 +1111,8 @@
       const preferred = top.find(c => c.posHit && !c.negHit);
       if (preferred) chosen = preferred;
     }
-    const best = chosen.el;
+    // v3.26.5：單欄版面表格（一段一列）→ 升到整疊表格的外層容器
+    const best = promoteThroughSingleColumnTables(chosen.el);
     const bestScore = chosen.score;
 
     // 分數 → confidence 線性縮放：bubble-up 的典型主文分數在 20–60 範圍。
