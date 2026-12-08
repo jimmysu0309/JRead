@@ -25,6 +25,11 @@
 //   的 2 秒）；游標停在按鈕上或選單開著不收。滑鼠點一下畫面不再切換（剛浮現就被點擊收掉會很怪），觸控點按照舊
 //   切換。設定值由 floating-icon.js 讀 storage 後交給 setMouseReveal（本模組不碰 storage）
 //
+// v3.26.5 點出來後自動收起（Jimmy 2026-12-08「點螢幕顯示按鈕後，十秒鐘沒有動作自動隱藏」）：
+//   點一下（或 setShown(true)）顯示之後，TAP_IDLE_MS 內沒有任何操作就自己收起。操作＝觸控、按下滑鼠、
+//   按鍵、滾輪、捲動，每次操作重新計時；游標停在按鈕上或選單開著不收（到期後再等一輪）。
+//   滑鼠移動浮現那條有自己的 2 秒計時，不經過這裡。App 的狀態列聽同一個 jread:chrome 事件，一起收
+//
 // dual export：module.exports 給 jsdom spec、window.__JReadImmersive 給頁面。頁面載入時自己裝
 //（只在 top frame；v3.5.1 起公開分享頁也有齒輪，一樣裝）
 (function (global) {
@@ -41,6 +46,7 @@
   // 順便切換了齒輪顯示）。`__jread-style` 這類 <style> 不會是點擊目標，前綴規則不會誤擋
   const TAP_SKIP = 'a, button, input, textarea, select, label, summary, video, audio, iframe, [contenteditable], ' +
     '[id^="__jread-"]';
+  const TAP_IDLE_MS = 10000;      // 點出來後沒有操作多久自動收起（v3.26.5）
   const MOUSE_IDLE_MS = 2000;     // = idle-cursor.js IDLE_DELAY_MS
   const MOUSE_MOVE_MIN_PX = 2;    // = idle-cursor.js MOVE_THRESHOLD_PX（捲動觸發的原地 mousemove 不算）
   const KEEP_SHOWN = '#__jread-floating-host:hover';
@@ -121,13 +127,36 @@
       const F = win.__JRead && win.__JRead.floating;
       return !!(F && typeof F.isMenuOpen === 'function' && F.isMenuOpen());
     };
-    const idleHide = () => {
-      idleTimer = null;
+    const keepShown = () => {
       let hover = false;
       try { hover = !!doc.querySelector(KEEP_SHOWN); } catch (_e) { /* */ }
-      if (hover || menuOpen()) { idleTimer = win.setTimeout(idleHide, MOUSE_IDLE_MS); return; }
+      return hover || menuOpen();
+    };
+    const idleHide = () => {
+      idleTimer = null;
+      if (keepShown()) { idleTimer = win.setTimeout(idleHide, MOUSE_IDLE_MS); return; }
       if (shown) { shown = false; apply(); }
     };
+
+    // ---- 點出來後沒有操作自動收起（v3.26.5）----
+    let tapIdleTimer = null;
+    const tapIdleHide = () => {
+      tapIdleTimer = null;
+      if (!shown) return;
+      if (keepShown()) { tapIdleTimer = win.setTimeout(tapIdleHide, TAP_IDLE_MS); return; }
+      shown = false;
+      apply();
+    };
+    // 顯示中就（重新）計時，已收起就取消
+    const armTapIdle = () => {
+      if (tapIdleTimer) { win.clearTimeout(tapIdleTimer); tapIdleTimer = null; }
+      if (shown) tapIdleTimer = win.setTimeout(tapIdleHide, TAP_IDLE_MS);
+    };
+    // 任何操作都重新計時（只在計時中才動，平常零成本）
+    const onActivity = () => { if (tapIdleTimer) armTapIdle(); };
+    for (const type of ['touchstart', 'pointerdown', 'keydown', 'wheel', 'scroll']) {
+      win.addEventListener(type, onActivity, { capture: true, passive: true });
+    }
     win.addEventListener('mousemove', (e) => {
       if (!mouseReveal) return;
       if (mx !== null && Math.abs(e.clientX - mx) < MOUSE_MOVE_MIN_PX && Math.abs(e.clientY - my) < MOUSE_MOVE_MIN_PX) return;
@@ -149,13 +178,14 @@
       if (el && el.closest && el.closest(TAP_SKIP)) return;
       shown = !shown;
       apply();
+      armTapIdle();
     });
     // bfcache 回來（從外部 / 列表再前進）原生狀態列可能已被別頁改過，重報一次
     win.addEventListener('pageshow', apply);
     apply();
     return {
       isShown: () => shown,
-      setShown: (v) => { shown = !!v; apply(); },
+      setShown: (v) => { shown = !!v; apply(); armTapIdle(); },
       // v3.5.3：開 / 關滑鼠移動浮現。關掉時收掉計時器（已顯示的留著，之後照點一下切換）
       setMouseReveal: (v) => {
         mouseReveal = !!v;
@@ -167,7 +197,7 @@
     };
   }
 
-  const api = { install, CHROME_ATTR, EVENT, TAP_SKIP, TAP_SLOP_PX, TAP_MAX_MS, HIDE_CSS, MOUSE_IDLE_MS, MOUSE_MOVE_MIN_PX };
+  const api = { install, CHROME_ATTR, EVENT, TAP_SKIP, TAP_SLOP_PX, TAP_MAX_MS, HIDE_CSS, TAP_IDLE_MS, MOUSE_IDLE_MS, MOUSE_MOVE_MIN_PX };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof window !== 'undefined' && global === window) {
     window.__JReadImmersive = api;
