@@ -1537,6 +1537,97 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       }
     },
 
+    // v3.26.7：還原「還沒掛上去的嵌入 iframe」（Jimmy 2026-12-08 回報 medium found-worlds
+    // 那篇存進 JReader 後兩支 YouTube 影片都不見）。
+    // 根因：Medium 的嵌入影片要捲到附近才由站方 JS 掛上 iframe，在那之前 <figure> 裡只有
+    // 一個撐高度的空 div（沒有 src、沒有 data-*、沒有縮圖）。沒捲到那裡就存文章時，匯出
+    // clone 裡找不到任何可轉換的東西，空殼被 2.6 prune 掉，只剩圖說。
+    // 資料來源：頁面自己內嵌的狀態 `window.__APOLLO_STATE__ = {…}`（inline script 文字，
+    // content script 讀得到）。裡面每個段落是 `Paragraph:<文章 id>_<序號>`，嵌入段落
+    // type 為 IFRAME、`iframe.mediaResource.__ref` 指到 `MediaResource:<id>`，後者有
+    // iframeSrc（embedly 代理殼網址）與 title。
+    // 通則層級：辨識依據是這份狀態的資料形狀（Medium 平台的頁面契約，自訂網域的 Medium
+    // 刊物也一樣），不看 hostname；與上面 embedly 代理殼同級的平台規則。
+    // 對位：嵌入段落在 DOM 沒有 id，改用「前一個有 id 的段落」當錨——從錨往後、到下一個
+    // 有 id 的段落之前，第一個沒有媒體的 <figure> 就是它的位置。找不到錨、對不到 figure、
+    // 該 figure 已有媒體（站方已掛上 iframe）都不動。
+    // 只在匯出 clone 上呼叫；還原出來的 iframe 交給後面的 unwrapEmbedProxyIframes 與
+    // replaceVideoEmbedsForRawHtml 照原本的流程處理。回傳還原了幾個（測試用）。
+    restoreUnmountedEmbedsFromPageState(rootEl, stateText) {
+      if (!rootEl || !rootEl.querySelectorAll || !stateText) return 0;
+      const start = stateText.indexOf('{');
+      if (start < 0) return 0;
+      let state;
+      try { state = JSON.parse(stateText.slice(start).trim().replace(/;\s*$/, '')); } catch (_) { return 0; }
+      if (!state || typeof state !== 'object') return 0;
+      const paras = [];
+      for (const key of Object.keys(state)) {
+        const m = /^Paragraph:(.+)_(\d+)$/.exec(key);
+        const p = state[key];
+        if (!m || !p || typeof p !== 'object') continue;
+        paras.push({ group: m[1], idx: Number(m[2]), p });
+      }
+      if (!paras.length) return 0;
+      paras.sort((a, b) => (a.group === b.group ? a.idx - b.idx : (a.group < b.group ? -1 : 1)));
+      const MEDIA_SEL = 'img, picture, video, audio, iframe, svg, canvas, object, embed';
+      const byId = (name) => {
+        if (!name || typeof name !== 'string' || !/^[A-Za-z0-9_-]+$/.test(name)) return null;
+        return rootEl.querySelector('[id="' + name + '"]');
+      };
+      const doc = rootEl.ownerDocument;
+      const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
+      let restored = 0;
+      for (let i = 0; i < paras.length; i++) {
+        const { group, p } = paras[i];
+        const ref = p.iframe && p.iframe.mediaResource && p.iframe.mediaResource.__ref;
+        const res = ref && state[ref];
+        if (!res || typeof res.iframeSrc !== 'string') continue;
+        let src;
+        try { src = new URL(res.iframeSrc); } catch (_) { continue; }
+        if (src.protocol !== 'https:' && src.protocol !== 'http:') continue;
+        // 錨：同一篇裡往前找第一個在 clone 內有對應 id 的段落
+        let anchor = null;
+        for (let j = i - 1; j >= 0 && paras[j].group === group; j--) {
+          anchor = byId(paras[j].p.name);
+          if (anchor) break;
+        }
+        if (!anchor) continue;
+        // 邊界：往後第一個在 clone 內有對應 id 的段落
+        let bound = null;
+        for (let j = i + 1; j < paras.length && paras[j].group === group; j++) {
+          bound = byId(paras[j].p.name);
+          if (bound) break;
+        }
+        let target = null;
+        for (const fig of rootEl.querySelectorAll('figure')) {
+          if (!(anchor.compareDocumentPosition(fig) & FOLLOWING) || anchor.contains(fig)) continue;
+          if (bound && !(fig.compareDocumentPosition(bound) & FOLLOWING)) break;
+          if (fig.getAttribute('id') || fig.querySelector(MEDIA_SEL)) continue;
+          target = fig;
+          break;
+        }
+        if (!target) continue;
+        const f = doc.createElement('iframe');
+        f.setAttribute('src', src.href);
+        if (typeof res.title === 'string' && res.title.trim()) f.setAttribute('title', res.title.trim());
+        target.insertBefore(f, target.firstChild);
+        restored++;
+      }
+      return restored;
+    },
+
+    // 頁面內嵌的 Apollo 狀態文字（restoreUnmountedEmbedsFromPageState 的資料來源）。
+    // 沒有就回 null——絕大多數站沒有這段 script，匯出流程不受影響
+    findApolloStateText(doc) {
+      if (!doc || !doc.querySelectorAll) return null;
+      for (const s of doc.querySelectorAll('script:not([src])')) {
+        const t = s.textContent || '';
+        if (t.length < 20 || t.indexOf('__APOLLO_STATE__') === -1) continue;
+        if (/^\s*window\.__APOLLO_STATE__\s*=/.test(t)) return t;
+      }
+      return null;
+    },
+
     // v1.7.3：影片 embed iframe → 可點縮圖連結（翻譯頁匯出限定，呼叫端 gate）。
     // 動機：翻譯頁送 Readwise 走 should_clean_html=false（v0.8.138 gate，護譯文
     // 逐字），Readwise Reader 對「原樣 HTML」的前端 render 會剝掉**所有** iframe

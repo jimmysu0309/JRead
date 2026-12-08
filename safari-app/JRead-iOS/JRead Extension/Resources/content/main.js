@@ -1126,6 +1126,13 @@
     //   - 媒體 / void 元素自身不 prune；含媒體子孫的容器視為有內容
     //   - <noscript> 的 textContent 是原始 HTML 字串（非空）→ 自然保留
     //     （站點 lazy image 的 noscript fallback 是 Readwise 端的圖片來源）
+    // 2.55 還原還沒掛上去的嵌入 iframe（v3.26.7）。Medium 的嵌入影片要捲到附近才掛
+    // iframe，沒捲過就存的話 figure 裡是空殼、會被下面 2.6 prune 掉只剩圖說。要在 prune
+    // 之前做；邏輯單一資料源在 NS.restoreUnmountedEmbedsFromPageState
+    if (clone.querySelector('figure')) {
+      const stateText = NS.findApolloStateText(document);
+      if (stateText) NS.restoreUnmountedEmbedsFromPageState(clone, stateText);
+    }
     const PRUNE_KEEP_TAGS = new Set([
       'TABLE', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'CAPTION',
       'COLGROUP', 'COL', 'BR', 'HR', 'WBR',
