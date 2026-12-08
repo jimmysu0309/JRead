@@ -1437,6 +1437,8 @@
   //   - 無 >= 100 chars 的 <p>（主文段落不存在）
   //   - <a> 內文字佔總文字 >= 0.5
   //   - <a> 數 >= 3（排除「一小段引言 + 一兩個連結」的合法短區塊）
+  const MEDIA_FEED_MIN_LINK_SHARE = 0.15;
+  const MEDIA_FEED_MIN_LINKED_MEDIA = 3;
   function isLinkFeedContainer(el) {
     if (!el || !el.querySelectorAll) return false;
     // v1.7.23 cn.nytimes 修法：「無主文長段落」gate 原本只掃 <p>——div 段落站
@@ -1463,6 +1465,19 @@
     // = 卡片 feed、非主文。安全性：本函式只在 resolveHeadingNoiseTarget 的 tooWide 判定
     // 內呼叫（前提已命中 recirculation noise heading 如「Related Content」），真主文區塊
     // 不帶此類 heading、且有長段落會被上方 gate 擋，photo essay 主文也不會命中。
+    //
+    // v3.26.6：再加一道「卡片的連結形狀」。「無長段落」gate 量的是原始字數，短段落文章翻成中文後
+    // 每段都不到 100 字（Medium 一篇一句一段的散文：147 段、譯文最長 83 字），內文配圖 11 張＋
+    // 連結 13 個就整個被當成縮圖卡片 feed——文中的「訂閱電子報」小標往上收到主文 <section>，
+    // tooWide 主文保護被這裡繞過，閱讀模式只剩作者列（Jimmy 2026-12-08 回報）。
+    // 卡片 feed 的連結是「整張卡片點得進去」，兩種形狀至少佔一種：
+    //   - 縮圖本身包在連結裡（NYT 文末 feed：<a><img></a>＋圖說在連結外）→ 連結內的圖 >= 3
+    //   - 標題就是連結 → 連結文字占比不低（NYT 推薦區實測 0.31）
+    // 主文的圖是內文配圖、連結是句子裡的幾個詞，兩種都不成立：Medium 這篇連結內的圖 1 張（頭像）、
+    // 連結文字占比 0.026；cn.nytimes 主文 0.031、NYT 主文 0.08。
+    // 這條不驗：內文配圖每張都包在連結裡（點圖開大圖的站）的短段落文章，仍會走到下面的數量判定
+    const linkedMedia = el.querySelectorAll('a img, a picture').length;
+    if (linkedMedia < MEDIA_FEED_MIN_LINKED_MEDIA && linkText / total < MEDIA_FEED_MIN_LINK_SHARE) return false;
     const mediaCount = el.querySelectorAll('img, picture').length;
     return mediaCount >= 3 && links.length >= 5;
   }
