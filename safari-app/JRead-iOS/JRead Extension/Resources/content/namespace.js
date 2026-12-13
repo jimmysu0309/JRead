@@ -1148,6 +1148,75 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return marked;
     },
 
+    // v3.26.9：標記「疊在同一張圖上面的 out-of-flow 副本」供匯出移除，回傳被標記的 live
+    // 元素陣列（呼叫端 clone 後負責還原標記）。
+    // 根因（Jimmy 2026-12-13 回報 vocus.cc 文章存進 JReader 後每張圖都出現兩次）：
+    // click-to-zoom 元件（react-medium-image-zoom 家族）在真圖旁放一份 position:absolute
+    // 的同圖副本、疊在真圖正上方——閱讀模式有站方 CSS，兩張疊成一張；收件端沒有站方
+    // 樣式，副本落回文件流、排在真圖下面變兩張。
+    // 通則：img 到某個近祖先 P（<= 6 層、不出 rootEl）之間有 absolute / fixed 層（不佔
+    // 版面＝疊在上面），且 P 內另有一張「整段 in-flow、畫面上有尺寸、任一 candidate URL
+    // 相同」的 img → 這張是副本，標記（picture 祖先在副本子樹內時整支標）。in-flow 那張
+    // 保留——它佔版面位置、帶站方的 alt / 尺寸。只看 URL 完全相同（src / currentSrc /
+    // srcset / 常見 lazy 屬性），不用 pathname——圖片代理的不同尺寸變體不屬於這條。
+    // 這條驗 X、不驗 Y：只處理「同圖 in-flow + out-of-flow 並存」；只有 out-of-flow 那份
+    //（in-flow 圖沒載到）時不動，避免把唯一一張圖剝掉。
+    // 同款 twin 家族：cleaner hideBlurredPlaceholderTwins（閱讀模式顯示端，v1.9.23 的
+    // in-flow guard 就是為這個 vocus 元件加的）、markHeroImageForExport（art-direction 副本）
+    markOverlayImageTwinsForExport(rootEl) {
+      const marked = [];
+      if (!rootEl || !rootEl.querySelectorAll) return marked;
+      const doc = rootEl.ownerDocument;
+      const win = doc && doc.defaultView;
+      if (!win || !win.getComputedStyle) return marked;
+      const base = (win.location && win.location.href) || '';
+      const NS = window.__JRead;
+      const keysOf = (img) => {
+        const s = new Set();
+        const add = (u) => { const a = NS.usableImageUrl(u, base); if (a) s.add(a); };
+        add(img.getAttribute('src'));
+        add(img.currentSrc);
+        ['data-src', 'data-original-src', 'data-lazy-src', 'data-original'].forEach(a => add(img.getAttribute(a)));
+        ['srcset', 'data-srcset'].forEach((a) => {
+          const v = img.getAttribute(a);
+          if (v && NS.parseSrcset) NS.parseSrcset(v).forEach(({ url }) => add(url));
+        });
+        return s;
+      };
+      const outOfFlowBelow = (el, stop) => {
+        for (let n = el; n && n !== stop; n = n.parentElement) {
+          const pos = win.getComputedStyle(n).position;
+          if (pos === 'absolute' || pos === 'fixed') return true;
+        }
+        return false;
+      };
+      const isHidden = (el) => !!el.closest('[data-jread-hidden="1"], [data-jread-rw-strip="1"]');
+      for (const img of rootEl.querySelectorAll('img')) {
+        if (isHidden(img)) continue;
+        const mine = keysOf(img);
+        if (!mine.size) continue;
+        let isTwin = false;
+        for (let p = img.parentElement, hops = 0; p && p !== rootEl && hops < 6 && !isTwin; p = p.parentElement, hops++) {
+          if (!outOfFlowBelow(img, p)) continue;
+          for (const o of p.querySelectorAll('img')) {
+            if (o === img || isHidden(o) || outOfFlowBelow(o, p)) continue;
+            const r = o.getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            for (const k of keysOf(o)) { if (mine.has(k)) { isTwin = true; break; } }
+            if (isTwin) break;
+          }
+        }
+        if (!isTwin) continue;
+        // picture 在 prune 保留清單內，只剝 img 會留下帶 <source> 的空 picture、收件端照樣顯示
+        const target = (img.parentElement && img.parentElement.tagName === 'PICTURE') ? img.parentElement : img;
+        if (!target.hasAttribute('data-jread-rw-strip')) {
+          target.setAttribute('data-jread-rw-strip', '1');
+          marked.push(target);
+        }
+      }
+      return marked;
+    },
+
     // v3.9.0：統一作者列的文字（「作者　·　網站　·　日期」）。格式跟 JReader 文章頁
     // reader-article.js buildArticleContainer 的作者列一致（同一份事實的雙實作：分隔符
     // 「　·　」、日期 YYYY-MM-DD 本地時區、抓不到的欄位省略；reader-cache formatDay 是
