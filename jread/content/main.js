@@ -1049,6 +1049,10 @@
     // 無 layout 量不到 computed display）。與 byline / hero 共用 data-jread-rw-strip。
     const hiddenMarked = (NS && NS.stripHiddenForExport)
       ? NS.stripHiddenForExport(rootEl) : [];
+    // v3.26.9：疊在同一張圖上面的 out-of-flow 副本（click-to-zoom overlay）。要量
+    // computed position 與 rect，在 clone 前標 live；排在 hero / 隱藏子樹之後——in-flow
+    // 那張若已被剝，副本就不算重複、保留
+    const overlayMarked = NS.markOverlayImageTwinsForExport(rootEl);
     // v3.8.9：圖說內靠站方 CSS 隔開、HTML 沒有空白的相鄰兩段字（Wired 圖說與出處）。
     // 要量 layout，在 clone 前標 live；clone 後在標記元素前補空格、還原 live
     const gapMarked = NS.markCaptionInlineGapsForExport(rootEl);
@@ -1063,6 +1067,7 @@
     bylineMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
     heroMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
     hiddenMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
+    overlayMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
     // 0.5 Shinkansen 雙語（dual）模式：只留中文譯文、移除原文（避免同段原文 + 譯文
     //     重複送進 Readwise）。在 clone 上操作、不動 live reader 的雙語顯示。
     //     未翻譯 / 非 dual 頁面為 no-op。邏輯單一資料源在 NS.collapseShinkansenDual。
