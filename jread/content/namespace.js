@@ -1481,6 +1481,36 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return n;
     },
 
+    // v3.26.11：包著圖的 <button> 拆殼。在**傳入的 clone** 上就地操作（buildCleanHtml）。
+    // 根因（Jimmy 2026-12-14 回報 Bloomberg 文章閱讀模式主圖正常、存進 JReader 後只剩圖說）：
+    // 站方把圖包在「點開看大圖」的 <button aria-label="Open image in viewer"> 裡。閱讀模式
+    // 照常顯示；但收件端的安全過濾把 <button> 連同內容整個刪掉——JReader 伺服器 sanitizeHtml
+    // 的 DROP_TAGS、JReader 文章頁 sanitizeDom 的 SANITIZE_EXCISE_TAGS 都有 button——圖跟著消失。
+    // 通則：含 img / picture / video 的 button 換成它的子節點；不含媒體的子元素只在「扣掉 svg
+    // 之後還有字」時保留（放大鏡圖示的字只在 svg <title> 裡，例如「Expand」，丟掉）。
+    // 這條驗 X、不驗 Y：只處理真的 <button> 元素；<a role="button"> 收件端不刪、不在範圍內。
+    // 不含媒體的 button 不動（互動按鈕早由 cleaner 標隱藏、在步驟 1 刪掉）
+    unwrapMediaButtonsForExport(clone) {
+      if (!clone || !clone.querySelectorAll) return 0;
+      const MEDIA = 'img, picture, video';
+      let n = 0;
+      for (const btn of Array.from(clone.querySelectorAll('button'))) {
+        if (!clone.contains(btn) || !btn.querySelector(MEDIA)) continue;
+        for (const c of Array.from(btn.childNodes)) {
+          if (c.nodeType !== 1) continue;
+          if (c.matches(MEDIA) || c.querySelector(MEDIA)) continue;
+          const probe = c.cloneNode(true);
+          if (probe.matches('svg')) { c.remove(); continue; }
+          probe.querySelectorAll('svg').forEach((s) => s.remove());
+          if (!(probe.textContent || '').trim()) c.remove();
+        }
+        while (btn.firstChild) btn.parentNode.insertBefore(btn.firstChild, btn);
+        btn.remove();
+        n++;
+      }
+      return n;
+    },
+
     // v0.8.138：偵測當前頁是否已被翻譯擴充（Shinkansen 等）翻譯。單一資料源——
     // cleaner.js 的 translationGuardActive（標題 promote 位置決策）與 main.js 的
     // extractReaderPayload（Readwise gate 決策）共用。訊號：Shinkansen 翻譯後在
