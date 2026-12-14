@@ -416,7 +416,24 @@ browser.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         console.warn('[JRead] JREAD_RELOAD rejected: management/reload API unavailable');
         return;
       }
-      runIfDevelopmentInstall('JREAD_RELOAD', () => browser.runtime.reload());
+      // v3.26.12：退出閱讀模式搬到閘門之後。原本 content 端在送本訊息前就先
+      // exitReaderMode()——商店安裝雖然不會 reload，任意網頁 dispatch
+      // `__jread_debug` {type:'reload'} 卻能把使用者踢出閱讀模式（干擾級）。
+      // 改成過 development install gate 後，才以 JREAD_DEBUG_ACTION_RELAY 請來源
+      // 分頁退出（reload 後 content script 變孤兒、清不掉自己的版面），等它回覆
+      //（或 300ms 上限）再 reload。
+      const reloadTabId = sender && sender.tab && sender.tab.id;
+      runIfDevelopmentInstall('JREAD_RELOAD', () => {
+        const doReload = () => browser.runtime.reload();
+        if (typeof reloadTabId !== 'number') { doReload(); return; }
+        let done = false;
+        const once = () => { if (!done) { done = true; doReload(); } };
+        setTimeout(once, 300);
+        try {
+          browser.tabs.sendMessage(reloadTabId, { type: 'JREAD_DEBUG_ACTION_RELAY', payload: { action: 'exit' } })
+            .then(once, once);
+        } catch (_e) { once(); }
+      });
       return;
     }
     case 'JREAD_DEBUG_SET_THEME': {

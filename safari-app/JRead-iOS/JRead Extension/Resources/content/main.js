@@ -2567,7 +2567,8 @@
       // （Uncaught TypeError: chrome.runtime.reload is not a function）——
       // 該 API 僅 SW / popup / options page 可呼叫。改透過 sendMessage 給 SW
       // 中繼觸發 reload。
-      if (NS.state.active) exitReaderMode();
+      // v3.26.12：這裡不先退出閱讀模式——SW 過 development install gate 後才
+      // 中繼 exit 回來（商店安裝下任意網頁 dispatch 本 event 不可踢掉閱讀模式）
       safeSendMessage({ type: NS.MSG.JREAD_RELOAD });
     }
   });
