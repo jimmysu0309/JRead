@@ -22,7 +22,7 @@ It turns a web article into a clean page of text and images, hiding ads, sidebar
 
 - Hides ads, sticky banners, pop-ups and related-article lists
 - Expands content the site collapses by default
-- Reads an X (Twitter) thread as a single article
+- Reads an X (Twitter) thread as a single article, and opens a Facebook post in the same layout
 - Edit mode: remove leftover clutter by hand before printing or saving
 - On YouTube video pages: cinema mode enlarges and centres the video and hides comments and recommendations
 
@@ -68,6 +68,7 @@ JRead is built around three things: **find the article**, **remove the noise**, 
 - **Collapsed content is expanded**: content the site folded away — expandable infobox lists, accordion panels, native `<details>` — is opened automatically. Reading mode strips the page's buttons, so without this those sections would be unreachable. Navigation link tables at the end of an article are left collapsed
 - **YouTube cinema / borderless modes**: on a YouTube video page, cinema mode enlarges and centres the video on a black backdrop and hides comments and recommendations (it shares ⌥R with the reading-mode toggle); borderless mode fills the whole window and resizes its height to the video's aspect ratio (⌥Y by default). Press ESC to exit
 - **X (Twitter) threads**: start reading mode on a post page and the author's consecutive posts are assembled into one article, with other people's replies left out
+- **Facebook posts**: start reading mode on a single post page (a profile, Page, group or photo post) and the post is pulled out to read as an article, with comments and reaction counts hidden
 - **Edit mode**: manually remove leftover noise the cleaner missed, so the article is cleaner when **printing** or **sending to a read-later service**. In reading mode, select a section to remove and one click hides it; mistakes can be undone with Cmd/Ctrl+Z. Removals last only for the session (they return on exit or reload), and removed sections appear in neither the printout nor what is sent to a read-later service
 
 ### Reading experience
