@@ -59,7 +59,7 @@ JRead does three things: **find the article**, **remove the noise**, and **make 
 - **Auto-enable domains**: add the sites you read often and reading mode turns on as the page loads
 - **Typography**: adjustable font, size, weight, line height, paragraph spacing and content width; font size is remembered per device, other settings sync across devices
 - **Unified byline**: one line under the title reading "author · site · date", with missing fields left out
-- **Latin font picker**: pick a separate font for Latin letters and digits; four variable fonts are bundled (Source Serif, Piazzolla, Public Sans, Source Sans)
+- **Separate Chinese and Latin fonts**: choose the Chinese font and the Latin font separately; four variable fonts are bundled (Source Serif, Piazzolla, Public Sans, Source Sans)
 - **CJK–Latin spacing**: adds a space between Chinese and Latin letters or digits and converts half-width punctuation to full-width; code and links are left alone
 
 ### Noise handling
