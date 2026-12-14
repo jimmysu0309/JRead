@@ -28,7 +28,7 @@
 
 **稍後閱讀（選用）**
 
-JReader 是 JRead 內建的閱讀器，把你存下的文章列成清單，用同一套版面來讀；文章可以存在你自己架設的 [JReader 伺服器](https://github.com/jimmysu0309/JReader)，資料由自己掌控
+JReader 是 JRead 內建的閱讀器，把你存下的文章列成清單，用同一套版面來讀；文章可以存在你自己架設的 [JReader 伺服器](https://github.com/jimmysu0309/JReader)，資料由自己掌控。架設可以請 AI 照著說明幫你做完，不需要懂技術細節
 
 - 把整理好的文章送到 JReader 或 Readwise Reader（iPhone／iPad 版另有 Instapaper）
 - 畫重點、同步閱讀進度

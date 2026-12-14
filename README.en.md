@@ -28,7 +28,7 @@ It turns a web article into a clean page of text and images, hiding ads, sidebar
 
 **Read later (optional)**
 
-JReader is the reader built into JRead. It lists the articles you saved and opens them in the same layout; articles can live on a [JReader server](https://github.com/jimmysu0309/JReader) you host yourself, so your data stays in your hands
+JReader is the reader built into JRead. It lists the articles you saved and opens them in the same layout; articles can live on a [JReader server](https://github.com/jimmysu0309/JReader) you host yourself, so your data stays in your hands. An AI coding assistant can follow the setup guide and do the hosting for you, with no technical knowledge needed
 
 - Send the cleaned article to JReader or Readwise Reader (the iPhone / iPad version also supports Instapaper)
 - Highlight and sync reading progress
