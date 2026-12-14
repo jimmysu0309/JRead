@@ -78,7 +78,6 @@ JRead does three things: **find the article**, **remove the noise**, and **make 
 - **Profiles**: save a whole layout setup as a profile, up to 5; the list syncs, and each device picks its own
 - **Paged mode**: flip left and right like an e-book (⌥P toggles it), by swipe on mobile and arrow keys or wheel on desktop; drag the page number to jump
 - **Reading progress bar**: a thin progress line at the top in scroll mode, with styles you can change in settings
-- **Image preview**: click an article image for a full-screen preview that loads the largest available source; double-click to zoom, click the backdrop or press Esc to close
 - **Search within the article**: on a JReader article page press F or / to mark every match as you type; Enter jumps to the next, Shift+Enter to the previous
 - **Paragraph focus scroll**: in scroll mode, marks the current paragraph; press Space to jump to the next
 - **Hide cursor while idle**: the cursor hides after 2 seconds of stillness and returns when you move or click
