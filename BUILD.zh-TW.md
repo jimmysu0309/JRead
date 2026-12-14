@@ -68,7 +68,8 @@ repo 裡的 `jread/manifest.json` 是 **Chrome 版**（宣告 `background.servic
 ```bash
 jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
     .browser_specific_settings.gecko.strict_min_version = "140.0" |
-    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"]}' \
+    .browser_specific_settings.gecko_android.strict_min_version = "142.0" |
+    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"], "optional": ["websiteContent", "browsingActivity", "authenticationInfo"]}' \
     jread/manifest.json > firefox-build/manifest.json
 ```
 
@@ -76,7 +77,8 @@ jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper.j
 
 1. 把 `background.service_worker` 換成 `background.scripts`（Firefox MV3 event page 形式的背景頁要求的寫法）。script 順序有意義：六個依賴檔（logger、介面字串 `lib/i18n.js`、Instapaper client、`popup/popup-core.js`、設定預設值、app-sync）必須在 `background/service-worker.js` 之前載入，service worker 排最後，因為它用到前面那些檔案定義的函式。在 Chrome 上，同一組檔案是在 service worker 開頭用 `importScripts(...)` 載入（外面包 `typeof importScripts === 'function'` 判斷，在 Firefox 的 event page 環境裡這些呼叫不會執行）
 2. 加上 `browser_specific_settings.gecko.strict_min_version: "140.0"`（認得 `data_collection_permissions` 的第一個版本；`world: "MAIN"` 的 content script 需要 128）
-3. 加上 `browser_specific_settings.gecko.data_collection_permissions: {"required": ["none"]}`（Mozilla 2025 年起的內建資料收集同意規則。JRead **不**收集任何使用者資料——串接 Readwise Reader 時，請求直接從使用者的瀏覽器帶著使用者自己填的 token 送到 Readwise API，中間沒有任何 JRead 控制的伺服器）
+3. 加上 `browser_specific_settings.gecko_android.strict_min_version: "142.0"`（Android 版 Firefox 有資料同意機制的第一個版本）
+4. 加上 `browser_specific_settings.gecko.data_collection_permissions`：`"required": ["none"]` 與 `"optional": ["websiteContent", "browsingActivity", "authenticationInfo"]`（Mozilla 2025 年起的內建資料同意規則）。安裝後不會傳出任何資料；使用者連結稍後閱讀或 AI 服務之後，JRead 才把文章內容、文章網址與使用者填的憑證從瀏覽器直接送到那個服務，中間沒有任何 JRead 控制的伺服器。設定頁在使用者按下「同意並繼續」時用 `permissions.request()` 要求這項選用權限，同意之前擴充頁面與背景發出的對外 `fetch` 一律被拒（`popup/popup-core.js`「Firefox 資料傳輸同意」）。見[隱私權政策](https://reader.jread.app/privacy.html)
 
 其他所有檔案（`background/*.js`、`content/*.js`、`popup/*`、`options/*`、`lib/*`、圖示、CSS）原樣複製。
 
@@ -115,8 +117,12 @@ unzip -p jread-firefox-vX.Y.Z.zip manifest.json | jq '{version, background, brow
       "id": "jread@jimmy.zm.su",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": ["none"],
+        "optional": ["websiteContent", "browsingActivity", "authenticationInfo"]
       }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   }
 }

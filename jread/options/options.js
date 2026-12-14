@@ -669,7 +669,60 @@ function updateServiceVisibility() {
   const svc = normalizeService(checked && checked.value);
   const blocks = document.querySelectorAll('[data-service-block]');
   for (const el of blocks) el.hidden = el.getAttribute('data-service-block') !== svc;
+  updateInstapaperOptionVisibility(svc);
 }
+
+// v3.26.13：這個版本沒有內建 Instapaper 金鑰（Chrome / Firefox 商店版）就不顯示這個選項——
+// 選了也連不上（Jimmy 2026-12-14 裁定）。已經選著 Instapaper 的（從有金鑰的裝置同步過來）
+// 照樣顯示，讓使用者看得到目前的狀態與「未內建金鑰」說明、能自己切走
+function instapaperOptionHidden(hasKeys, currentService) {
+  return !hasKeys && currentService !== 'instapaper';
+}
+function updateInstapaperOptionVisibility(svc) {
+  const radio = document.querySelector('input[name="storageService"][value="instapaper"]');
+  const label = radio && radio.closest('label');
+  if (!label) return;
+  const hasKeys = !!(IP && typeof IP.hasInstapaperConsumerKeys === 'function' && IP.hasInstapaperConsumerKeys());
+  label.hidden = instapaperOptionHidden(hasKeys, svc);
+}
+
+// v3.26.13：Firefox 資料傳輸同意（機制見 popup-core.js「Firefox 資料傳輸同意」）。
+// 還沒同意時顯示提示、鎖住這個分頁其餘內容；按鈕的 click 裡直接 request（Firefox 要求使用者手勢）
+function renderDataConsent(state) {
+  const banner = document.getElementById('data-consent-banner');
+  const panel = document.getElementById('panel-services');
+  if (!banner || !panel) return;
+  const locked = state === 'missing';
+  banner.hidden = !locked;
+  for (const el of panel.children) {
+    if (el === banner) continue;
+    if (locked) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+  }
+}
+function initDataConsent() {
+  const API = window.__JReadPopup;
+  if (!API || typeof API.readDataConsentState !== 'function') return;
+  const refresh = () => API.readDataConsentState().then(renderDataConsent, () => {});
+  refresh();
+  const btn = document.getElementById('data-consent-grant');
+  const result = document.getElementById('data-consent-result');
+  if (btn) {
+    btn.addEventListener('click', () => {
+      API.requestDataConsent().then((ok) => {
+        if (result) {
+          result.textContent = ok ? '' : _t('✗ 尚未同意，無法連結服務');
+          result.className = 'token-test-result' + (ok ? '' : ' is-error');
+        }
+        return refresh();
+      });
+    });
+  }
+  try {
+    browser.permissions.onAdded.addListener(refresh);
+    browser.permissions.onRemoved.addListener(refresh);
+  } catch (_e) { /* 沒有 permissions 事件的環境（App / 網頁版）本來就不需要 */ }
+}
+initDataConsent();
 
 // 依「有無 username」切換 Instapaper 未連結（填帳密）/ 已連結（顯示帳號）兩態。
 // 無內建金鑰時兩態都收、只露「未內建金鑰」提示。

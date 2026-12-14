@@ -48,7 +48,7 @@ JRead 圍繞三件事：**找出主文**、**清掉雜訊**、**排得好讀**�
 
 ### 稍後閱讀服務整合
 
-- **JReader、Readwise Reader 或 Instapaper（三選一）**：在設定頁「稍後閱讀」分頁選定服務後（預設 JReader；網址沒寫 https:// 會自動補上），可把 JRead 處理過的乾淨主文一鍵送出，繞過原站解析問題（工具列圖示選單的「送到 …」不必先進閱讀模式，按了會自動進閱讀模式再送出）；Instapaper 走官方 Full API（xAuth，填一次 email／密碼換存取權杖，密碼用完即丟），Readwise 走 access token，JReader（自架的 Readwise 相容後端）填網址與 token。JReader 的文章清單、畫重點、閱讀進度與 Readwise 相同
+- **JReader、Readwise Reader 或 Instapaper（三選一）**：在設定頁「稍後閱讀」分頁選定服務後（預設 JReader；網址沒寫 https:// 會自動補上），可把 JRead 處理過的乾淨主文一鍵送出，繞過原站解析問題（工具列圖示選單的「送到 …」不必先進閱讀模式，按了會自動進閱讀模式再送出）；Instapaper 走官方 Full API（xAuth，填一次 email／密碼換存取權杖，密碼用完即丟），Readwise 走 access token，JReader（自架的 Readwise 相容後端）填網址與 token。JReader 的文章清單、畫重點、閱讀進度與 Readwise 相同。Instapaper 需要內建金鑰，目前只有 iPhone / iPad 版提供，Chrome 與 Firefox 版不顯示這個選項。Firefox 版第一次連結服務前，設定頁會先請你同意把文章內容送到你設定的服務
 - **存檔頁存原始網址**：從 archive.today 系（archive.ph 等鏡像）或 Wayback Machine 的存檔頁送出時，存進稍後閱讀服務的網址是文章的原始出處、不是存檔頁；閱讀模式作者列的網站也顯示原站
 - **進入 Reader**：直接在新分頁列出所選服務的最新文章，點進去用 JRead 原本的閱讀版型呈現，主題／字型／字級／翻頁全部沿用同一套控制，也會記住閱讀位置。文章清單上左滑封存、右滑加入 Later（Instapaper 為加星）；電腦上對文章按右鍵也有同樣兩個選項。頂端分頁依服務切換：Readwise 為 Inbox／Later／JRead（在 Readwise 標記為 JRead 的文章），Instapaper 為未讀／已加星／封存。卡片會顯示兩行摘要與日期，讀到一半的在卡片底緣用細線標出進度、讀完的標 ✓（Readwise 與 JReader；可在設定關閉）（列表字級、標題與摘要行數可在列表頁齒輪的「外觀設定」或進階設定頁「稍後閱讀」分頁調整，字型跟著閱讀模式）；按 J／K 上下選文章、Enter 打開、A 封存、L 加入 Later，按 V 或右鍵「開啟原始網址」在新分頁開原文，按 ? 看這一頁能用的快速鍵
 - **分享給帳號**：JReader 有多個帳號時（例如家人各一個），在文章資訊可以把文章送一份到另一個帳號的 Inbox，可附一句話、連同你畫的重點；對方的文章清單會標出是誰分享的。同一個 JReader 上的帳號都可以互相分享，不必設定

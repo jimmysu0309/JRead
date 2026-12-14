@@ -87,13 +87,19 @@ find firefox-build -name '.DS_Store' -delete
 #     （TestFlight 版有金鑰檔），兩份清單只差這一支。
 #    - browser_specific_settings.gecko：加上 strict_min_version: "140.0"
 #     （data_collection_permissions 要 Firefox 140 才認得；world: MAIN 要 128）
-#    - browser_specific_settings.gecko：加上 data_collection_permissions: { required: ["none"] }
-#      （Mozilla 2025 起的隱私 consent UI 規則，JRead 不收集任何使用者資料，僅本地
-#       呼叫使用者自填的 Readwise Reader API。）
+#    - browser_specific_settings.gecko_android：加上 strict_min_version: "142.0"
+#     （Android 版要 142 才有資料同意機制；不設的話 140–141 會裝得上卻沒有同意視窗）
+#    - browser_specific_settings.gecko：加上 data_collection_permissions:
+#      { required: ["none"], optional: ["websiteContent", "browsingActivity", "authenticationInfo"] }
+#      （v3.26.13：安裝時不傳任何資料；使用者連結稍後閱讀或 AI 服務時，文章內容、文章網址
+#       與服務憑證會送到使用者自己設定的服務，所以宣告成 optional，在設定頁由使用者按下
+#       同意時才向 Firefox 要求。清單的單一資料源是 popup-core.js 的 DATA_CONSENT_TYPES，
+#       兩邊要一致——forcing：test/regression/v32613-store-rulings.spec.js）
 #    這是唯一的 build transformation。沒有 minify、bundle、transpile。
 jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
     .browser_specific_settings.gecko.strict_min_version = "140.0" |
-    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"]}' \
+    .browser_specific_settings.gecko_android.strict_min_version = "142.0" |
+    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"], "optional": ["websiteContent", "browsingActivity", "authenticationInfo"]}' \
     jread/manifest.json > firefox-build/manifest.json
 
 # 3. 打包成 ZIP（內容物在 ZIP 根目錄，沒包 firefox-build/ 那層）

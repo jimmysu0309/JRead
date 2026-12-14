@@ -80,7 +80,8 @@ The build performs exactly one transformation, applied via `jq`:
 ```bash
 jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
     .browser_specific_settings.gecko.strict_min_version = "140.0" |
-    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"]}' \
+    .browser_specific_settings.gecko_android.strict_min_version = "142.0" |
+    .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"], "optional": ["websiteContent", "browsingActivity", "authenticationInfo"]}' \
     jread/manifest.json > firefox-build/manifest.json
 ```
 
@@ -98,11 +99,20 @@ This:
 2. Adds `browser_specific_settings.gecko.strict_min_version: "140.0"`
    (the first version that understands `data_collection_permissions`;
    `world: "MAIN"` content scripts need 128).
-3. Adds `browser_specific_settings.gecko.data_collection_permissions: {"required": ["none"]}`
-   (Mozilla's 2025 built-in data-consent rule. JRead does NOT collect
-   any user data — Readwise Reader integration calls go directly from
-   the user's browser to the Readwise API with the user-supplied token;
-   no JRead-controlled server is involved.)
+3. Adds `browser_specific_settings.gecko_android.strict_min_version: "142.0"`
+   (the first Firefox for Android version with the data-consent mechanism).
+4. Adds `browser_specific_settings.gecko.data_collection_permissions` with
+   `"required": ["none"]` and
+   `"optional": ["websiteContent", "browsingActivity", "authenticationInfo"]`
+   (Mozilla's 2025 built-in data-consent rule). Nothing is transmitted after
+   install. Only when the user connects a read-later or AI service does JRead
+   send article content, article URLs and the credentials the user entered,
+   directly from the browser to that service; no JRead-controlled server is
+   involved. The settings page asks for the optional permission with
+   `permissions.request()` when the user presses "Agree and continue", and
+   until it is granted every outbound `fetch` from extension pages and the
+   background is rejected (the consent gate near the end of `popup/popup-core.js`).
+   See the [privacy policy](https://reader.jread.app/privacy.html?lang=en).
 
 All other files (`background/*.js`, `content/*.js`, `popup/*`,
 `options/*`, `lib/*`, icons, CSS) are copied unchanged.
@@ -162,8 +172,12 @@ Expected output:
       "id": "jread@jimmy.zm.su",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": ["none"]
+        "required": ["none"],
+        "optional": ["websiteContent", "browsingActivity", "authenticationInfo"]
       }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
     }
   }
 }
