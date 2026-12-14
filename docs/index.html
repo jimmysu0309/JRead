@@ -247,7 +247,7 @@
     }
     .privacy-point strong { color: #1a1a1a; }
 
-    /* Before / After comparison (CSS mockups) */
+    /* Before / After comparison */
     .comparison { padding: 16px 0 48px; }
     .comparison .container { max-width: 960px; }
     .compare-grid {
@@ -271,67 +271,9 @@
     }
     @media (max-width: 600px) { .compare-grid { grid-template-columns: 1fr; } }
 
-    /* Mock shell */
-    .mock {
-      background: #fff;
-      border: 1px solid #e5e7eb;
-      border-radius: 10px;
-      aspect-ratio: 1 / 1;
-      overflow: hidden;
-      position: relative;
-      box-shadow: 0 2px 16px rgba(0,0,0,0.06);
-    }
-    .mock .chrome {
-      height: 22px;
-      background: #fafafa;
-      border-bottom: 1px solid #f0f0f0;
-      display: flex;
-      align-items: center;
-      gap: 5px;
-      padding: 0 10px;
-    }
-    .mock .chrome i { width: 7px; height: 7px; border-radius: 50%; background: #cccccc; display: inline-block; }
-    .mock .chrome .url { margin-left: 12px; height: 11px; flex: 1; background: #f0f0f0; border-radius: 2px; }
-
-    /* BEFORE (noisy site) */
-    .mock.before .body { display: grid; grid-template-columns: 110px 1fr; height: calc(100% - 22px); position: relative; }
-    .mock.before .site-header { position: absolute; top: 0; left: 0; right: 0; height: 32px; background: #2a2a2a; display: flex; align-items: center; padding: 0 12px; gap: 10px; z-index: 1; }
-    .mock.before .site-header .logo { width: 44px; height: 9px; background: #fff; border-radius: 1px; }
-    .mock.before .site-header .nav { display: flex; gap: 8px; margin-left: auto; }
-    .mock.before .site-header .nav span { width: 22px; height: 6px; background: #555; border-radius: 1px; }
-    .mock.before .side { border-right: 1px solid #f0f0f0; padding: 42px 10px 10px; background: #fafafa; }
-    .mock.before .side .ad { width: 100%; height: 130px; background: repeating-linear-gradient(45deg, #ffe8a8 0 6px, #ffd96b 6px 12px); border: 1px solid #e5b83a; border-radius: 2px; display: flex; align-items: center; justify-content: center; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: #6b4e00; letter-spacing: 0.1em; margin-bottom: 10px; }
-    .mock.before .side .widget { padding: 8px; border: 1px solid #f0f0f0; border-radius: 2px; background: #fff; }
-    .mock.before .side .widget div { height: 6px; background: #f0f0f0; border-radius: 1px; margin-bottom: 5px; }
-    .mock.before .side .widget div:nth-child(2) { width: 80%; }
-    .mock.before .side .widget div:nth-child(3) { width: 65%; }
-    .mock.before .main { padding: 42px 14px 10px; position: relative; overflow: hidden; }
-    .mock.before .main .title { height: 11px; background: #222; width: 80%; border-radius: 1px; }
-    .mock.before .main .title2 { height: 11px; background: #222; width: 55%; border-radius: 1px; margin-top: 5px; }
-    .mock.before .main .byline { height: 5px; width: 30%; background: #ccc; border-radius: 1px; margin-top: 10px; }
-    .mock.before .main .banner-ad { margin-top: 12px; height: 50px; background: linear-gradient(90deg, #c53030 0 35%, #b7791f 35% 70%, #2c7a7b 70% 100%); border-radius: 2px; display: flex; align-items: center; justify-content: center; font-family: ui-monospace, Menlo, monospace; font-size: 9px; color: rgba(255,255,255,0.7); letter-spacing: 0.2em; }
-    .mock.before .main .para { margin-top: 10px; }
-    .mock.before .main .para div { height: 4px; background: #ccc; border-radius: 1px; margin-bottom: 5px; }
-    .mock.before .main .para div:nth-child(1) { width: 96%; }
-    .mock.before .main .para div:nth-child(2) { width: 92%; }
-    .mock.before .main .para div:nth-child(3) { width: 88%; }
-    .mock.before .main .para div:nth-child(4) { width: 70%; }
-    .mock.before .scrim { position: absolute; inset: 0; background: rgba(30,30,30,0.55); z-index: 2; }
-    .mock.before .popup { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 76%; background: #fff; border-radius: 3px; padding: 14px; box-shadow: 0 4px 16px rgba(0,0,0,0.18); z-index: 3; }
-    .mock.before .popup .x { position: absolute; top: 6px; right: 8px; font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #888; line-height: 1; }
-    .mock.before .popup .h { height: 9px; width: 70%; background: #222; border-radius: 1px; }
-    .mock.before .popup .l1 { height: 4px; width: 92%; background: #ccc; border-radius: 1px; margin-top: 8px; }
-    .mock.before .popup .l2 { height: 4px; width: 80%; background: #ccc; border-radius: 1px; margin-top: 4px; }
-    .mock.before .popup .pbtn { margin-top: 10px; height: 18px; width: 68px; background: var(--accent); border-radius: 2px; }
-
-    /* AFTER (reading mode) */
-    .mock.after .body { padding: 30px 34px 24px; height: calc(100% - 22px); background: #fff; }
-    .mock.after .kicker { font-family: ui-monospace, Menlo, monospace; font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase; color: #888; }
-    .mock.after .title { font-family: var(--serif); font-size: 20px; line-height: 1.25; letter-spacing: -0.01em; color: #222; margin: 10px 0 0; font-weight: 600; }
-    .mock.after .byline { font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: #888; margin-top: 12px; letter-spacing: 0.04em; }
-    .mock.after .rule { height: 1px; background: #f0f0f0; margin: 14px 0 16px; }
-    .mock.after .prose { font-family: var(--serif); font-size: 13px; line-height: 1.8; color: #444; }
-    .mock.after .prose p { margin: 0 0 10px; }
+    /* 對照截圖（示範頁經真的 JRead 處理，來源見 store-assets/sources/landing-demo） */
+    .compare-item .shot { display: block; width: 100%; height: auto; border: 1px solid #e2e2e2; border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,0.08); }
+    html[data-lang="en"] .shot-zh, html:not([data-lang="en"]) .shot-en { display: none; }
 
     /* Features */
     .features { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
@@ -434,39 +376,13 @@
       <div class="compare-grid">
         <div class="compare-item before">
           <p class="compare-label" data-i18n="compare.before">啟動前</p>
-          <div class="mock before" role="img" aria-label="A cluttered web page full of ads, a sidebar and a popup.">
-            <div class="chrome"><i></i><i></i><i></i><div class="url"></div></div>
-            <div class="body">
-              <div class="site-header"><div class="logo"></div><div class="nav"><span></span><span></span><span></span></div></div>
-              <aside class="side">
-                <div class="ad">AD · 300×250</div>
-                <div class="widget"><div style="width:55%"></div><div></div><div></div></div>
-              </aside>
-              <div class="main">
-                <div class="title"></div><div class="title2"></div><div class="byline"></div>
-                <div class="banner-ad">SPONSORED</div>
-                <div class="para"><div></div><div></div><div></div><div></div></div>
-              </div>
-              <div class="scrim"></div>
-              <div class="popup"><span class="x">✕</span><div class="h"></div><div class="l1"></div><div class="l2"></div><div class="pbtn"></div></div>
-            </div>
-          </div>
+          <img class="shot shot-zh" src="compare-before-zh.png" width="1280" height="800" loading="lazy" alt="示範文章頁啟動前：橫幅廣告、側欄與訂閱彈窗蓋住文章">
+          <img class="shot shot-en" src="compare-before-en.png" width="1280" height="800" loading="lazy" alt="A demo article page before JRead: banner ad, sidebar and a subscription pop-up over the article">
         </div>
         <div class="compare-item after">
           <p class="compare-label" data-i18n="compare.after">JRead 啟動後</p>
-          <div class="mock after" role="img" aria-label="The same page in JRead reading mode: just the title and clean paragraphs.">
-            <div class="chrome"><i></i><i></i><i></i><div class="url"></div></div>
-            <div class="body">
-              <div class="kicker">Essay · 12 min read</div>
-              <div class="title">論專注：為什麼我們越來越讀不完一篇長文</div>
-              <div class="byline">By 林書宇 — Mar 2026</div>
-              <div class="rule"></div>
-              <div class="prose">
-                <p>一篇文章常被廣告、側欄和彈窗包圍</p>
-                <p>JRead 把它們移開，只留下文字、段落與留白</p>
-              </div>
-            </div>
-          </div>
+          <img class="shot shot-zh" src="compare-after-zh.png" width="1280" height="800" loading="lazy" alt="同一頁啟動 JRead 之後：只剩標題、作者列、圖片與內文">
+          <img class="shot shot-en" src="compare-after-en.png" width="1280" height="800" loading="lazy" alt="The same page in JRead reading mode: just the title, byline, image and text">
         </div>
       </div>
       <p class="compare-caption" data-i18n="compare.caption">同一個頁面：雜訊收起來，版面重排</p>
