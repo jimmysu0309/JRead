@@ -4,19 +4,19 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>JRead｜一鍵純閱讀，還你乾淨文字</title>
-  <meta name="description" content="純閱讀模式擴充功能，一鍵隱藏廣告、側欄、彈窗、推薦列，只留下乾淨排版的主文。閱讀模式全程在你的瀏覽器本機處理">
+  <meta name="description" content="閱讀模式擴充功能：把廣告、側欄、彈窗、推薦列收起來，只留主文。閱讀模式全程在你的瀏覽器本機處理">
 
   <!-- Open Graph / Social Preview -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="JRead — 一鍵純閱讀，還你乾淨文字">
-  <meta property="og:description" content="一鍵隱藏廣告、側欄、彈窗、推薦列，只留下乾淨排版的主文。閱讀模式全程本機處理">
+  <meta property="og:description" content="把廣告、側欄、彈窗、推薦列收起來，只留主文。閱讀模式全程本機處理">
   <meta property="og:image" content="https://reader.jread.app/og-image.png">
   <meta property="og:url" content="https://reader.jread.app/">
 
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="JRead — 一鍵純閱讀，還你乾淨文字">
-  <meta name="twitter:description" content="一鍵隱藏廣告、側欄、彈窗、推薦列，只留下乾淨排版的主文。閱讀模式全程本機處理">
+  <meta name="twitter:description" content="把廣告、側欄、彈窗、推薦列收起來，只留主文。閱讀模式全程本機處理">
   <meta name="twitter:image" content="https://reader.jread.app/og-image.png">
 
   <link rel="icon" type="image/png" href="icon-512.png">
@@ -391,7 +391,7 @@
     <div class="container">
       <img src="icon-512.png" alt="JRead" class="hero-icon">
       <h1>JRead<span class="hero-sep">｜</span><span class="hero-subtitle" data-i18n="hero.subtitle">一鍵純閱讀，還你乾淨文字</span></h1>
-      <p class="tagline" data-i18n="hero.tagline">廣告、側欄、彈窗、推薦列通通移走，只留下乾淨排版的主文<br>閱讀模式全程在你的瀏覽器本機完成</p>
+      <p class="tagline" data-i18n="hero.tagline">廣告、側欄、彈窗、推薦列收起來，只留主文<br>閱讀模式全程在你的瀏覽器本機完成</p>
       <div class="btn-row">
         <a class="btn-download disabled" aria-disabled="true">
           <span data-i18n="btn.cws.text">Chrome Web Store</span>
@@ -419,12 +419,11 @@
     <div class="privacy-hero">
       <h2 data-i18n="privacy.heading">為什麼做 JRead？</h2>
       <p data-i18n="privacy.intro1">不少閱讀器會把你開啟的文章送到自家伺服器處理。JRead 的做法相反，所有處理都留在你的瀏覽器</p>
-      <p data-i18n="privacy.intro2">JRead 把「乾淨閱讀」和「隱私」綁在一起：</p>
       <div class="privacy-points">
-        <div class="privacy-point" data-i18n="privacy.point1"><strong>全本機處理</strong>：主文偵測、雜訊清除、排版全部在你的瀏覽器跑，頁面內容不上傳任何伺服器</div>
-        <div class="privacy-point" data-i18n="privacy.point2"><strong>設定留在本機</strong>：偏好只存在你的瀏覽器，跨裝置同步走瀏覽器內建機制，不經第三方</div>
-        <div class="privacy-point" data-i18n="privacy.point3"><strong>開放原始碼</strong>：程式碼完全公開，任何人都能檢視，確認沒有後門</div>
-        <div class="privacy-point" data-i18n="privacy.point4"><strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 AI 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key</div>
+        <div class="privacy-point" data-i18n="privacy.point1"><strong>全本機處理</strong>：找主文、清雜訊、排版都在你的瀏覽器裡完成</div>
+        <div class="privacy-point" data-i18n="privacy.point2"><strong>設定留在本機</strong>：偏好存在你的瀏覽器，跨裝置同步走瀏覽器內建機制</div>
+        <div class="privacy-point" data-i18n="privacy.point3"><strong>開放原始碼</strong>：程式碼公開，任何人都能檢視</div>
+        <div class="privacy-point" data-i18n="privacy.point4"><strong>選用整合才連網</strong>：連結稍後閱讀或 AI 服務之後才對外連線，資料只送到你設定的服務，用你自己的帳號與金鑰</div>
       </div>
     </div>
   </div>
@@ -470,7 +469,7 @@
           </div>
         </div>
       </div>
-      <p class="compare-caption" data-i18n="compare.caption">同一個頁面，雜訊清掉、排版重整，讀起來像一本書</p>
+      <p class="compare-caption" data-i18n="compare.caption">同一個頁面：雜訊收起來，版面重排</p>
     </div>
   </div>
 
@@ -480,10 +479,12 @@
       <h2 data-i18n="jreader.heading">JReader：內建的稍後閱讀器</h2>
       <p data-i18n="jreader.intro">JReader 是 JRead 內建的閱讀器，把你存下的文章列成清單，用同一套版面來讀</p>
       <div class="privacy-points">
-        <div class="privacy-point" data-i18n="jreader.point1"><strong>資料在自己手上</strong>：文章、重點與閱讀進度存在你自己架設的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader 伺服器</a>，資料由自己掌控</div>
+        <div class="privacy-point" data-i18n="jreader.point1"><strong>資料在自己手上</strong>：文章、重點與閱讀進度存在你自己架設的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader 伺服器</a></div>
         <div class="privacy-point" data-i18n="jreader.point2"><strong>AI 幫你架</strong>：架設可以請 AI 照著說明幫你做完，不需要懂技術細節</div>
-        <div class="privacy-point" data-i18n="jreader.point3"><strong>不只是清單</strong>：畫重點、全文搜尋與 AI 搜尋、編輯文章、跨裝置接續閱讀，離線也能讀</div>
-        <div class="privacy-point" data-i18n="jreader.point4"><strong>不想自己架也行</strong>：連結 Readwise Reader，一樣用 JReader 的版面讀文章、畫重點</div>
+        <div class="privacy-point" data-i18n="jreader.point3"><strong>連譯文一起存</strong>：存下的是你當下看到的版本，翻譯過的頁面存的就是譯文</div>
+        <div class="privacy-point" data-i18n="jreader.point4"><strong>分享文章</strong>：單篇文章可以產生公開連結，也能送給同一台 JReader 上的其他帳號</div>
+        <div class="privacy-point" data-i18n="jreader.point5"><strong>書庫功能</strong>：畫重點、全文搜尋與 AI 搜尋、編輯文章、跨裝置接續閱讀、離線閱讀</div>
+        <div class="privacy-point" data-i18n="jreader.point6"><strong>不想自己架也行</strong>：連結 Readwise Reader，一樣用這套版面讀文章、畫重點</div>
       </div>
     </div>
   </div>
@@ -494,96 +495,96 @@
       <h2 data-i18n="features.heading">功能特色</h2>
       <div class="features">
         <div class="feature">
-          <h3 data-i18n="feature.detect.title">智慧主文偵測</h3>
-          <p data-i18n="feature.detect.body">用 article 標籤、Schema.org、內容密度啟發式找出主文；找不到就不動原頁，不亂套排版</p>
+          <h3 data-i18n="feature.detect.title">主文偵測</h3>
+          <p data-i18n="feature.detect.body">依 article 標籤、Schema.org 與內容密度找出主文；找不到就不動原頁</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.type.title">乾淨排版</h3>
-          <p data-i18n="feature.type.body">可選襯線或無襯線、三段字重、可調行高與版心寬度，中英文都讀得舒服；標題下統一一行「作者 · 網站 · 日期」</p>
+          <p data-i18n="feature.type.body">襯線或無襯線、三段字重，行高與版心寬度可調；標題下統一一行「作者 · 網站 · 日期」</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.theme.title">五種閱讀主題</h3>
-          <p data-i18n="feature.theme.body">亮、暗、米色、灰、夜藍隨時切換，配色對齊 Apple Books，OLED 夜間友善</p>
+          <p data-i18n="feature.theme.body">亮、暗、米色、灰、夜藍</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.latin.title">英文字型自選</h3>
-          <p data-i18n="feature.latin.body">可單獨指定英文 / 數字用哪支拉丁字型，中文照襯線 / 無襯線渲染；內附多支跨平台可變字型</p>
+          <p data-i18n="feature.latin.body">英文與數字可另外指定拉丁字型，內附多支字型</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.expand.title">收合內容自動攤開</h3>
-          <p data-i18n="feature.expand.body">百科 infobox 的可展開清單、accordion 面板、原生 details 區塊自動攤開——閱讀模式會清掉頁面上的按鈕，不攤開就再也點不出來；文末導覽連結表仍維持收合</p>
+          <p data-i18n="feature.expand.body">站方預設折起來的清單、面板與 details 區塊自動攤開；文末導覽連結表維持收合</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.edit.title">編輯模式</h3>
-          <p data-i18n="feature.edit.body">cleaner 漏掉的雜訊段落以虛線框標出，點一下即移除，誤刪可復原或 Cmd/Ctrl+Z；讓文章在列印或送稍後閱讀服務時更乾淨</p>
+          <p data-i18n="feature.edit.body">漏掉的雜訊段落點一下就移除，可復原；列印或送出時更乾淨</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.focus.title">段落焦點捲動</h3>
-          <p data-i18n="feature.focus.body">捲動模式下左側指示條標記目前段落，按 Space 跳下一段、低於門檻自動平滑捲回</p>
+          <p data-i18n="feature.focus.body">捲動模式下標出目前段落，按 Space 跳下一段</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.idlecursor.title">閒置隱藏游標</h3>
-          <p data-i18n="feature.idlecursor.body">閱讀模式下滑鼠停著不動 2 秒就藏起游標，移動或點擊立刻回來；捲動不算移動，用滾輪或 Space 讀時游標一直隱藏</p>
+          <p data-i18n="feature.idlecursor.body">滑鼠停 2 秒就藏起游標，移動或點擊立刻回來</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.paged.title">翻頁模式</h3>
-          <p data-i18n="feature.paged.body">捲動 / 翻頁二選一：翻頁像電子書一樣左右翻頁——手機滑動、桌面方向鍵或滾輪，底部頁碼可當快速捲動器</p>
+          <p data-i18n="feature.paged.body">像電子書一樣左右翻頁：手機滑動、桌面用方向鍵或滾輪，底部頁碼可拖曳快速跳頁</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.imageview.title">圖片預覽</h3>
-          <p data-i18n="feature.imageview.body">點內文圖片開全螢幕預覽：大圖縮到螢幕內、小圖維持原尺寸，自動換成最大可用的原圖</p>
+          <p data-i18n="feature.imageview.body">點內文圖片開全螢幕預覽，自動換成最大可用的原圖</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.profiles.title">設定檔</h3>
-          <p data-i18n="feature.profiles.body">把整組版面設定存成具名設定檔，最多 5 組一鍵切換；每台裝置各選各的，調整後可直接更新原設定檔，懸浮按鈕長按選單也能切</p>
+          <p data-i18n="feature.profiles.body">把整組版面設定存成設定檔，最多 5 組，每台裝置各選各的</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.floating.title">懸浮按鈕</h3>
-          <p data-i18n="feature.floating.body">頁面左下角常駐圓形 J 按鈕，點一下切換閱讀模式、長按開選單，可沿左緣上下拖動；閱讀模式中按 ? 看快速鍵</p>
+          <p data-i18n="feature.floating.body">頁面左下角的 J 按鈕：點一下切換閱讀模式，長按開選單</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.resume.title">閱讀位置記憶</h3>
-          <p data-i18n="feature.resume.body">看到一半離開，效期內重新進入閱讀模式自動回到上次位置——捲動模式記段落、翻頁模式記頁數</p>
+          <p data-i18n="feature.resume.body">看到一半離開，下次進入閱讀模式回到上次的位置</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.readwise.title">送到稍後閱讀服務</h3>
-          <p data-i18n="feature.readwise.body">把處理過的乾淨主文一鍵送進自架的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini、Claude 或 OpenAI 自動產生摘要。JReader 可以請 AI 照著說明幫你架好，不需要懂技術細節</p>
+          <p data-i18n="feature.readwise.body">把整理好的主文送到自架的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>、Readwise Reader 或 Instapaper（限 iPhone / iPad 版）；可用你自己的 AI 金鑰產生摘要</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.reader.title">文章清單</h3>
-          <p data-i18n="feature.reader.body">存下的文章列成清單，點進去用 JRead 的閱讀版型呈現，主題 / 字型 / 字級 / 翻頁全部沿用，也記住閱讀位置；JReader 從網頁版或 iPhone / iPad App 開，Readwise 與 Instapaper 從工具列圖示選單的「進入 Reader」開</p>
+          <p data-i18n="feature.reader.body">存下的文章列成清單，用同一套閱讀版面開啟，也記住閱讀位置</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.highlight.title">畫重點與文章重點</h3>
-          <p data-i18n="feature.highlight.body">選取文字就能畫重點，JReader 與 Readwise 的重點互通；所有畫過重點的文章集中在一頁，可搜尋、排序，點重點跳到文章那一段，也能複製或匯出成 Markdown；按「圖卡」把重點做成可分享的圖片</p>
+          <p data-i18n="feature.highlight.body">選取文字就能畫重點，JReader 與 Readwise 互通；重點集中在一頁，可搜尋、匯出成 Markdown，也能做成圖卡分享</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.find.title">搜尋內文</h3>
-          <p data-i18n="feature.find.body">讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁</p>
+          <p data-i18n="feature.find.body">讀文章時按 F，即時標出所有符合的字，Enter 跳下一個</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.aisearch.title">JReader AI 搜尋</h3>
-          <p data-i18n="feature.aisearch.body">用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，用你自己的金鑰</p>
+          <p data-i18n="feature.aisearch.body">用一句話描述想找的文章，AI 搜尋你的書庫並說明每一篇為什麼列入，可以接著追問；用你自己的金鑰</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.articleedit.title">編輯文章</h3>
-          <p data-i18n="feature.articleedit.body">翻譯有錯直接在 JReader 的文章頁修正：按 E 後點文字就能改，可搜尋取代、一步步復原，改錯了能回到上一版或原文；標題、作者、日期、摘要與封面圖也能改</p>
+          <p data-i18n="feature.articleedit.body">翻譯有錯直接在文章頁修正，可搜尋取代、復原，也能回到原文；標題、作者等資訊也能改</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.sync.title">跨裝置接續與離線閱讀</h3>
-          <p data-i18n="feature.sync.body">JReader 記下你讀到哪裡，在另一台裝置打開同一篇會接著讀；文章清單與讀過的文章存在本機，重新整理立刻顯示，離線也看得到</p>
+          <p data-i18n="feature.sync.body">在另一台裝置打開同一篇會接著讀；讀過的文章存在本機，離線也看得到</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.iosapp.title">iPhone / iPad App</h3>
-          <p data-i18n="feature.iosapp.body">打開 JRead App 就直接進文章清單讀文章，設定與 Safari 中的 JRead 自動同步；在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務</p>
+          <p data-i18n="feature.iosapp.body">打開 App 直接進文章清單，設定與 Safari 中的 JRead 同步；在 Safari 分享面板點 JRead 就能送出眼前這頁</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.i18n.title">繁體中文與英文介面</h3>
-          <p data-i18n="feature.i18n.body">擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有兩種介面語言，預設跟隨系統，也可在設定頁手動切換</p>
+          <p data-i18n="feature.i18n.body">預設跟隨系統語言，可在設定頁切換</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.shortcuts.title">自訂快速鍵</h3>
-          <p data-i18n="feature.shortcuts.body">可為切換閱讀模式 / 送到稍後閱讀服務 / YouTube 無邊模式 / 切換翻頁模式錄製自訂組合鍵，Chrome 與 Safari 皆通用</p>
+          <p data-i18n="feature.shortcuts.body">切換閱讀模式、送出文章、翻頁模式等動作可錄製自己的組合鍵</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.youtube.title">YouTube 觀影模式</h3>
@@ -591,7 +592,7 @@
         </div>
         <div class="feature">
           <h3 data-i18n="feature.xthread.title">X 串文與 Facebook 貼文</h3>
-          <p data-i18n="feature.xthread.body">在 X（Twitter）貼文頁啟動閱讀模式，同一位作者的連續貼文合成一篇文章，其他人的回覆不列入；Facebook 單篇貼文也能抽出來用同一套版面讀，留言收起來</p>
+          <p data-i18n="feature.xthread.body">X 貼文頁把同一位作者的連續貼文合成一篇，其他人的回覆不列入；Facebook 單篇貼文也能抽出來讀</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.autodomain.title">自動啟動網域</h3>
@@ -599,11 +600,11 @@
         </div>
         <div class="feature">
           <h3 data-i18n="feature.linkfollow.title">點連結延續閱讀模式</h3>
-          <p data-i18n="feature.linkfollow.body">閱讀模式下點文內連結，目標頁自動進入閱讀模式，可在設定關閉</p>
+          <p data-i18n="feature.linkfollow.body">閱讀模式下點文內連結，目標頁也進入閱讀模式，可在設定關閉</p>
         </div>
         <div class="feature">
           <h3 data-i18n="feature.spacing.title">中英文自動補空白</h3>
-          <p data-i18n="feature.spacing.body">中文與英文、數字相鄰處自動補空白，半形標點轉全形，程式碼與連結不受影響</p>
+          <p data-i18n="feature.spacing.body">中文與英文、數字之間自動補空白，半形標點轉全形</p>
         </div>
       </div>
     </div>
@@ -625,14 +626,14 @@
           <div class="step-num">2</div>
           <div class="step-body">
             <h3 data-i18n="install.step2.title">打開任一文章</h3>
-            <p data-i18n="install.step2.body">新聞、部落格、論文、Medium、Substack，任何以文字為主的頁面都可以</p>
+            <p data-i18n="install.step2.body">新聞、部落格、技術文件等以文字為主的頁面</p>
           </div>
         </div>
         <div class="step">
           <div class="step-num">3</div>
           <div class="step-body">
             <h3 data-i18n="install.step3.title">啟動閱讀模式</h3>
-            <p data-i18n="install.step3.body">點工具列的 JRead 圖示，或用懸浮按鈕、快速鍵（預設 ⌥R），雜訊立刻消失</p>
+            <p data-i18n="install.step3.body">點工具列的 JRead 圖示，或用懸浮按鈕、快速鍵（預設 ⌥R）</p>
           </div>
         </div>
       </div>
@@ -660,10 +661,10 @@
       var I18N = {
         'zh-TW': {
           'meta.title': 'JRead｜一鍵純閱讀，還你乾淨文字',
-          'meta.description': '純閱讀模式擴充功能，一鍵隱藏廣告、側欄、彈窗、推薦列，只留下乾淨排版的主文。閱讀模式全程在你的瀏覽器本機處理',
+          'meta.description': '閱讀模式擴充功能：把廣告、側欄、彈窗、推薦列收起來，只留主文。閱讀模式全程在你的瀏覽器本機處理',
 
           'hero.subtitle': '一鍵純閱讀，還你乾淨文字',
-          'hero.tagline': '廣告、側欄、彈窗、推薦列通通移走，只留下乾淨排版的主文<br>閱讀模式全程在你的瀏覽器本機完成',
+          'hero.tagline': '廣告、側欄、彈窗、推薦列收起來，只留主文<br>閱讀模式全程在你的瀏覽器本機完成',
           'btn.cws.text': 'Chrome Web Store',
           'btn.cws.status': '即將上架',
           'btn.github.text': '從 GitHub 下載手動安裝',
@@ -676,87 +677,88 @@
 
           'privacy.heading': '為什麼做 JRead？',
           'privacy.intro1': '不少閱讀器會把你開啟的文章送到自家伺服器處理。JRead 的做法相反，所有處理都留在你的瀏覽器',
-          'privacy.intro2': 'JRead 把「乾淨閱讀」和「隱私」綁在一起：',
-          'privacy.point1': '<strong>全本機處理</strong>：主文偵測、雜訊清除、排版全部在你的瀏覽器跑，頁面內容不上傳任何伺服器',
-          'privacy.point2': '<strong>設定留在本機</strong>：偏好只存在你的瀏覽器，跨裝置同步走瀏覽器內建機制，不經第三方',
-          'privacy.point3': '<strong>開放原始碼</strong>：程式碼完全公開，任何人都能檢視，確認沒有後門',
-          'privacy.point4': '<strong>選用整合才連網</strong>：只有連結了 Readwise / Instapaper / <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>（送出文章、在 JReader 讀文章、畫重點、同步閱讀進度）或開啟 AI 摘要、使用 AI 搜尋時才連外，且用你自己的帳號與 API key',
+          'privacy.point1': '<strong>全本機處理</strong>：找主文、清雜訊、排版都在你的瀏覽器裡完成',
+          'privacy.point2': '<strong>設定留在本機</strong>：偏好存在你的瀏覽器，跨裝置同步走瀏覽器內建機制',
+          'privacy.point3': '<strong>開放原始碼</strong>：程式碼公開，任何人都能檢視',
+          'privacy.point4': '<strong>選用整合才連網</strong>：連結稍後閱讀或 AI 服務之後才對外連線，資料只送到你設定的服務，用你自己的帳號與金鑰',
 
           'compare.before': '啟動前',
           'compare.after': 'JRead 啟動後',
-          'compare.caption': '同一個頁面，雜訊清掉、排版重整，讀起來像一本書',
+          'compare.caption': '同一個頁面：雜訊收起來，版面重排',
           'jreader.heading': 'JReader：內建的稍後閱讀器',
           'jreader.intro': 'JReader 是 JRead 內建的閱讀器，把你存下的文章列成清單，用同一套版面來讀',
-          'jreader.point1': '<strong>資料在自己手上</strong>：文章、重點與閱讀進度存在你自己架設的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader 伺服器</a>，資料由自己掌控',
+          'jreader.point1': '<strong>資料在自己手上</strong>：文章、重點與閱讀進度存在你自己架設的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader 伺服器</a>',
           'jreader.point2': '<strong>AI 幫你架</strong>：架設可以請 AI 照著說明幫你做完，不需要懂技術細節',
-          'jreader.point3': '<strong>不只是清單</strong>：畫重點、全文搜尋與 AI 搜尋、編輯文章、跨裝置接續閱讀，離線也能讀',
-          'jreader.point4': '<strong>不想自己架也行</strong>：連結 Readwise Reader，一樣用 JReader 的版面讀文章、畫重點',
+          'jreader.point3': '<strong>連譯文一起存</strong>：存下的是你當下看到的版本，翻譯過的頁面存的就是譯文',
+          'jreader.point4': '<strong>分享文章</strong>：單篇文章可以產生公開連結，也能送給同一台 JReader 上的其他帳號',
+          'jreader.point5': '<strong>書庫功能</strong>：畫重點、全文搜尋與 AI 搜尋、編輯文章、跨裝置接續閱讀、離線閱讀',
+          'jreader.point6': '<strong>不想自己架也行</strong>：連結 Readwise Reader，一樣用這套版面讀文章、畫重點',
 
           'features.heading': '功能特色',
-          'feature.detect.title': '智慧主文偵測',
-          'feature.detect.body': '用 article 標籤、Schema.org、內容密度啟發式找出主文；找不到就不動原頁，不亂套排版',
+          'feature.detect.title': '主文偵測',
+          'feature.detect.body': '依 article 標籤、Schema.org 與內容密度找出主文；找不到就不動原頁',
           'feature.type.title': '乾淨排版',
-          'feature.type.body': '可選襯線或無襯線、三段字重、可調行高與版心寬度，中英文都讀得舒服；標題下統一一行「作者 · 網站 · 日期」',
+          'feature.type.body': '襯線或無襯線、三段字重，行高與版心寬度可調；標題下統一一行「作者 · 網站 · 日期」',
           'feature.theme.title': '五種閱讀主題',
-          'feature.theme.body': '亮、暗、米色、灰、夜藍隨時切換，配色對齊 Apple Books，OLED 夜間友善',
+          'feature.theme.body': '亮、暗、米色、灰、夜藍',
           'feature.latin.title': '英文字型自選',
-          'feature.latin.body': '可單獨指定英文 / 數字用哪支拉丁字型，中文照襯線 / 無襯線渲染；內附多支跨平台可變字型',
+          'feature.latin.body': '英文與數字可另外指定拉丁字型，內附多支字型',
           'feature.expand.title': '收合內容自動攤開',
-          'feature.expand.body': '百科 infobox 的可展開清單、accordion 面板、原生 details 區塊自動攤開——閱讀模式會清掉頁面上的按鈕，不攤開就再也點不出來；文末導覽連結表仍維持收合',
+          'feature.expand.body': '站方預設折起來的清單、面板與 details 區塊自動攤開；文末導覽連結表維持收合',
           'feature.edit.title': '編輯模式',
-          'feature.edit.body': 'cleaner 漏掉的雜訊段落以虛線框標出，點一下即移除，誤刪可復原或 Cmd/Ctrl+Z；讓文章在列印或送稍後閱讀服務時更乾淨',
+          'feature.edit.body': '漏掉的雜訊段落點一下就移除，可復原；列印或送出時更乾淨',
           'feature.focus.title': '段落焦點捲動',
-          'feature.focus.body': '捲動模式下左側指示條標記目前段落，按 Space 跳下一段、低於門檻自動平滑捲回',
+          'feature.focus.body': '捲動模式下標出目前段落，按 Space 跳下一段',
           'feature.idlecursor.title': '閒置隱藏游標',
-          'feature.idlecursor.body': '閱讀模式下滑鼠停著不動 2 秒就藏起游標，移動或點擊立刻回來；捲動不算移動，用滾輪或 Space 讀時游標一直隱藏',
+          'feature.idlecursor.body': '滑鼠停 2 秒就藏起游標，移動或點擊立刻回來',
           'feature.paged.title': '翻頁模式',
-          'feature.paged.body': '捲動 / 翻頁二選一：翻頁像電子書一樣左右翻頁——手機滑動、桌面方向鍵或滾輪，底部頁碼可當快速捲動器',
+          'feature.paged.body': '像電子書一樣左右翻頁：手機滑動、桌面用方向鍵或滾輪，底部頁碼可拖曳快速跳頁',
           'feature.imageview.title': '圖片預覽',
-          'feature.imageview.body': '點內文圖片開全螢幕預覽：大圖縮到螢幕內、小圖維持原尺寸，自動換成最大可用的原圖',
+          'feature.imageview.body': '點內文圖片開全螢幕預覽，自動換成最大可用的原圖',
           'feature.profiles.title': '設定檔',
-          'feature.profiles.body': '把整組版面設定存成具名設定檔，最多 5 組一鍵切換；每台裝置各選各的，調整後可直接更新原設定檔，懸浮按鈕長按選單也能切',
+          'feature.profiles.body': '把整組版面設定存成設定檔，最多 5 組，每台裝置各選各的',
           'feature.floating.title': '懸浮按鈕',
-          'feature.floating.body': '頁面左下角常駐圓形 J 按鈕，點一下切換閱讀模式、長按開選單，可沿左緣上下拖動；閱讀模式中按 ? 看快速鍵',
+          'feature.floating.body': '頁面左下角的 J 按鈕：點一下切換閱讀模式，長按開選單',
           'feature.resume.title': '閱讀位置記憶',
-          'feature.resume.body': '看到一半離開，效期內重新進入閱讀模式自動回到上次位置——捲動模式記段落、翻頁模式記頁數',
+          'feature.resume.body': '看到一半離開，下次進入閱讀模式回到上次的位置',
           'feature.readwise.title': '送到稍後閱讀服務',
-          'feature.readwise.body': '把處理過的乾淨主文一鍵送進自架的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini、Claude 或 OpenAI 自動產生摘要。JReader 可以請 AI 照著說明幫你架好，不需要懂技術細節',
+          'feature.readwise.body': '把整理好的主文送到自架的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>、Readwise Reader 或 Instapaper（限 iPhone / iPad 版）；可用你自己的 AI 金鑰產生摘要',
           'feature.reader.title': '文章清單',
-          'feature.reader.body': '存下的文章列成清單，點進去用 JRead 的閱讀版型呈現，主題 / 字型 / 字級 / 翻頁全部沿用，也記住閱讀位置；JReader 從網頁版或 iPhone / iPad App 開，Readwise 與 Instapaper 從工具列圖示選單的「進入 Reader」開',
+          'feature.reader.body': '存下的文章列成清單，用同一套閱讀版面開啟，也記住閱讀位置',
           'feature.highlight.title': '畫重點與文章重點',
-          'feature.highlight.body': '選取文字就能畫重點，JReader 與 Readwise 的重點互通；所有畫過重點的文章集中在一頁，可搜尋、排序，點重點跳到文章那一段，也能複製或匯出成 Markdown；按「圖卡」把重點做成可分享的圖片',
+          'feature.highlight.body': '選取文字就能畫重點，JReader 與 Readwise 互通；重點集中在一頁，可搜尋、匯出成 Markdown，也能做成圖卡分享',
           'feature.find.title': '搜尋內文',
-          'feature.find.body': '讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁',
+          'feature.find.body': '讀文章時按 F，即時標出所有符合的字，Enter 跳下一個',
           'feature.aisearch.title': 'JReader AI 搜尋',
-          'feature.aisearch.body': '用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，用你自己的金鑰',
+          'feature.aisearch.body': '用一句話描述想找的文章，AI 搜尋你的書庫並說明每一篇為什麼列入，可以接著追問；用你自己的金鑰',
           'feature.articleedit.title': '編輯文章',
-          'feature.articleedit.body': '翻譯有錯直接在 JReader 的文章頁修正：按 E 後點文字就能改，可搜尋取代、一步步復原，改錯了能回到上一版或原文；標題、作者、日期、摘要與封面圖也能改',
+          'feature.articleedit.body': '翻譯有錯直接在文章頁修正，可搜尋取代、復原，也能回到原文；標題、作者等資訊也能改',
           'feature.sync.title': '跨裝置接續與離線閱讀',
-          'feature.sync.body': 'JReader 記下你讀到哪裡，在另一台裝置打開同一篇會接著讀；文章清單與讀過的文章存在本機，重新整理立刻顯示，離線也看得到',
+          'feature.sync.body': '在另一台裝置打開同一篇會接著讀；讀過的文章存在本機，離線也看得到',
           'feature.iosapp.title': 'iPhone / iPad App',
-          'feature.iosapp.body': '打開 JRead App 就直接進文章清單讀文章，設定與 Safari 中的 JRead 自動同步；在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務',
+          'feature.iosapp.body': '打開 App 直接進文章清單，設定與 Safari 中的 JRead 同步；在 Safari 分享面板點 JRead 就能送出眼前這頁',
           'feature.i18n.title': '繁體中文與英文介面',
-          'feature.i18n.body': '擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有兩種介面語言，預設跟隨系統，也可在設定頁手動切換',
+          'feature.i18n.body': '預設跟隨系統語言，可在設定頁切換',
           'feature.shortcuts.title': '自訂快速鍵',
-          'feature.shortcuts.body': '可為切換閱讀模式 / 送到稍後閱讀服務 / YouTube 無邊模式 / 切換翻頁模式錄製自訂組合鍵，Chrome 與 Safari 皆通用',
+          'feature.shortcuts.body': '切換閱讀模式、送出文章、翻頁模式等動作可錄製自己的組合鍵',
           'feature.youtube.title': 'YouTube 觀影模式',
           'feature.youtube.body': '影院模式把影片放大置中、隱藏留言與推薦；無邊模式讓影片撐滿整個視窗，按 ESC 退出',
           'feature.xthread.title': 'X 串文與 Facebook 貼文',
-          'feature.xthread.body': '在 X（Twitter）貼文頁啟動閱讀模式，同一位作者的連續貼文合成一篇文章，其他人的回覆不列入；Facebook 單篇貼文也能抽出來用同一套版面讀，留言收起來',
+          'feature.xthread.body': 'X 貼文頁把同一位作者的連續貼文合成一篇，其他人的回覆不列入；Facebook 單篇貼文也能抽出來讀',
           'feature.autodomain.title': '自動啟動網域',
           'feature.autodomain.body': '常讀的網站加入清單，頁面載入就自動進入閱讀模式',
           'feature.linkfollow.title': '點連結延續閱讀模式',
-          'feature.linkfollow.body': '閱讀模式下點文內連結，目標頁自動進入閱讀模式，可在設定關閉',
+          'feature.linkfollow.body': '閱讀模式下點文內連結，目標頁也進入閱讀模式，可在設定關閉',
           'feature.spacing.title': '中英文自動補空白',
-          'feature.spacing.body': '中文與英文、數字相鄰處自動補空白，半形標點轉全形，程式碼與連結不受影響',
+          'feature.spacing.body': '中文與英文、數字之間自動補空白，半形標點轉全形',
 
           'install.heading': '安裝與使用',
           'install.step1.title': '下載並載入',
           'install.step1.body': '從 GitHub 下載 <code>.zip</code> 解壓，開啟 Chrome 前往 <code>chrome://extensions/</code>，打開右上角「開發人員模式」，點「載入未封裝項目」選擇解壓出來的資料夾',
           'install.step2.title': '打開任一文章',
-          'install.step2.body': '新聞、部落格、論文、Medium、Substack，任何以文字為主的頁面都可以',
+          'install.step2.body': '新聞、部落格、技術文件等以文字為主的頁面',
           'install.step3.title': '啟動閱讀模式',
-          'install.step3.body': '點工具列的 JRead 圖示，或用懸浮按鈕、快速鍵（預設 ⌥R），雜訊立刻消失',
+          'install.step3.body': '點工具列的 JRead 圖示，或用懸浮按鈕、快速鍵（預設 ⌥R）',
 
           'report.heading': '回報問題',
           'report.body': '遇到 bug 或有功能建議？歡迎到 <a href="https://github.com/jimmysu0309/JRead/issues" style="color:#2b6cb0;">GitHub Issues</a> 回報',
@@ -765,10 +767,10 @@
         },
         'en': {
           'meta.title': 'JRead | One click to quiet the web',
-          'meta.description': 'A reader-mode extension that hides ads, sidebars, popups and related rails with one click, leaving only the article in clean typography. Reader mode runs entirely in your browser',
+          'meta.description': 'A reader-mode extension that hides ads, sidebars, pop-ups and recommendation rails and leaves the article. Reader mode runs entirely in your browser',
 
           'hero.subtitle': 'One click to quiet the web',
-          'hero.tagline': 'Ads, sidebars, popups and related rails — all gone, leaving just the article in clean type<br>Reader mode runs entirely in your browser',
+          'hero.tagline': 'Hides ads, sidebars, pop-ups and recommendation rails and leaves the article<br>Reader mode runs entirely in your browser',
           'btn.cws.text': 'Chrome Web Store',
           'btn.cws.status': 'coming soon',
           'btn.github.text': 'Manual install from GitHub',
@@ -780,88 +782,89 @@
           'hero.sub': 'Open source · <a href="https://github.com/jimmysu0309/JRead/blob/main/README.en.md">Documentation</a> · <a href="https://github.com/jimmysu0309/JRead/releases">Changelog</a> · <a href="https://github.com/jimmysu0309/JRead">GitHub</a>',
 
           'privacy.heading': 'Why JRead?',
-          'privacy.intro1': 'Many reader tools send the articles you open to their own servers for processing. JRead does the opposite — everything stays in your browser.',
-          'privacy.intro2': 'JRead ties clean reading to privacy:',
-          'privacy.point1': '<strong>Fully local</strong>: detection, cleanup and typography all run in your browser — page content is never uploaded to any server.',
-          'privacy.point2': "<strong>Settings stay local</strong>: preferences live in your own browser; cross-device sync uses the browser's built-in mechanism, no third party.",
-          'privacy.point3': "<strong>Open source</strong>: the code is fully public — anyone can inspect it and verify there's no backdoor.",
-          'privacy.point4': '<strong>Network only when you opt in</strong>: it only reaches out once you connect Readwise / Instapaper / <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a> (sending articles, reading them in JReader, highlights, reading-progress sync) or enable AI summaries / AI search — using your own account and API key.',
+          'privacy.intro1': 'Many reader tools send the articles you open to their own servers. JRead does the opposite: everything stays in your browser.',
+          'privacy.point1': '<strong>Fully local</strong>: article detection, cleanup and layout all run in your browser.',
+          'privacy.point2': '<strong>Settings stay local</strong>: preferences live in your browser, and cross-device sync uses the browser\'s own mechanism.',
+          'privacy.point3': '<strong>Open source</strong>: the code is public and anyone can inspect it.',
+          'privacy.point4': '<strong>Network only when you opt in</strong>: JRead connects out only after you link a read-later or AI service, and data goes only to that service, with your own account and key.',
 
           'compare.before': 'Before',
           'compare.after': 'After JRead',
-          'compare.caption': 'Same page — noise stripped, layout rebuilt, reads like a book.',
+          'compare.caption': 'The same page, with the clutter hidden and the layout rebuilt.',
           'jreader.heading': 'JReader: the read-later reader built in',
           'jreader.intro': 'JReader is the reader built into JRead. It lists the articles you saved and opens them in the same layout.',
           'jreader.point1': '<strong>Your data stays with you</strong>: articles, highlights and reading progress live on a <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader server</a> you host yourself.',
           'jreader.point2': '<strong>Let AI set it up</strong>: an AI coding assistant can follow the setup guide and do the hosting for you, with no technical knowledge needed.',
-          'jreader.point3': '<strong>More than a list</strong>: highlights, full-text and AI search, article editing, cross-device resume, and offline reading.',
-          'jreader.point4': '<strong>Or skip the hosting</strong>: connect Readwise Reader and read and highlight your articles in the same JReader layout.',
+          'jreader.point3': '<strong>Translations are saved too</strong>: JReader saves the page as you see it, so a translated page is saved in translation.',
+          'jreader.point4': '<strong>Share articles</strong>: create a public link for an article, or send it to another account on the same JReader.',
+          'jreader.point5': '<strong>Library tools</strong>: highlights, full-text and AI search, article editing, cross-device resume and offline reading.',
+          'jreader.point6': '<strong>Or skip the hosting</strong>: connect Readwise Reader and read and highlight in the same layout.',
 
           'features.heading': 'Features',
-          'feature.detect.title': 'Smart article detection',
-          'feature.detect.body': 'Finds the main content via the article tag, Schema.org and content-density heuristics — and leaves the page untouched when it can\'t.',
+          'feature.detect.title': 'Article detection',
+          'feature.detect.body': 'Finds the article through the article tag, Schema.org and content density, and leaves the page untouched when it can\'t.',
           'feature.type.title': 'Clean typography',
-          'feature.type.body': 'Serif or sans, three font weights, adjustable line height and column width — comfortable for both Chinese and English; one tidy “author · site · date” line under every title.',
+          'feature.type.body': 'Serif or sans, three font weights, adjustable line height and content width; one "author · site · date" line under every title.',
           'feature.theme.title': 'Five reading themes',
-          'feature.theme.body': 'Switch between light, dark, sepia, gray and night blue anytime — colours matched to Apple Books, easy on OLED screens at night.',
+          'feature.theme.body': 'Light, dark, sepia, gray and night blue.',
           'feature.latin.title': 'Latin font picker',
-          'feature.latin.body': 'Pick a separate font for Latin letters and digits while Chinese keeps its serif/sans rendering — several cross-platform variable fonts bundled in.',
+          'feature.latin.body': 'Pick a separate font for Latin letters and digits; several fonts are bundled.',
           'feature.expand.title': 'Collapsed content expanded',
-          'feature.expand.body': 'Expandable infobox lists, accordion panels and native details blocks are opened automatically — reading mode strips the page buttons, so otherwise that content is unreachable. Navigation tables at the end stay collapsed.',
+          'feature.expand.body': 'Lists, panels and details blocks the site collapses by default are opened automatically; navigation tables at the end stay collapsed.',
           'feature.edit.title': 'Edit mode',
-          'feature.edit.body': 'Noise the cleaner missed is outlined with a dashed box; tap to remove, undo with the button or Cmd/Ctrl+Z — for a cleaner printout or read-later export.',
+          'feature.edit.body': 'Click leftover clutter to remove it, with undo, for a cleaner printout or export.',
           'feature.focus.title': 'Paragraph focus scroll',
-          'feature.focus.body': 'In scroll mode, a side rail marks the current paragraph; press Space to jump to the next, with smooth scroll-back.',
+          'feature.focus.body': 'In scroll mode, marks the current paragraph; press Space to jump to the next.',
           'feature.idlecursor.title': 'Hide cursor while idle',
-          'feature.idlecursor.body': 'In reading mode the cursor disappears after 2 seconds of stillness and returns the instant you move or click; scrolling does not count, so it stays hidden while you read with the wheel or Space.',
+          'feature.idlecursor.body': 'The cursor hides after 2 seconds of stillness and returns when you move or click.',
           'feature.paged.title': 'Page-flip mode',
-          'feature.paged.body': 'Scroll or paged — your choice. Paged flips left/right like an e-book: swipe on mobile, arrow keys or wheel on desktop; the page number doubles as a fast scrubber.',
+          'feature.paged.body': 'Flip left and right like an e-book: swipe on mobile, arrow keys or wheel on desktop, and drag the page number to jump.',
           'feature.imageview.title': 'Image preview',
-          'feature.imageview.body': 'Click an article image for a full-screen preview: large images fit the screen, small ones stay at their original size, and the largest available source loads automatically.',
+          'feature.imageview.body': 'Click an article image for a full-screen preview that loads the largest available source.',
           'feature.profiles.title': 'Profiles',
-          'feature.profiles.body': 'Save the whole layout setup as a named profile — up to 5 — and switch with one click; each device picks its own, edits can be saved back to the profile, and the floating button\'s long-press menu can switch too.',
+          'feature.profiles.body': 'Save a whole layout setup as a profile, up to 5, and each device picks its own.',
           'feature.floating.title': 'Floating button',
-          'feature.floating.body': 'A round J button in the bottom-left corner: tap to toggle reading mode, long-press for the menu, drag it up and down along the left edge; press ? in reading mode to see the shortcuts.',
+          'feature.floating.body': 'A J button in the bottom-left corner: tap to toggle reading mode, long-press for the menu.',
           'feature.resume.title': 'Resume reading position',
-          'feature.resume.body': 'Leave mid-article and re-enter reading mode within the retention window to pick up where you left off — by paragraph in scroll mode, by page in paged mode.',
+          'feature.resume.body': 'Leave mid-article and reading mode returns to where you stopped next time.',
           'feature.readwise.title': 'Send to a read-later service',
-          'feature.readwise.body': 'Push the cleaned article straight into a self-hosted <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>, Readwise Reader or Instapaper (your choice), bypassing the original site\'s parser; optional AI auto-summary with Gemini, Claude or OpenAI. An AI coding assistant can follow the setup guide and host JReader for you, with no technical knowledge needed.',
+          'feature.readwise.body': 'Send the cleaned article to a self-hosted <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>, Readwise Reader or Instapaper (iPhone / iPad version only), with an optional summary from your own AI key.',
           'feature.reader.title': 'Article list',
-          'feature.reader.body': 'Your saved articles in one list, opened in JRead\'s reading layout with the same theme / font / size / paging, and your position remembered. Open JReader from its web version or the iPhone / iPad app; open Readwise and Instapaper from "Open Reader" in the toolbar menu.',
+          'feature.reader.body': 'Your saved articles in one list, opened in the same reading layout, with your position remembered.',
           'feature.highlight.title': 'Highlights',
-          'feature.highlight.body': 'Select text to highlight it, shared between JReader and Readwise. Every highlighted article is gathered on one page you can search and sort; tap a highlight to jump to it, or copy and export as Markdown. "Card" turns a highlight into a shareable image.',
+          'feature.highlight.body': 'Select text to highlight it, shared between JReader and Readwise. Highlights are gathered on one page you can search and export as Markdown, or turn into a shareable card.',
           'feature.find.title': 'Search within the article',
-          'feature.find.body': 'Press F or tap the magnifier at the bottom right while reading to mark every match as you type; Enter jumps to the next one, turning straight to its page in paged mode.',
+          'feature.find.body': 'Press F while reading to mark every match as you type; Enter jumps to the next.',
           'feature.aisearch.title': 'JReader AI search',
-          'feature.aisearch.body': 'Describe what you are looking for in one sentence; AI searches your library, lists matching articles with a reason for each, and takes follow-up questions. Works with Gemini, Claude, OpenAI or an OpenAI-compatible service, using your own key.',
+          'feature.aisearch.body': 'Describe what you are looking for; AI searches your library, gives a reason for each match and takes follow-up questions, using your own key.',
           'feature.articleedit.title': 'Edit articles',
-          'feature.articleedit.body': 'Fix a bad translation right on the JReader article page: press E and click any text to change it, with find and replace and step-by-step undo, and restore the previous version or the original. The title, author, date, summary and cover image can be edited too.',
+          'feature.articleedit.body': 'Fix a bad translation right on the article page, with find and replace, undo, and a way back to the original. The title, author and other details can be edited too.',
           'feature.sync.title': 'Cross-device resume and offline reading',
-          'feature.sync.body': 'JReader remembers where you stopped, so the same article picks up there on another device. The article list and articles you have opened are kept on your device, so they show instantly and stay readable offline.',
+          'feature.sync.body': 'The same article picks up where you stopped on another device; articles you have opened are kept on your device and stay readable offline.',
           'feature.iosapp.title': 'iPhone / iPad app',
-          'feature.iosapp.body': 'Open the JRead app to go straight to your article list, with settings synced from JRead in Safari. In Safari, tap Share and pick JRead to send the page you are reading (translated text included) to your read-later service.',
+          'feature.iosapp.body': 'The app opens straight to your article list, with settings synced from JRead in Safari. Pick JRead in Safari\'s share sheet to send the page you are reading.',
           'feature.i18n.title': 'English and Traditional Chinese',
-          'feature.i18n.body': 'The extension, the reader pages, the iPhone / iPad app and the JReader web version come in both languages. It follows your system language by default, and you can switch it in settings.',
+          'feature.i18n.body': 'Follows your system language by default; switch it in settings.',
           'feature.shortcuts.title': 'Custom shortcuts',
-          'feature.shortcuts.body': 'Record your own key combos for toggle reading mode / send to a read-later service / YouTube borderless / toggle paged mode — works in Chrome and Safari.',
+          'feature.shortcuts.body': 'Record your own key combos for toggling reading mode, sending an article, paged mode and more.',
           'feature.youtube.title': 'YouTube viewing modes',
           'feature.youtube.body': 'Cinema mode centres the video and hides comments and recommendations; borderless mode fills the whole window. Press ESC to exit.',
           'feature.xthread.title': 'X threads and Facebook posts',
-          'feature.xthread.body': 'Start reading mode on an X (Twitter) post and the author\'s consecutive posts become one article, with other people\'s replies left out. A single Facebook post opens in the same layout too, with comments hidden.',
+          'feature.xthread.body': 'On an X post page the author\'s consecutive posts become one article, with other people\'s replies left out. A single Facebook post can be read the same way.',
           'feature.autodomain.title': 'Auto-enable domains',
           'feature.autodomain.body': 'Add the sites you read often and reading mode turns on as soon as the page loads.',
           'feature.linkfollow.title': 'Reading mode follows links',
           'feature.linkfollow.body': 'Click a link inside an article and the destination opens in reading mode too. Can be turned off in settings.',
           'feature.spacing.title': 'CJK–Latin spacing',
-          'feature.spacing.body': 'Adds a space where Chinese meets Latin letters or digits and converts half-width punctuation to full-width; code and links are left alone.',
+          'feature.spacing.body': 'Adds a space between Chinese and Latin letters or digits, and converts half-width punctuation to full-width.',
 
           'install.heading': 'Install and use',
           'install.step1.title': 'Download and load',
           'install.step1.body': 'Download the <code>.zip</code> from GitHub and unzip it, open Chrome at <code>chrome://extensions/</code>, enable Developer mode (top right), click "Load unpacked" and pick the unzipped folder.',
           'install.step2.title': 'Open any article',
-          'install.step2.body': 'News, blogs, papers, Medium, Substack — any text-first page works.',
+          'install.step2.body': 'News, blogs, technical docs and other text-first pages.',
           'install.step3.title': 'Start reading mode',
-          'install.step3.body': 'Click the JRead icon in the toolbar, or use the floating button or the shortcut (⌥R by default) — the noise disappears.',
+          'install.step3.body': 'Click the JRead icon in the toolbar, or use the floating button or the shortcut (⌥R by default).',
 
           'report.heading': 'Report an issue',
           'report.body': 'Found a bug or have a feature request? Open an issue on <a href="https://github.com/jimmysu0309/JRead/issues" style="color:#2b6cb0;">GitHub Issues</a>.',
