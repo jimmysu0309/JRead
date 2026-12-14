@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JRead 隱私權政策 · Privacy Policy</title>
+  <link rel="icon" type="image/png" href="icon-512.png">
+  <style>
+    :root { --accent: #2b6cb0; --ink: #1a1a1a; --muted: #6b7280; --line: #e5e7eb; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #fafafa; color: var(--ink); line-height: 1.75;
+      font-family: -apple-system, "PingFang TC", "Noto Sans TC", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 20px 64px; }
+    nav { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; margin-bottom: 24px; }
+    a { color: var(--accent); }
+    h1 { font-size: 26px; line-height: 1.3; margin: 0 0 8px; }
+    h2 { font-size: 18px; margin: 36px 0 10px; }
+    p, ul { margin: 0 0 14px; }
+    ul { padding-left: 22px; }
+    .tbl { overflow-x: auto; margin: 0 0 14px; }
+    table { border-collapse: collapse; width: 100%; font-size: 14px; line-height: 1.6; }
+    th, td { border: 1px solid var(--line); padding: 8px 10px; text-align: left; vertical-align: top; }
+    th { background: #f1f3f5; font-weight: 600; white-space: nowrap; }
+    /* 兩種語言都在頁面裡，依 <html lang> 顯示其中一份（?lang=en / ?lang=zh 可指定，供商店審查員直接連英文版） */
+    article[lang="en"] { display: none; }
+    html[lang="en"] article[lang="en"] { display: block; }
+    html[lang="en"] article[lang="zh-TW"] { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav>
+      <a href="./">JRead</a>
+      <span><a href="?lang=zh" id="to-zh">繁體中文</a> · <a href="?lang=en" id="to-en">English</a></span>
+    </nav>
+    <article lang="zh-TW">
+      <h1>JRead 隱私權政策</h1>
+      <p>生效日期：2026 年 12 月 14 日</p>
+      <p>JRead 是瀏覽器擴充功能與 iPhone／iPad App，用來把網頁文章整理成乾淨的閱讀版面。這份文件說明 JRead 會處理哪些資料、資料去哪裡。</p>
+      <h2>重點</h2>
+      <ul><li>JRead 的開發者不蒐集任何資料。我們沒有伺服器接收你的文章、瀏覽紀錄或帳號。</li><li>JRead 沒有分析工具、沒有廣告、沒有錯誤回報，也不追蹤你。</li><li>找出主文、清除雜訊、排版，全部在你的裝置上完成。</li><li>只有在你自己連結了稍後閱讀服務或 AI 服務之後，JRead 才會把資料送到那個服務。送什麼、送給誰，下面逐項列出。</li></ul>
+      <h2>沒有連結任何服務時</h2>
+      <p>JRead 不會對外連線。字型內建在擴充功能裡，不從網路載入。</p>
+      <h2>存在你裝置上的資料</h2>
+      <div class="tbl"><table><thead><tr><th>資料</th><th>存放位置</th><th>用途</th></tr></thead><tbody><tr><td>版面偏好（主題、字級、字型等）、設定檔、自動啟動的網域清單、自訂快速鍵</td><td>瀏覽器的同步儲存空間</td><td>套用你的設定。如果你開了瀏覽器帳號同步，這些會透過瀏覽器自己的同步機制帶到你的其他裝置</td></tr><tr><td>你填入的服務憑證（Readwise token、Instapaper 授權憑證、JReader 網址與 token、AI 服務的 API key）</td><td>瀏覽器的同步儲存空間</td><td>代你連到這些服務。同樣會隨瀏覽器帳號同步</td></tr><tr><td>閱讀位置（以網址為索引，最多 100 筆，最長保留 7 天）</td><td>只存在這台裝置</td><td>下次打開同一篇文章時回到上次的位置</td></tr><tr><td>文章清單與讀過文章的快取</td><td>只存在這台裝置</td><td>離線時也能看</td></tr><tr><td>除錯紀錄</td><td>只存在這台裝置</td><td>排查問題用，不會傳出去</td></tr></tbody></table></div>
+      <p>iPhone／iPad App 與 Safari 擴充功能之間透過裝置上的 App Group 共用設定，不經過網路。</p>
+      <p>你可以在設定頁按「回復預設設定」清掉版面設定（憑證要在各服務的欄位自行清除），或移除擴充功能與 App 來刪除全部資料。</p>
+      <h2>你連結服務之後，會送出的資料</h2>
+      <p>以下每一項都要你先在設定頁填入帳號或金鑰才會發生。資料從你的裝置直接送到該服務，不經過 JRead 開發者。</p>
+      <div class="tbl"><table><thead><tr><th>服務</th><th>什麼時候送</th><th>送出什麼</th></tr></thead><tbody><tr><td>Readwise Reader（readwise.io）</td><td>你按送出、打開文章清單、閱讀文章、畫重點、封存或刪除文章時</td><td>你的 token、文章網址、標題、作者、整理後的文章內容、閱讀進度、重點文字</td></tr><tr><td>Instapaper（instapaper.com）</td><td>連結帳號時；之後你按送出或打開文章清單時</td><td>連結時送一次你的帳號密碼換取授權憑證，密碼不會存下來；之後送授權憑證、文章網址與內容</td></tr><tr><td>你自己的 JReader 伺服器（你填的網址）</td><td>你按送出、打開文章清單、搜尋、閱讀文章時</td><td>你的 token、文章網址、標題、整理後的文章內容、閱讀進度、重點、搜尋字詞。如果你設定了 AI 服務，AI 供應商設定與 API key 也會存到你的 JReader 伺服器</td></tr><tr><td>AI 服務（Google Gemini、Anthropic Claude、OpenAI，或你填的相容服務網址）</td><td>你開了「送出時產生摘要」之後按送出時</td><td>你的 API key、文章文字（最多約 4 萬字）、標題、作者、來源網域</td></tr></tbody></table></div>
+      <p>連結服務之後，有些同步會自動進行（例如閱讀進度、文章清單更新），不是每次都要你按按鈕。</p>
+      <p>這些服務怎麼處理收到的資料，依各自的隱私權政策。</p>
+      <h2>其他會發生的連線</h2>
+      <ul><li>你在 JRead 的文章清單打開已儲存的文章時，文章裡的圖片會從原本的網站載入，那個網站看得到你的 IP 位址。</li><li>送出含圖片的文章時，JRead 可能會向圖片所在的網站下載圖片，以便把圖片一起存進去。</li></ul>
+      <h2>權限說明</h2>
+      <ul><li><strong>讀取與變更所有網站的資料</strong>：閱讀模式要能在任何文章頁啟動，所以需要這個權限。JRead 只在你啟動閱讀模式、或頁面屬於你設定的自動啟動網域時才處理頁面內容，處理都在本機完成。</li><li><strong>儲存空間</strong>：存上面列的設定與閱讀位置。</li><li><strong>照片（僅 iPhone／iPad App）</strong>：你把重點存成圖卡時，才會要求「加入照片」的權限。JRead 不讀取你的相簿。</li></ul>
+      <h2>兒童</h2>
+      <p>JRead 不針對兒童設計，也不蒐集任何人的個人資料。</p>
+      <h2>政策變更</h2>
+      <p>政策有變更時會更新這一頁與上面的生效日期。</p>
+      <h2>聯絡</h2>
+      <p>對這份政策或 JRead 處理資料的方式有疑問，請到 GitHub Issues 提出：<a href="https://github.com/jimmysu0309/JRead/issues">https://github.com/jimmysu0309/JRead/issues</a></p>
+    </article>
+    <article lang="en">
+      <h1>JRead Privacy Policy</h1>
+      <p>Effective date: 14 December 2026</p>
+      <p>JRead is a browser extension and an iPhone / iPad app that turns web articles into a clean reading layout. This page explains what data JRead handles and where it goes.</p>
+      <h2>Summary</h2>
+      <ul><li>The developer of JRead does not collect any data. There is no JRead server that receives your articles, browsing history or accounts.</li><li>JRead has no analytics, no ads and no crash reporting. It does not track you.</li><li>Finding the article, removing clutter and laying out the text all happen on your device.</li><li>JRead sends data to an outside service only after you connect that service yourself. What is sent, and to whom, is listed below.</li></ul>
+      <h2>When no service is connected</h2>
+      <p>JRead makes no network requests. Fonts are bundled with the extension and are not loaded from the network.</p>
+      <h2>Data stored on your device</h2>
+      <div class="tbl"><table><thead><tr><th>Data</th><th>Where</th><th>Purpose</th></tr></thead><tbody><tr><td>Layout preferences (theme, font size, fonts and so on), profiles, the list of auto-enable domains, custom shortcuts</td><td>Browser sync storage</td><td>To apply your settings. If browser account sync is on, the browser's own sync carries them to your other devices</td></tr><tr><td>Credentials you enter (Readwise token, Instapaper authorization tokens, JReader URL and token, AI service API keys)</td><td>Browser sync storage</td><td>To connect to those services on your behalf. These also sync with your browser account</td></tr><tr><td>Reading positions (keyed by URL, up to 100 entries, kept for at most 7 days)</td><td>This device only</td><td>To return to where you left off</td></tr><tr><td>Cached article lists and articles you have read</td><td>This device only</td><td>Offline reading</td></tr><tr><td>Debug log</td><td>This device only</td><td>For troubleshooting. It is never sent anywhere</td></tr></tbody></table></div>
+      <p>The iPhone / iPad app and the Safari extension share settings through an on-device App Group. Nothing goes over the network.</p>
+      <p>You can clear your layout settings with "Reset to defaults" in the settings page (credentials are cleared in each service's own field), or remove the extension and the app to delete everything.</p>
+      <h2>Data sent after you connect a service</h2>
+      <p>Each item below happens only after you enter an account or key in the settings page. Data goes directly from your device to that service. It does not pass through the developer of JRead.</p>
+      <div class="tbl"><table><thead><tr><th>Service</th><th>When</th><th>What is sent</th></tr></thead><tbody><tr><td>Readwise Reader (readwise.io)</td><td>When you send an article, open the article list, read an article, highlight, archive or delete</td><td>Your token, the article URL, title, author, the cleaned article content, reading progress, highlight text</td></tr><tr><td>Instapaper (instapaper.com)</td><td>When you connect your account, and later when you send an article or open the article list</td><td>Your username and password once, to obtain authorization tokens. The password is not stored. After that, the tokens, article URL and content</td></tr><tr><td>Your own JReader server (the URL you enter)</td><td>When you send an article, open the article list, search or read</td><td>Your token, the article URL, title, the cleaned article content, reading progress, highlights, search terms. If you set up an AI service, the provider setting and API key are also stored on your JReader server</td></tr><tr><td>AI services (Google Gemini, Anthropic Claude, OpenAI, or a compatible service URL you enter)</td><td>When you send an article with "Generate a summary when sending" turned on</td><td>Your API key, the article text (up to about 40,000 characters), title, author, source domain</td></tr></tbody></table></div>
+      <p>Once a service is connected, some syncing happens automatically, such as reading progress and article list updates.</p>
+      <p>How these services handle the data they receive is governed by their own privacy policies.</p>
+      <h2>Other network requests</h2>
+      <ul><li>When you open a saved article in JRead's article list, images in the article load from their original websites. Those websites can see your IP address.</li><li>When you send an article that contains images, JRead may download the images from their host so they can be saved with the article.</li></ul>
+      <h2>Permissions</h2>
+      <ul><li><strong>Read and change data on all websites</strong>: reader mode has to work on any article page. JRead processes page content only when you start reader mode or when the page belongs to a domain you set to auto-enable. Processing happens on your device.</li><li><strong>Storage</strong>: to keep the settings and reading positions listed above.</li><li><strong>Photos (iPhone / iPad app only)</strong>: requested only when you save a highlight as an image card. JRead does not read your photo library.</li></ul>
+      <h2>Children</h2>
+      <p>JRead is not directed at children and does not collect personal data from anyone.</p>
+      <h2>Changes</h2>
+      <p>When this policy changes, this page and the effective date above are updated.</p>
+      <h2>Contact</h2>
+      <p>Questions about this policy or how JRead handles data can be raised on GitHub Issues: <a href="https://github.com/jimmysu0309/JRead/issues">https://github.com/jimmysu0309/JRead/issues</a></p>
+    </article>
+  </main>
+  <script>
+    // 語言：網址 ?lang= 優先，其次瀏覽器第一偏好語言（中文系 → 繁中，其他 → 英文；同擴充與 open.html 的規則）
+    (function () {
+      var q = (location.search.match(/[?&]lang=(en|zh)/) || [])[1];
+      var l = (navigator.languages && navigator.languages[0]) || navigator.language || '';
+      var en = q ? q === 'en' : !/^zh\b/i.test(l);
+      if (en) { document.documentElement.lang = 'en'; document.title = 'JRead Privacy Policy'; }
+      else document.title = 'JRead 隱私權政策';
+    })();
+  </script>
+</body>
+</html>
