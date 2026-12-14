@@ -2,9 +2,47 @@
 
 # JRead
 
-A clean reading-mode extension for Chrome, Firefox, and Safari. One click hides ads, sidebars, popups, and floating elements, extracts the main article, and applies clean typography — so a page becomes just its text and images.
+A clean reading-mode extension for Chrome, Firefox, and Safari.
 
-It works on article-centric pages: news sites, blogging platforms, Wikipedia, technical docs, and the like. When no main article can be detected, JRead does nothing rather than force a layout that would break the original page.
+You may wonder why the world needs another reader mode extension. If you care a great deal about the reading experience and about privacy, JRead is worth a try:
+
+It turns a web article into a clean page of text and images, hiding ads, sidebars, pop-ups and recommendation rails and leaving the article.
+
+**Reading**
+
+- Five themes: light, dark, sepia, gray, night
+- Adjustable font, size, weight, line height, paragraph spacing and content width
+- Page mode: flip left and right like an e-book
+- Remembers your reading position
+- Adds spacing between Chinese and Latin text automatically
+- Set the sites you read often to open in reader mode automatically
+- Profiles: save a set of layout settings and switch in one click
+
+**Cleanup**
+
+- Hides ads, sticky banners, pop-ups and related-article lists
+- Expands content the site collapses by default
+- Reads an X (Twitter) thread as a single article
+- Edit mode: remove leftover clutter by hand before printing or saving
+- On YouTube video pages: cinema mode enlarges and centres the video and hides comments and recommendations
+
+**Read later (optional)**
+
+JReader is the reader built into JRead. It lists the articles you saved and opens them in the same layout; articles can live on a [JReader server](https://github.com/jimmysu0309/JReader) you host yourself, so your data stays in your hands
+
+- Send the cleaned article to JReader or Readwise Reader (the iPhone / iPad version also supports Instapaper)
+- Highlight and sync reading progress
+- Generate a summary when sending, using your own AI key
+
+**Privacy**
+
+- Article detection, cleanup and layout all run in your browser
+- No analytics, no ads, no tracking
+- With no service connected, JRead makes no network requests
+- After you connect a read-later or AI service, data goes only to the service you set up, with your own account and key
+- Open source
+
+The interface is available in English and Traditional Chinese.
 
 **Current version and release notes**: see [GitHub Releases](https://github.com/jimmysu0309/JRead/releases).
 
