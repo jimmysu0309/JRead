@@ -449,6 +449,20 @@
       cursor: pointer;
       transition: background 0.12s ease, color 0.12s ease;
     }
+    /* v3.26.13：沒有內建金鑰時藏掉 Instapaper（label 的 display:flex 會贏過 UA 的 [hidden]） */
+    .field .service-toggle label[hidden] { display: none !important; }
+    /* v3.26.13：Firefox 資料傳輸同意提示 */
+    .consent-banner {
+      margin: 0 0 20px;
+      padding: 14px 16px;
+      border: 1px solid var(--jr-primary-600);
+      border-radius: var(--jr-radius-sm);
+      background: var(--jr-neutral-50);
+    }
+    .consent-banner[hidden] { display: none !important; }
+    .consent-banner p { margin: 0 0 12px; font-size: 14px; line-height: 1.6; color: var(--jr-neutral-900); }
+    .consent-banner .consent-actions { display: flex; align-items: center; gap: 12px; }
+    .tab-panel > [inert] { opacity: 0.45; }
     .field .service-toggle input[type="radio"] {
       position: absolute;
       opacity: 0;
@@ -1082,6 +1096,14 @@
   </section>
 
   <section class="tab-panel" id="panel-services" data-tab-panel="services" role="tabpanel" aria-labelledby="tab-services" hidden>
+    <!-- v3.26.13：Firefox 資料傳輸同意。只有 Firefox 而且還沒同意時顯示；顯示期間這個分頁其餘內容鎖住（inert） -->
+    <div class="consent-banner" id="data-consent-banner" hidden>
+      <p>Firefox 需要你先同意，JRead 才能把資料送到你連結的服務。同意後，文章內容、文章網址與你填的服務憑證只會送到你自己設定的稍後閱讀與 AI 服務</p>
+      <div class="consent-actions">
+        <button type="button" id="data-consent-grant" class="token-test-btn">同意並繼續</button>
+        <span id="data-consent-result" class="token-test-result"></span>
+      </div>
+    </div>
     <p class="section-desc">
       選一個稍後閱讀服務並連結。啟用後在工具列圖示選單點「送到<服務>」會把 JRead 處理過的乾淨內容存進去，也能在 JReader 內直接讀取該服務的文章。憑證儲存在瀏覽器的同步空間，只會送到你連結的服務
     </p>
