@@ -214,27 +214,6 @@
       letter-spacing: -0.01em;
     }
 
-    /* Recent updates */
-    .recent-updates {
-      list-style: none;
-      padding: 0;
-      margin: 1rem 0 0;
-      display: grid;
-      gap: 0.6rem;
-      max-width: 640px;
-      margin-left: auto;
-      margin-right: auto;
-    }
-    .recent-updates li {
-      padding: 0.85rem 1.1rem;
-      background: var(--accent-soft);
-      border-left: 3px solid var(--accent);
-      border-radius: 6px;
-      font-size: 0.95rem;
-      color: #1f2a37;
-    }
-    .recent-updates li strong { color: #11324f; }
-
     /* Privacy Hero */
     .privacy-hero {
       background: #f0f5fa;
@@ -435,30 +414,6 @@
     </div>
   </div>
 
-  <!-- Recent updates -->
-  <section>
-    <div class="container">
-      <h2 data-i18n="recent.heading">近期重大更新</h2>
-      <ul class="recent-updates">
-        <li data-i18n="recent.i18n">新增 <strong>英文介面</strong>：擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有繁體中文與英文兩種介面，預設跟隨系統語言，也可在設定頁手動切換</li>
-        <li data-i18n="recent.metaedit">新增 <strong>JReader 編輯文章資訊</strong>：文章資訊標題旁的「編輯」可修改標題、作者、發布日期、網站名稱、摘要與封面圖；搜尋結果的最新、最舊可選依存入日期或文章發布日期排序；長按 Progress 可切換顯示或隱藏封存的文章；點目前的資料夾名稱或在上面按右鍵可看資料夾狀態</li>
-        <li data-i18n="recent.highlights">新增 <strong>文章重點與匯出</strong>：所有畫過重點的文章集中在一頁，列出文章資訊、摘要與重點，可搜尋與排序，點重點直接跳到文章那一段；重點可複製或匯出成 Markdown</li>
-        <li data-i18n="recent.find">新增 <strong>搜尋內文</strong>：讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁；iPhone / iPad App 與網頁版的按鈕位置也統一了</li>
-        <li data-i18n="recent.edit">新增 <strong>JReader 編輯文章</strong>：翻譯有錯直接在文章頁修正，按 E 或在文章資訊點「編輯文章」，點文字就能改，標題也能改，編輯時可搜尋取代、一步步復原，存回後搜尋跟著更新；改錯了可以復原上一版或回到原文</li>
-        <li data-i18n="recent.aisearch">新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；AI 可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，模型名稱自己填；搜過的字與問題會記住、各台裝置共用</li>
-        <li data-i18n="recent.textshot">新增 <strong>文字圖卡</strong>：在 JReader 畫重點時按「圖卡」，就把這段重點做成可分享的圖片，兩種漸層樣式、橫 / 直 / 方三種比例，沿用你的閱讀字型；存在 JReader 伺服器的文章還能把圖卡存下來，之後從文章資訊再打開</li>
-        <li data-i18n="recent.share">新增 <strong>Safari 分享面板送出</strong>：iPhone / iPad 在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務</li>
-        <li data-i18n="recent.iosapp">新增 <strong>iPhone / iPad App 內建 JReader</strong>：打開 JRead App 就能直接讀 Readwise / Instapaper 文章，設定與 Safari 中的 JRead 自動同步</li>
-        <li data-i18n="recent.progress"><strong>JReader 跨裝置接續閱讀</strong>：JReader 會把讀到的位置存回 Readwise，在另一台裝置打開同一篇會接著讀；讀文章時按 A 或點文章最後的「封存這篇」可直接封存</li>
-        <li data-i18n="recent.cache">新增 <strong>JReader 本機快取</strong>：文章清單與讀過的文章存在本機，重新整理或換頁回來立刻顯示，離線也看得到</li>
-        <li data-i18n="recent.highlight">新增 <strong>JReader 畫重點</strong>：在 JRead 讀 Readwise 文章時選取文字就能畫重點並存回 Readwise，在 Readwise 畫過的重點也會一併標出</li>
-        <li data-i18n="recent.v1">新增 <strong>Instapaper</strong>：稍後閱讀服務可在 Readwise Reader 與 Instapaper 之間二擇一，送出、摘要、讀入完整一致</li>
-        <li data-i18n="recent.floating">新增 <strong>進入 Reader</strong>：在 JRead 內直接讀取所選服務的最新文章，沿用同一套主題 / 字型 / 翻頁閱讀版型</li>
-        <li data-i18n="recent.editmode">新增 <strong>懸浮按鈕</strong>：頁面左下角常駐圓形 J 按鈕，點一下切換閱讀模式、長按開選單；閱讀模式中按 ? 看快速鍵</li>
-      </ul>
-    </div>
-  </section>
-
   <!-- Privacy -->
   <div class="container">
     <div class="privacy-hero">
@@ -589,6 +544,34 @@
           <p data-i18n="feature.reader.body">在新分頁列出所選服務的最新文章，點進去用 JRead 的閱讀版型呈現，主題 / 字型 / 字級 / 翻頁全部沿用，也記住閱讀位置</p>
         </div>
         <div class="feature">
+          <h3 data-i18n="feature.highlight.title">畫重點與文章重點</h3>
+          <p data-i18n="feature.highlight.body">選取文字就能畫重點，JReader 與 Readwise 的重點互通；所有畫過重點的文章集中在一頁，可搜尋、排序，點重點跳到文章那一段，也能複製或匯出成 Markdown；按「圖卡」把重點做成可分享的圖片</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.find.title">搜尋內文</h3>
+          <p data-i18n="feature.find.body">讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.aisearch.title">JReader AI 搜尋</h3>
+          <p data-i18n="feature.aisearch.body">用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，用你自己的金鑰</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.articleedit.title">編輯文章</h3>
+          <p data-i18n="feature.articleedit.body">翻譯有錯直接在 JReader 的文章頁修正：按 E 後點文字就能改，可搜尋取代、一步步復原，改錯了能回到上一版或原文；標題、作者、日期、摘要與封面圖也能改</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.sync.title">跨裝置接續與離線閱讀</h3>
+          <p data-i18n="feature.sync.body">JReader 記下你讀到哪裡，在另一台裝置打開同一篇會接著讀；文章清單與讀過的文章存在本機，重新整理立刻顯示，離線也看得到</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.iosapp.title">iPhone / iPad App</h3>
+          <p data-i18n="feature.iosapp.body">打開 JRead App 就直接進文章清單讀文章，設定與 Safari 中的 JRead 自動同步；在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務</p>
+        </div>
+        <div class="feature">
+          <h3 data-i18n="feature.i18n.title">繁體中文與英文介面</h3>
+          <p data-i18n="feature.i18n.body">擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有兩種介面語言，預設跟隨系統，也可在設定頁手動切換</p>
+        </div>
+        <div class="feature">
           <h3 data-i18n="feature.shortcuts.title">自訂快速鍵</h3>
           <p data-i18n="feature.shortcuts.body">可為切換閱讀模式 / 送到稍後閱讀服務 / YouTube 無邊模式 / 切換翻頁模式錄製自訂組合鍵，Chrome 與 Safari 皆通用</p>
         </div>
@@ -681,23 +664,6 @@
           'btn.ios.status': '邀請制 beta',
           'hero.sub': '開放原始碼 · <a href="https://github.com/jimmysu0309/JRead#readme">使用說明</a> · <a href="https://github.com/jimmysu0309/JRead/releases">更新紀錄</a> · <a href="https://github.com/jimmysu0309/JRead">GitHub</a>',
 
-          'recent.heading': '近期重大更新',
-          'recent.i18n': '新增 <strong>英文介面</strong>：擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有繁體中文與英文兩種介面，預設跟隨系統語言，也可在設定頁手動切換',
-          'recent.metaedit': '新增 <strong>JReader 編輯文章資訊</strong>：文章資訊標題旁的「編輯」可修改標題、作者、發布日期、網站名稱、摘要與封面圖；搜尋結果的最新、最舊可選依存入日期或文章發布日期排序；長按 Progress 可切換顯示或隱藏封存的文章；點目前的資料夾名稱或在上面按右鍵可看資料夾狀態',
-          'recent.highlights': '新增 <strong>文章重點與匯出</strong>：所有畫過重點的文章集中在一頁，列出文章資訊、摘要與重點，可搜尋與排序，點重點直接跳到文章那一段；重點可複製或匯出成 Markdown',
-          'recent.find': '新增 <strong>搜尋內文</strong>：讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁；iPhone / iPad App 與網頁版的按鈕位置也統一了',
-          'recent.edit': '新增 <strong>JReader 編輯文章</strong>：翻譯有錯直接在文章頁修正，按 E 或在文章資訊點「編輯文章」，點文字就能改，標題也能改，編輯時可搜尋取代、一步步復原，存回後搜尋跟著更新；改錯了可以復原上一版或回到原文',
-          'recent.aisearch': '新增 <strong>JReader AI 搜尋</strong>：用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；AI 可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，模型名稱自己填；搜過的字與問題會記住、各台裝置共用',
-          'recent.textshot': '新增 <strong>文字圖卡</strong>：在 JReader 畫重點時按「圖卡」，就把這段重點做成可分享的圖片，兩種漸層樣式、橫 / 直 / 方三種比例，沿用你的閱讀字型；存在 JReader 伺服器的文章還能把圖卡存下來，之後從文章資訊再打開',
-          'recent.share': '新增 <strong>Safari 分享面板送出</strong>：iPhone / iPad 在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務',
-          'recent.iosapp': '新增 <strong>iPhone / iPad App 內建 JReader</strong>：打開 JRead App 就能直接讀 Readwise / Instapaper 文章，設定與 Safari 中的 JRead 自動同步',
-          'recent.progress': '<strong>JReader 跨裝置接續閱讀</strong>：JReader 會把讀到的位置存回 Readwise，在另一台裝置打開同一篇會接著讀；讀文章時按 A 或點文章最後的「封存這篇」可直接封存',
-          'recent.cache': '新增 <strong>JReader 本機快取</strong>：文章清單與讀過的文章存在本機，重新整理或換頁回來立刻顯示，離線也看得到',
-          'recent.highlight': '新增 <strong>JReader 畫重點</strong>：在 JRead 讀 Readwise 文章時選取文字就能畫重點並存回 Readwise，在 Readwise 畫過的重點也會一併標出',
-          'recent.v1': '新增 <strong>Instapaper</strong>：稍後閱讀服務可在 Readwise Reader 與 Instapaper 之間二擇一，送出、摘要、讀入完整一致',
-          'recent.floating': '新增 <strong>進入 Reader</strong>：在 JRead 內直接讀取所選服務的最新文章，沿用同一套主題 / 字型 / 翻頁閱讀版型',
-          'recent.editmode': '新增 <strong>懸浮按鈕</strong>：頁面左下角常駐圓形 J 按鈕，點一下切換閱讀模式、長按開選單；閱讀模式中按 ? 看快速鍵',
-
           'privacy.heading': '為什麼做 JRead？',
           'privacy.intro1': '不少閱讀器會把你開啟的文章送到自家伺服器處理。JRead 的做法相反，所有處理都留在你的瀏覽器',
           'privacy.intro2': 'JRead 把「乾淨閱讀」和「隱私」綁在一起：',
@@ -743,6 +709,20 @@
           'feature.readwise.body': '把處理過的乾淨主文一鍵送進自架的 <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>、Readwise Reader 或 Instapaper（三選一），繞過原站 parser 問題；可選用 Gemini、Claude 或 OpenAI 自動產生摘要。JReader 可以請 AI 照著說明幫你架好，不需要懂技術細節',
           'feature.reader.title': '進入 Reader',
           'feature.reader.body': '在新分頁列出所選服務的最新文章，點進去用 JRead 的閱讀版型呈現，主題 / 字型 / 字級 / 翻頁全部沿用，也記住閱讀位置',
+          'feature.highlight.title': '畫重點與文章重點',
+          'feature.highlight.body': '選取文字就能畫重點，JReader 與 Readwise 的重點互通；所有畫過重點的文章集中在一頁，可搜尋、排序，點重點跳到文章那一段，也能複製或匯出成 Markdown；按「圖卡」把重點做成可分享的圖片',
+          'feature.find.title': '搜尋內文',
+          'feature.find.body': '讀文章時按 F 或點右下角的放大鏡，即時標出所有符合的字，Enter 跳下一個，翻頁模式直接翻到那一頁',
+          'feature.aisearch.title': 'JReader AI 搜尋',
+          'feature.aisearch.body': '用一句話描述想找的文章，AI 搜尋你的書庫，列出文章並說明每一篇為什麼列入，還能接著追問；可選 Gemini、Claude、OpenAI 或 OpenAI 相容服務，用你自己的金鑰',
+          'feature.articleedit.title': '編輯文章',
+          'feature.articleedit.body': '翻譯有錯直接在 JReader 的文章頁修正：按 E 後點文字就能改，可搜尋取代、一步步復原，改錯了能回到上一版或原文；標題、作者、日期、摘要與封面圖也能改',
+          'feature.sync.title': '跨裝置接續與離線閱讀',
+          'feature.sync.body': 'JReader 記下你讀到哪裡，在另一台裝置打開同一篇會接著讀；文章清單與讀過的文章存在本機，重新整理立刻顯示，離線也看得到',
+          'feature.iosapp.title': 'iPhone / iPad App',
+          'feature.iosapp.body': '打開 JRead App 就直接進文章清單讀文章，設定與 Safari 中的 JRead 自動同步；在 Safari 按分享、點 JRead，就把眼前這頁（含翻譯後的譯文）送到稍後閱讀服務',
+          'feature.i18n.title': '繁體中文與英文介面',
+          'feature.i18n.body': '擴充功能、閱讀頁、iPhone / iPad App 與 JReader 網頁版都有兩種介面語言，預設跟隨系統，也可在設定頁手動切換',
           'feature.shortcuts.title': '自訂快速鍵',
           'feature.shortcuts.body': '可為切換閱讀模式 / 送到稍後閱讀服務 / YouTube 無邊模式 / 切換翻頁模式錄製自訂組合鍵，Chrome 與 Safari 皆通用',
           'feature.youtube.title': 'YouTube 觀影模式',
@@ -784,23 +764,6 @@
           'btn.ios.text': 'iOS / iPadOS / macOS (TestFlight)',
           'btn.ios.status': 'invite-only beta',
           'hero.sub': 'Open source · <a href="https://github.com/jimmysu0309/JRead/blob/main/README.en.md">Documentation</a> · <a href="https://github.com/jimmysu0309/JRead/releases">Changelog</a> · <a href="https://github.com/jimmysu0309/JRead">GitHub</a>',
-
-          'recent.heading': 'Recent major updates',
-          'recent.i18n': 'New <strong>English interface</strong>: the extension, the reader pages, the iPhone / iPad app and the JReader web version now come in English and Traditional Chinese. It follows your system language by default, and you can switch it in settings',
-          'recent.metaedit': '<strong>Edit JReader article details</strong> — "Edit" next to the title in article info changes the title, author, publish date, site name, summary and cover image; search results sorted by newest or oldest can go by the date saved or the publish date; long-press Progress to show or hide archived articles; click the current folder name, or right-click any folder name, to see its status.',
-          'recent.highlights': '<strong>Highlights page and export</strong> — every highlighted article on one page with its details, summary and highlights; search, sort, and tap a highlight to jump to it in the article. Copy or export highlights as Markdown.',
-          'recent.find': '<strong>Search within the article</strong> — press F or tap the magnifier at the bottom right while reading to highlight every match as you type; Enter jumps to the next one, turning straight to its page in paged mode. Button positions in the iPhone / iPad app now match the web version.',
-          'recent.edit': '<strong>Edit articles in JReader</strong> — fix a bad translation right on the article page: press E (or "編輯文章" in article info), click any text to change it, the title too, with find &amp; replace and step-by-step undo while editing; search picks up the fix once saved, and you can restore the previous version or the original',
-          'recent.aisearch': '<strong>JReader AI search</strong> — describe what you are looking for in one sentence; AI searches your library, lists matching articles with a reason for each, and you can ask follow-ups. Pick Gemini, Claude, OpenAI or an OpenAI-compatible service and type in any model name. Recent searches and questions are remembered across your devices.',
-          'recent.textshot': '<strong>Quote cards</strong> — tap “圖卡” while highlighting in JReader to turn the passage into a shareable image: two gradient styles, landscape / portrait / square, in your reading font. Articles on your JReader server can keep cards for later, reopened from Article info.',
-          'recent.share': '<strong>Send from Safari\'s share sheet</strong> — on iPhone / iPad, tap Share in Safari and pick JRead to send the page you are reading (translated text included) to your read-later service.',
-          'recent.iosapp': '<strong>JReader in the iPhone / iPad app</strong> — open the JRead app to read your Readwise / Instapaper articles directly, with settings synced from JRead in Safari.',
-          'recent.progress': '<strong>Pick up where you left off across devices</strong> — JReader saves your reading position back to Readwise, so the same article opens where you stopped on another device; pressing A (or the "封存這篇" / Archive button at the end of the article) archives it.',
-          'recent.cache': '<strong>JReader local cache</strong> — your article list and the articles you have opened are kept on your device, so refreshing or going back shows them instantly, even offline.',
-          'recent.highlight': '<strong>Highlights in JReader</strong> — select text while reading a Readwise article in JRead to highlight it and save it back to Readwise; highlights you made in Readwise show up too.',
-          'recent.v1': '<strong>Instapaper support</strong> — the read-later service can now be either Readwise Reader or Instapaper: sending, summaries and in-app reading all work the same way.',
-          'recent.floating': '<strong>Enter Reader</strong> — read your chosen service\'s latest articles right inside JRead, in the same theme / font / paging layout.',
-          'recent.editmode': '<strong>Floating button</strong> — a round J button in the bottom-left corner: tap to toggle reading mode, long-press for the menu; press ? in reading mode to see the shortcuts.',
 
           'privacy.heading': 'Why JRead?',
           'privacy.intro1': 'Many reader tools send the articles you open to their own servers for processing. JRead does the opposite — everything stays in your browser.',
@@ -847,6 +810,20 @@
           'feature.readwise.body': 'Push the cleaned article straight into a self-hosted <a href="https://github.com/jimmysu0309/JReader" style="color:var(--accent);">JReader</a>, Readwise Reader or Instapaper (your choice), bypassing the original site\'s parser; optional AI auto-summary with Gemini, Claude or OpenAI. An AI coding assistant can follow the setup guide and host JReader for you, with no technical knowledge needed.',
           'feature.reader.title': 'Enter Reader',
           'feature.reader.body': 'List your chosen service\'s latest articles in a new tab and open them in JRead\'s reading layout — same theme / font / size / paging, and it remembers your position.',
+          'feature.highlight.title': 'Highlights',
+          'feature.highlight.body': 'Select text to highlight it, shared between JReader and Readwise. Every highlighted article is gathered on one page you can search and sort; tap a highlight to jump to it, or copy and export as Markdown. "Card" turns a highlight into a shareable image.',
+          'feature.find.title': 'Search within the article',
+          'feature.find.body': 'Press F or tap the magnifier at the bottom right while reading to mark every match as you type; Enter jumps to the next one, turning straight to its page in paged mode.',
+          'feature.aisearch.title': 'JReader AI search',
+          'feature.aisearch.body': 'Describe what you are looking for in one sentence; AI searches your library, lists matching articles with a reason for each, and takes follow-up questions. Works with Gemini, Claude, OpenAI or an OpenAI-compatible service, using your own key.',
+          'feature.articleedit.title': 'Edit articles',
+          'feature.articleedit.body': 'Fix a bad translation right on the JReader article page: press E and click any text to change it, with find and replace and step-by-step undo, and restore the previous version or the original. The title, author, date, summary and cover image can be edited too.',
+          'feature.sync.title': 'Cross-device resume and offline reading',
+          'feature.sync.body': 'JReader remembers where you stopped, so the same article picks up there on another device. The article list and articles you have opened are kept on your device, so they show instantly and stay readable offline.',
+          'feature.iosapp.title': 'iPhone / iPad app',
+          'feature.iosapp.body': 'Open the JRead app to go straight to your article list, with settings synced from JRead in Safari. In Safari, tap Share and pick JRead to send the page you are reading (translated text included) to your read-later service.',
+          'feature.i18n.title': 'English and Traditional Chinese',
+          'feature.i18n.body': 'The extension, the reader pages, the iPhone / iPad app and the JReader web version come in both languages. It follows your system language by default, and you can switch it in settings.',
           'feature.shortcuts.title': 'Custom shortcuts',
           'feature.shortcuts.body': 'Record your own key combos for toggle reading mode / send to a read-later service / YouTube borderless / toggle paged mode — works in Chrome and Safari.',
           'feature.youtube.title': 'YouTube viewing modes',
