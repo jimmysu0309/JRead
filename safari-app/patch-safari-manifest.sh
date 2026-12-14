@@ -105,18 +105,23 @@ fi
 # runtime.sendNativeMessage 把 storage.sync 同步到 iOS 宿主 App（App 內 JReader）。
 # 不放進 jread/manifest.json：Chrome 對 nativeMessaging 會跳權限警告、更新後停用擴充
 # 等使用者重新同意；Chrome / Firefox 也用不到。
+# 第三個受控差異（v3.26.12）：permissions 補 alarms——background 的定時喚醒
+#（jread-bg-wake，service-worker.js）只有 Safari 在建（IS_SAFARI_RUNTIME），Chrome /
+# Firefox 從不呼叫 alarms.create。Chrome Web Store 審查會退「宣告了卻沒用到的權限」，
+# 所以 jread/manifest.json 不帶，由這裡補回 Safari 版。
 NATIVE_PERM="nativeMessaging"
+ALARMS_PERM="alarms"
 TMP="$DST_MANIFEST.tmp"
-jq --arg pg "$BG_PAGE" --arg np "$NATIVE_PERM" \
-  '.background = { page: $pg, persistent: false } | .permissions = ((.permissions // []) - [$np] + [$np])' \
+jq --arg pg "$BG_PAGE" --arg np "$NATIVE_PERM" --arg ap "$ALARMS_PERM" \
+  '.background = { page: $pg, persistent: false } | .permissions = ((.permissions // []) - [$np, $ap] + [$ap, $np])' \
   "$DST_MANIFEST" > "$TMP"
 mv "$TMP" "$DST_MANIFEST"
 
-# verify 1：除 background 與 permissions 的 nativeMessaging 外與 source 完全一致
+# verify 1：除 background 與 permissions 的 nativeMessaging / alarms 外與 source 完全一致
 SRC_REST=$(jq -S 'del(.background)' "$SRC_MANIFEST")
-DST_REST=$(jq -S --arg np "$NATIVE_PERM" 'del(.background) | .permissions -= [$np]' "$DST_MANIFEST")
+DST_REST=$(jq -S --arg np "$NATIVE_PERM" --arg ap "$ALARMS_PERM" 'del(.background) | .permissions -= [$np, $ap]' "$DST_MANIFEST")
 if [ "$SRC_REST" != "$DST_REST" ]; then
-  echo "ERROR: Safari manifest 與 source 在 background / nativeMessaging 以外出現 drift：" >&2
+  echo "ERROR: Safari manifest 與 source 在 background / nativeMessaging / alarms 以外出現 drift：" >&2
   diff <(echo "$SRC_REST") <(echo "$DST_REST") >&2 || true
   exit 1
 fi
@@ -139,4 +144,12 @@ if [ "$NP_OK" != "true" ] || [ "$NP_SRC" != "false" ]; then
   exit 1
 fi
 
-echo "Safari manifest patched: background = event page（page: $BG_PAGE, persistent: false）+ permissions 補 $NATIVE_PERM"
+# verify 4：alarms 同方向（Safari 要有、source 不可有）
+AP_OK=$(jq -r --arg ap "$ALARMS_PERM" '(.permissions // []) | index($ap) != null' "$DST_MANIFEST")
+AP_SRC=$(jq -r --arg ap "$ALARMS_PERM" '(.permissions // []) | index($ap) != null' "$SRC_MANIFEST")
+if [ "$AP_OK" != "true" ] || [ "$AP_SRC" != "false" ]; then
+  echo "ERROR: alarms 權限只能出現在 Safari manifest（Safari=$AP_OK、source=$AP_SRC）" >&2
+  exit 1
+fi
+
+echo "Safari manifest patched: background = event page（page: $BG_PAGE, persistent: false）+ permissions 補 $ALARMS_PERM、$NATIVE_PERM"

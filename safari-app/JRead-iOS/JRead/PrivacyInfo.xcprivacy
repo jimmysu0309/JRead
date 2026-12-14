@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  隱私清單（v3.26.12）。App Store 要求每個用到「required reason API」的 target 宣告理由。
+  這個 target 用 UserDefaults.standard 記「已啟用 JReader」（ViewController），只有 App 自己讀寫 → CA92.1。
+  JRead 不追蹤、開發者不蒐集任何資料（文章與憑證只從使用者裝置直接送到使用者自己設定的服務），
+  所以 NSPrivacyTracking 為 false、NSPrivacyCollectedDataTypes 為空。
+  新增用到 required reason API 的程式時要回來補——forcing：test/regression/v32612-store-readiness.spec.js
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

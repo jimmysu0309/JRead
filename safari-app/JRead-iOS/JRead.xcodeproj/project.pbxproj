@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		9EE3FF502FD28B7300CD167D /* _locales in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF512FD28B7300CD167D /* _locales */; };
+		9EE3FF612FD28B7300CD167D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF602FD28B7300CD167D /* PrivacyInfo.xcprivacy */; };
+		9EE3FF632FD28B7300CD167D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF622FD28B7300CD167D /* PrivacyInfo.xcprivacy */; };
 		9EE3FF522FD28B7300CD167D /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FF532FD28B7300CD167D /* InfoPlist.strings */; };
 		9EE3FE862FD28B7100CD167D /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EE3FE852FD28B7100CD167D /* AppDelegate.swift */; };
 		9EE3FE8A2FD28B7100CD167D /* Main.html in Resources */ = {isa = PBXBuildFile; fileRef = 9EE3FE882FD28B7100CD167D /* Main.html */; };
@@ -101,6 +103,8 @@
 		9EE3FEB82FD28B7200CD167D /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; name = assets; path = Resources/assets; sourceTree = "<group>"; };
 		9EE3FF012FD28B7300CD167D /* AppSyncStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSyncStore.swift; sourceTree = "<group>"; };
 		9EE3FF052FD28B7300CD167D /* jreader-app-shim.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "jreader-app-shim.js"; sourceTree = "<group>"; };
+		9EE3FF602FD28B7300CD167D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		9EE3FF622FD28B7300CD167D /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		9EE3FF072FD28B7300CD167D /* JRead.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = JRead.entitlements; sourceTree = "<group>"; };
 		9EE3FF082FD28B7300CD167D /* JRead Extension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "JRead Extension.entitlements"; sourceTree = "<group>"; };
 		9EE3FF102FD28B7300CD167D /* JRead Share.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "JRead Share.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -198,6 +202,7 @@
 				9EE3FE9A2FD28B7100CD167D /* Info.plist */,
 				9EE3FF532FD28B7300CD167D /* InfoPlist.strings */,
 				9EE3FF072FD28B7300CD167D /* JRead.entitlements */,
+				9EE3FF602FD28B7300CD167D /* PrivacyInfo.xcprivacy */,
 				9EE3FE872FD28B7100CD167D /* Resources */,
 			);
 			path = JRead;
@@ -221,6 +226,7 @@
 				9EE3FEA42FD28B7200CD167D /* SafariWebExtensionHandler.swift */,
 				9EE3FEA62FD28B7200CD167D /* Info.plist */,
 				9EE3FF082FD28B7300CD167D /* JRead Extension.entitlements */,
+				9EE3FF622FD28B7300CD167D /* PrivacyInfo.xcprivacy */,
 			);
 			path = "JRead Extension";
 			sourceTree = "<group>";
@@ -365,6 +371,7 @@
 				9EE3FE8E2FD28B7100CD167D /* Style.css in Resources */,
 				9EE3FF062FD28B7300CD167D /* jreader-app-shim.js in Resources */,
 				9EE3FF522FD28B7300CD167D /* InfoPlist.strings in Resources */,
+				9EE3FF612FD28B7300CD167D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -382,6 +389,7 @@
 				9EE3FEC12FD28B7200CD167D /* reader in Resources */,
 				9EE3FED12FD28B7200CD167D /* lib in Resources */,
 				9EE3FF502FD28B7300CD167D /* _locales in Resources */,
+				9EE3FF632FD28B7300CD167D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

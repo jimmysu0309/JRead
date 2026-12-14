@@ -23,7 +23,12 @@ jobs:
       - name: Zip jread folder (Chrome)
         run: |
           # 排除金鑰檔與 .DS_Store 是保險：CI 的 checkout 本來就沒有這兩種檔（金鑰檔 gitignored）
-          zip -r jread-${{ steps.version.outputs.VERSION }}.zip jread/ -x '*/instapaper-keys.js' -x '*.DS_Store'
+          # v3.26.12：內容物放在 zip 根層（manifest.json 在最上層）——Chrome Web Store
+          # 上傳要求如此；原本多包一層 jread/ 資料夾，商店讀不到 manifest。
+          # 與 Firefox zip（tools/firefox-build.sh）同一種結構。
+          cd jread
+          zip -r ../jread-${{ steps.version.outputs.VERSION }}.zip . -x '*instapaper-keys.js' -x '*.DS_Store'
+          cd ..
 
       - name: Build Firefox ZIP (transformed manifest)
         run: |

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  隱私清單（v3.26.12）。App Store 要求每個用到「required reason API」的 target 宣告理由。
+  這個 target 編入 Shared/ShareInbox.swift，sweep() 讀 App Group 資料夾內檔案的修改時間來清過期收件 → C617.1。
+  JRead 不追蹤、開發者不蒐集任何資料（文章與憑證只從使用者裝置直接送到使用者自己設定的服務），
+  所以 NSPrivacyTracking 為 false、NSPrivacyCollectedDataTypes 為空。
+  新增用到 required reason API 的程式時要回來補——forcing：test/regression/v32612-store-readiness.spec.js
+-->
+<plist version="1.0">
+<dict>
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

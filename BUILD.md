@@ -78,8 +78,8 @@ cannot serve both.
 The build performs exactly one transformation, applied via `jq`:
 
 ```bash
-jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper-keys.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
-    .browser_specific_settings.gecko.strict_min_version = "128.0" |
+jq '.background = {"scripts": ["lib/logger.js", "lib/i18n.js", "lib/instapaper.js", "popup/popup-core.js", "content/settings-defaults.js", "lib/app-sync.js", "background/service-worker.js"]} |
+    .browser_specific_settings.gecko.strict_min_version = "140.0" |
     .browser_specific_settings.gecko.data_collection_permissions = {"required": ["none"]}' \
     jread/manifest.json > firefox-build/manifest.json
 ```
@@ -88,15 +88,16 @@ This:
 
 1. Replaces `background.service_worker` with `background.scripts`
    (Firefox's required form for MV3 event-page-style background pages).
-   The script ordering is significant: the seven dependency files (logger,
-   UI strings (`lib/i18n.js`), Instapaper keys + client,
+   The script ordering is significant: the six dependency files (logger,
+   UI strings (`lib/i18n.js`), the Instapaper client,
    `popup/popup-core.js`, settings defaults, app-sync) must load before `background/service-worker.js`, which comes
    last because it depends on the helpers they define. On Chrome the same
    set of files is loaded via `importScripts(...)` at the top of the
    service worker (guarded with `typeof importScripts === 'function'` so
    the calls are a no-op in Firefox's event-page context).
-2. Adds `browser_specific_settings.gecko.strict_min_version: "128.0"`
-   (the lower bound Mozilla recommends for stable MV3 behaviour).
+2. Adds `browser_specific_settings.gecko.strict_min_version: "140.0"`
+   (the first version that understands `data_collection_permissions`;
+   `world: "MAIN"` content scripts need 128).
 3. Adds `browser_specific_settings.gecko.data_collection_permissions: {"required": ["none"]}`
    (Mozilla's 2025 built-in data-consent rule. JRead does NOT collect
    any user data — Readwise Reader integration calls go directly from
@@ -116,8 +117,12 @@ into the Firefox `background.scripts` array and the Safari event page
 (`background/background.html`) as well — the same set of files as the SW's
 `importScripts`, and the two event-page lists share one order
 (`logger`, `i18n`, `instapaper-keys`, `instapaper`, `popup-core`, `settings-defaults`,
-`app-sync`, `service-worker`). A missing keys file in a store build is harmless on every
-platform: a `<script src>` (or a Firefox background script) that 404s is simply
+`app-sync`, `service-worker`). Since v3.26.12 the Firefox list omits
+`instapaper-keys`: the keys file is never shipped in the Firefox package, and a
+`background.scripts` entry pointing at a missing file is a linter error on AMO
+(`MANIFEST_BACKGROUND_FILE_NOT_FOUND`). The two lists are otherwise identical.
+A missing keys file in a store build is harmless on every
+platform: a `<script src>` that 404s is simply
 skipped, the rest of the event page loads, and `getInstapaperConsumerKeys()`
 returns `null` → Instapaper reports `CONFIG` ("This build has no built-in Instapaper key") while
 Readwise keeps working. Before v1.9.22 the event pages did not load the client at
@@ -145,7 +150,6 @@ Expected output:
     "scripts": [
       "lib/logger.js",
       "lib/i18n.js",
-      "lib/instapaper-keys.js",
       "lib/instapaper.js",
       "popup/popup-core.js",
       "content/settings-defaults.js",
@@ -156,7 +160,7 @@ Expected output:
   "browser_specific_settings": {
     "gecko": {
       "id": "jread@jimmy.zm.su",
-      "strict_min_version": "128.0",
+      "strict_min_version": "140.0",
       "data_collection_permissions": {
         "required": ["none"]
       }
