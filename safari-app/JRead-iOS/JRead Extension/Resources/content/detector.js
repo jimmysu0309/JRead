@@ -979,6 +979,81 @@
     return el;
   }
 
+  // ---- v3.26.14：同層章節堆疊的「一節一框」主文 ------------------------------
+  // 場景（onmatsuri.kasugataisha.or.jp/owatarishiki/，頁面編輯器產出的版面）：整篇是
+  // 15 個同層的章節外框（小標 + 圖 + 一段文字），每框各自只有一段。signal 的分數只往上
+  // 傳兩層，停在各自那一框；導言那框剛好有三段、分數最高 → 閱讀模式只剩導言
+  //（真站 probe：選中 574 字的框，整疊 5.0K 字，其餘 14 框全被藏掉）。接續兄弟區塊
+  //（findContinuationSiblings）救不到：它要求每個兄弟自己有兩段實質段落，這裡每框一段。
+  // 與上面的單欄表格堆疊同一種病，只是骨架從表格換成 div。
+  //
+  // 通則：選中的元素（往上穿過獨生子外殼後）若有夠多**同形**兄弟（同 tag、且都是容器），
+  // 各自帶一段實質文字，而選中元素只佔父容器文字的一小部分，主文就是整疊——升到父容器。
+  //
+  // 這條驗 X、不驗 Y：
+  //   - 只看結構（同層、各有段落、佔比），不看 class、站名（硬規則 3）
+  //   - 選中元素已佔父容器文字一半以上（本來就選對、兄弟只是附屬區塊）不動
+  //   - 子區塊各帶 h1 的堆疊（瀑布流預載的下一篇）這裡不擋，由 detect() 後段的
+  //     narrowToFirstArticleBlock 收回第一篇（spec 有反例守著）
+  //   - 兄弟的連結密度高（卡片格、推薦列表）或帶負向 class / 留言輸入框的不計
+  //   - 兄弟多半自己就過得了接續兄弟區塊的門檻（各有兩段以上）不動，交給那條路逐塊吸收
+  //   - 不負責清掉整疊裡的導覽框 / 按鈕列，那是 cleaner 的事
+  const SECTION_STACK_MIN_PROSE_SIBS = 3;   // 選中元素之外至少要有幾個帶段落的兄弟
+  const SECTION_STACK_MAX_OWN_RATIO = 0.5;  // 選中元素佔父容器文字低於這個比例才升
+  const SECTION_STACK_TAGS = new Set(['DIV', 'SECTION']);
+  const SECTION_STACK_HOST_TAGS = new Set(['DIV', 'SECTION', 'MAIN', 'ARTICLE']);
+  function sectionHasProsePara(sec) {
+    for (const p of sec.querySelectorAll('p, blockquote, dd, div')) {
+      if (p.tagName === 'DIV' && !isParagraphLikeDiv(p)) continue;
+      const t = ((p.innerText || p.textContent) || '').replace(/\s+/g, ' ').trim();
+      if (NS.cjkWeightedLen(t) >= CONT_MIN_PARA_WEIGHT) return true;
+    }
+    return false;
+  }
+  // 選中的元素可能是章節框本身，也可能是框裡的文字塊（導言只有一段時分數停在文字塊那層），
+  // 所以從選中元素往上逐層試，最多試 SECTION_STACK_MAX_LEVELS 個「真的有兄弟」的層級
+  //（獨生子外殼不計，理由同 findContinuationSiblings）
+  const SECTION_STACK_MAX_LEVELS = 3;
+  function sectionStackHost(base) {
+    const host = base.parentElement;
+    if (!SECTION_STACK_TAGS.has(base.tagName) || !SECTION_STACK_HOST_TAGS.has(host.tagName)) return null;
+    const hostText = scoredText(host);
+    const hostLen = hostText.length;
+    if (NS.cjkWeightedLen(hostText) < MIN_TEXT_LEN || scoredTextLen(base) >= hostLen * SECTION_STACK_MAX_OWN_RATIO) return null;
+    if (linkDensity(host, hostLen) > CONT_MAX_LD) return null;
+    let proseSibs = 0;
+    let contSibs = 0;
+    for (const sib of host.children) {
+      if (sib === base || sib.tagName !== base.tagName) continue;
+      const marker = ((sib.className || '') + ' ' + (sib.id || '')).toLowerCase();
+      if (NEGATIVE_RE.test(marker)) continue;
+      if (sib.querySelector('textarea')) continue;
+      const t = scoredText(sib);
+      if (!t.length || linkDensity(sib, t.length) > CONT_MAX_LD) continue;
+      if (!sectionHasProsePara(sib)) continue;
+      proseSibs += 1;
+      if (looksLikeContinuationBlock(sib)) contSibs += 1;
+    }
+    if (proseSibs < SECTION_STACK_MIN_PROSE_SIBS) return null;
+    // 兄弟多半自己就有兩段以上（問答頁的一則則回答、被廣告切開的多塊主文）＝接續兄弟區塊
+    // 那條路認得、會逐塊吸收，不經過這條——升到父容器會把父容器裡的介面殘留一起帶進來
+    //（語料庫實證：Stack Overflow 升到 #answers 後多出「10 Answers」「Sorted by」與底部提示框）
+    if (contSibs * 2 > proseSibs) return null;
+    return host;
+  }
+  function promoteThroughSectionStack(el) {
+    const isRoot = (n) => !n || n === document.body || n === document.documentElement;
+    let base = el;
+    for (let level = 0; level < SECTION_STACK_MAX_LEVELS; level++) {
+      while (!isRoot(base.parentElement) && base.parentElement.children.length === 1) base = base.parentElement;
+      if (isRoot(base.parentElement)) return el;
+      const host = sectionStackHost(base);
+      if (host) return host;
+      base = base.parentElement;
+    }
+    return el;
+  }
+
   function detectByHeuristic() {
     // v0.7.144：開 cache、整個 heuristic run 期間 isSignalExcluded 共用
     return withAncestorCache(_detectByHeuristicImpl);
@@ -1112,7 +1187,9 @@
       if (preferred) chosen = preferred;
     }
     // v3.26.5：單欄版面表格（一段一列）→ 升到整疊表格的外層容器
-    const best = promoteThroughSingleColumnTables(chosen.el);
+    let best = promoteThroughSingleColumnTables(chosen.el);
+    // v3.26.14：同層章節堆疊（一節一框）→ 升到整疊的父容器
+    if (best === chosen.el) best = promoteThroughSectionStack(best);
     const bestScore = chosen.score;
 
     // 分數 → confidence 線性縮放：bubble-up 的典型主文分數在 20–60 範圍。
