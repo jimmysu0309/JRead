@@ -2148,6 +2148,25 @@
     el.style.setProperty('display', 'none', 'important');
   }
 
+  // v3.26.15：h 是不是「零 h1 文章的開頭標題」。兩個條件都要成立：
+  //   1. articleEl 內沒有任何看得到的 h1（被 cleaner 藏掉、祖先鏈 display:none 的不算）
+  //   2. h 之前沒有實質內文段落（與 findOpeningHeading 同一把尺：<p> 的 CJK 加權 > 80）
+  //      ——文章中段剛好與頁面標題同名的小標不算
+  // 只看結構；「h 的文字等同頁面標題」由呼叫端先判過。
+  const OPENING_TITLE_MAX_RATIO = 3; // 開頭 heading 最長可以是 baseTitle 的幾倍（含 baseTitle 時）
+  function isZeroH1OpeningTitle(articleEl, h) {
+    for (const h1 of articleEl.querySelectorAll('h1')) {
+      if (h1.closest('[data-jread-hidden="1"]') || isAncestorChainHidden(h1)) continue;
+      return false;
+    }
+    for (const p of articleEl.querySelectorAll('p')) {
+      if (!(h.compareDocumentPosition(p) & 2 /* PRECEDING */)) break;
+      if (p.closest('[data-jread-hidden="1"]')) continue;
+      if (cjkWeightedLen(getText(p)) > 80) return false;
+    }
+    return true;
+  }
+
   // 標題圖（alt 等於頁面標題的一行字圖片）的形狀門檻，見 markPromotedTitleIfMissing
   const TITLE_IMAGE_MAX_HEIGHT = 60;
   const TITLE_IMAGE_MIN_RATIO = 3;
@@ -2190,13 +2209,35 @@
     // jsdom 環境 rect=0 無法用 rect 判 visible；用「不在 cleaner hide 樹內」當
     // visible proxy（與 v0.7.87 同款）。翻譯擴充把 h1 換成中文時不 match 英文
     // og:title，guard 不 bail、bestCand 搜尋同樣 miss → no-op，不產重複標題。
+    // v3.26.15：整篇沒有 h1、開頭的 h2–h4 就是頁面標題（頁面編輯器排的頁常把頁名
+    // 做成 h2）→ 不收手，交給下面的注入路徑換成正式標題。cleaner / styler 的標題處理
+    //（字級、標題前雜訊、作者列位置）只認 h1 與注入標題，留著 h2 它就維持站方樣式
+    //（onmatsuri.kasugataisha.or.jp 實測：標題 22px、章節小標 26px，標題還被站方的
+    // 置中 flex 縮在 365px 寬的框裡）。
+    // 開頭那顆 heading 的比對比 titleSimilar 寬一級：整個 baseTitle 都在 heading 裡
+    //（「御渡り式」⊂「御渡り式について」，長度比 0.5 過不了 titleSimilar 的 0.6）也算
+    // ——位置（第一顆可見 heading、前面沒有內文）本身就是強訊號，文字只需要佐證。
+    // 有可見 h1、或 heading 排在內文之後的頁面照舊走原本的精確比對。
+    let openingTitleHead = null;
+    let sawHeading = false;
+    const baseKey = NS.titleKey(baseTitle);
     const headings = articleEl.querySelectorAll('h1, h2, h3, h4');
     for (const h of headings) {
       if (h.closest && h.closest('[data-jread-hidden="1"]')) continue;
       if (isHeadingInsideAnchor(h)) continue; // 卡片連結式重複標題不算數
       const text = normalizeTitle(h.innerText || h.textContent || '');
       if (text.length > TITLE_TEXT_MAX) continue;
-      if (matchesBaseTitle(text)) return; // 真標題已以可見 heading 呈現
+      const isOpening = !sawHeading;
+      sawHeading = true;
+      const similar = matchesBaseTitle(text);
+      const containsBase = !similar && isOpening && baseKey &&
+        NS.cjkWeightedLen(baseTitle) >= 8 && NS.titleKey(text).includes(baseKey) &&
+        text.length <= baseTitle.length * OPENING_TITLE_MAX_RATIO;
+      if ((similar || containsBase) && isOpening && h.tagName !== 'H1' && isZeroH1OpeningTitle(articleEl, h)) {
+        openingTitleHead = h;
+        break;
+      }
+      if (similar) return; // 真標題已以可見 heading 呈現
     }
 
     // v0.8.55 nytimes translate-first 修法：bestCand 候選必須「視覺上有呈現」
@@ -2221,8 +2262,8 @@
 
     // 找 articleEl 內含等同 baseTitle 的 text element（精確或包含關係）
     // 限制 textLen 接近 baseTitle，避免命中包含主文整段的大 wrapper
-    let bestCand = null;
-    let bestScore = 0;
+    let bestCand = openingTitleHead;
+    let bestScore = openingTitleHead ? Infinity : 0;
     // v1.7.44 E14 效能：raw textContent 長度粗篩在 normalizeTitle 之前——
     // normalize（多段 regex）對主文級大 wrapper 的整段文字是本函式最大成本。
     // normalize 只會刪字元（折標點 / 收空白），raw < 10 ⇒ normalized < 10；
