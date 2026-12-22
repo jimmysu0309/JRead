@@ -97,7 +97,7 @@ JRead does three things: **find the article**, **remove the noise**, and **make 
 - **Edit articles**: fix a bad translation in place: press E to edit, click any text to change it, with find and replace, undo, and a way back to the previous version or the original; the title, author, date, summary and cover image can be changed in Article info
 - **Share articles**: create a public link for an article; when your JReader has several accounts, send an article to another account's Inbox
 - **Pick up where you left off**: the same article continues where you stopped on another device; press A to archive when done
-- **Local cache and offline reading**: the article list and articles you have opened are kept on your device and stay readable offline; the iPhone / iPad app downloads the first 20 articles of Inbox and Later ahead of time. The cache is capped at 300 MB and can be cleared in settings
+- **Local cache and offline reading**: the article list and articles you have opened are kept on your device and stay readable offline; the iPhone / iPad app downloads the first 20 articles of Inbox and Later ahead of time. The cache is capped at 300 MB and can be cleared in settings. Archiving, marking as read, tagging and highlighting also work offline and sync once you are back online
 - **iPhone / iPad app**: the app opens straight to your article list, with settings synced from JRead in Safari; pick JRead in Safari's share sheet to send the page you are reading to your read-later service
 - **Highlight on the Readwise Reader website**: with reading mode on in a Readwise Reader document page, Reader's own highlight toolbar keeps working
 
