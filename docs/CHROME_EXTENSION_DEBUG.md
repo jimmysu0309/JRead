@@ -74,16 +74,16 @@ node tools/debug-harness.js --profile work --url https://paywalled-site.com/some
 
 **狀態（2026-06-18）：drive-and-read 已實測通過。** 在新 session 載入 `cua-computer-use` MCP 工具後，對 Jimmy 活的主 Chrome（pid + window_id，全程 `is_on_screen:false`／前景在別的 Space）跑完整四步：(1) `check_permissions` 三項皆 true 且歸屬 `com.trycua.driver` daemon；(2) `get_window_state` 背景讀到該分頁 AX tree（標題／連結／訂閱頁尾等殘留文字結構讀得到，element_count 1381）；(3) `hotkey ["option","r"]` 不帶 window_id（auth-message 路徑、不搶前景）背景觸發 JRead 閱讀模式；(4) 再讀 AX（element_count 902，少 479 個元素）+ `vision` 截背景視窗確認 reader card 已渲染、雜訊退出主視覺。全程 Chrome 未被帶到前景。<br>（前置歷史：已安裝 + 授權 + MCP 註冊並 Connected；背景枚舉/AX 讀取 CLI 已 smoke 過。）
 
-已裝版本以 `cua-driver --version` 為準（2026-11-16 為 0.51.0；Rust backend，maintainer 現行預設；macOS 背景 AX 表現若不佳可改 `--backend=swift` 重裝）。
+已裝版本以 `cua-driver --version` 為準（2026-12-22 為 0.83.0；Rust backend，maintainer 現行預設；macOS 背景 AX 表現若不佳可改 `--backend=swift` 重裝）。
 
 #### 安裝（已完成，重裝/他機照這步）
 
 TCC 權限對話框只認 app bundle 身分，**授權開關只能由人親手點**，Claude 代點不了。
 
 ```bash
-# 1. 安裝（sudo-free：CuaDriver.app → /Applications，binary symlink → ~/.local/bin/cua-driver）
-#    副作用：會在 ~/.claude/skills/ 放一個 cua-driver skill symlink（uninstall 會移除）
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/scripts/install.sh)"
+# 1. 安裝（Homebrew：CuaDriver.app → /Applications，binary symlink → /opt/homebrew/bin/cua-driver）
+#    副作用：執行 `cua-driver mcp-config` 會在 ~/.claude/skills/ 放一個 cua-driver skill symlink（`cua-driver skills uninstall` 可移除）
+brew install --cask cuadriver
 
 # 2. 啟背景 daemon（-g：不帶到前景）+ 授權
 open -n -g -a CuaDriver --args serve
@@ -95,8 +95,9 @@ cua-driver permissions grant          # 開系統設定面板，等人授權後�
 #    重跑 `open -n -g -a CuaDriver --args serve` 再驗證。
 cua-driver permissions status --json  # 確認 accessibility/screen_recording/capturable 三者皆 true
 
-# 3. 接 MCP（Claude Code computer-use 相容模式；指令由 `cua-driver mcp-config --client claude` 印出）
-claude mcp add-json cua-computer-use '{"args":["mcp","--claude-code-computer-use-compat"],"command":"'"$HOME"'/.local/bin/cua-driver"}'
+# 3. 接 MCP（在 JRead 專案目錄執行。--legacy-mcp 保留下方這組工具；不加只會列出 apps / computer / browser / recording。
+#    舊參數 --claude-code-computer-use-compat 在 0.83.0 已不存在，沿用會啟動失敗）
+claude mcp add-json cua-computer-use '{"command":"/opt/homebrew/bin/cua-driver","args":["mcp","--legacy-mcp"]}'
 claude mcp list | grep cua            # 應顯示 ✔ Connected
 ```
 
@@ -107,15 +108,15 @@ claude mcp list | grep cua            # 應顯示 ✔ Connected
 輸入工具（`click` / `double_click` / `type_text` / `press_key` / `hotkey` / `scroll`）經 `CGEventPostToPid` 送到**指定 pid**，**背景、不搶前景**（不必 `bring_to_front`）。鎖定 Jimmy 的 Chrome 視窗用 `pid` + `window_id`。
 
 讀取分三個訊號層（由結構化到像素）：
-1. **`get_accessibility_tree`** → 列出 app + 可見視窗（title / bounds / z-order / window_id）。先用它找到 Chrome 視窗的 pid+window_id。
-2. **`get_window_state`** → 走該視窗 AX tree，回傳 **Markdown 呈現的 UI、每個可互動元素標 `[element_index N]`**。Chrome 把網頁內容曝給 AX，所以這層**讀得到頁面標題 / 連結 / 殘留文字的結構**——這是 Tier 3 主要的「DOM-ish」讀取管道，殘留雜訊類驗收靠它，不必 OCR。`click` 可直接吃 `element_index` + `window_id`（不必算座標）。
-3. **`screenshot`（單一視窗，吃 pid+window_id）/ `zoom`（裁切區域 JPEG）** → 視覺層。排版破壞、配圖大小、對齊、低對比這類「眼睛看的」bug 靠截圖直判。
+1. **`list_windows`** → 列出視窗（app / title / bounds / z-order / pid / window_id），含不在目前 Space 的；可用 `app` 或 `pid` 篩選。先用它找到 Chrome 視窗的 pid+window_id。
+2. **`get_window_state`** → 走該視窗 AX tree，回傳 **Markdown 呈現的 UI、每個可互動元素標 `[N]`**。Chrome 把網頁內容曝給 AX，所以這層**讀得到頁面標題 / 連結 / 殘留文字的結構**——這是 Tier 3 主要的「DOM-ish」讀取管道，殘留雜訊類驗收靠它，不必 OCR。`click` 吃最近一次讀取的 `element_token`（格式 `<snapshot_id>:N`，不必算座標）。
+3. **`get_window_state` 附的視窗截圖 / `zoom`（裁切區域 JPEG，要先有截圖）** → 視覺層。只要截圖時設 `include_accessibility_tree:false`。排版破壞、配圖大小、對齊、低對比這類「眼睛看的」bug 靠截圖直判。
 
 **精確幾何（gap/寬度 px）的對策**：AX tree 給結構不給精確 rect。需要量 px 時用 JRead 既有「instrument 印到頁面紅框 div」pattern（見 memory／iOS instrument 套路），讓 content script 把 `getBoundingClientRect`/computed 值**渲染進頁面 overlay**，cua 截圖/AX 讀回；或退回 Tier 2 用專用 profile（有完整 CDP）重現。
 
 #### 風險
 
-cua 是 pre-release、API 變動快（README 自承 expect rough edges）；且授予了 Accessibility + Screen Recording 兩個高權限給 `com.trycua.driver`。因此 **Tier 3 只在 Tier 1/2 都搆不到的活 profile 場景才用**，不是常態。uninstall：`/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/scripts/uninstall.sh)"`。
+cua 是 pre-release、API 變動快（README 自承 expect rough edges）；且授予了 Accessibility + Screen Recording 兩個高權限給 `com.trycua.driver`。因此 **Tier 3 只在 Tier 1/2 都搆不到的活 profile 場景才用**，不是常態。uninstall：`brew uninstall --cask cuadriver`。
 
 ### 本輪建置心得（2026-06-18）
 

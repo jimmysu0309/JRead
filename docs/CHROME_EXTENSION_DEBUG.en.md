@@ -74,16 +74,16 @@ node tools/debug-harness.js --profile work --url https://paywalled-site.com/some
 
 **Status (2026-06-18): drive-and-read verified in practice.** After loading the `cua-computer-use` MCP tools in a new session, the full four steps ran against Jimmy's live main Chrome (pid + window_id, `is_on_screen:false` throughout / foreground on another Space): (1) `check_permissions` returned true for all three items, attributed to the `com.trycua.driver` daemon; (2) `get_window_state` read that tab's AX tree in the background (the text structure of the title / links / subscription footer and other residue was readable, element_count 1381); (3) `hotkey ["option","r"]` without window_id (the auth-message path, doesn't steal the foreground) triggered JRead reader mode in the background; (4) reading the AX again (element_count 902, 479 fewer elements) + a `vision` capture of the background window confirmed the reader card had rendered and the clutter had left the main view. Chrome was never brought to the foreground.<br>(Earlier history: installed + authorized + MCP registered and Connected; the CLI for background enumeration/AX reading had already been smoke-tested.)
 
-The installed version is whatever `cua-driver --version` reports (0.51.0 as of 2026-11-16; Rust backend, the maintainer's current default; if background AX on macOS performs poorly, reinstall with `--backend=swift`).
+The installed version is whatever `cua-driver --version` reports (0.83.0 as of 2026-12-22; Rust backend, the maintainer's current default; if background AX on macOS performs poorly, reinstall with `--backend=swift`).
 
 #### Installation (done; follow these steps to reinstall or set up another machine)
 
 TCC permission dialogs only recognize app bundle identity, so **the authorization toggles can only be clicked by a human**; Claude can't click them on your behalf.
 
 ```bash
-# 1. Install (sudo-free: CuaDriver.app → /Applications, binary symlink → ~/.local/bin/cua-driver)
-#    Side effect: places a cua-driver skill symlink in ~/.claude/skills/ (uninstall removes it)
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/scripts/install.sh)"
+# 1. Install (Homebrew: CuaDriver.app → /Applications, binary symlink → /opt/homebrew/bin/cua-driver)
+#    Side effect: running `cua-driver mcp-config` places a cua-driver skill symlink in ~/.claude/skills/ (`cua-driver skills uninstall` removes it)
+brew install --cask cuadriver
 
 # 2. Start the background daemon (-g: don't bring to foreground) + authorize
 open -n -g -a CuaDriver --args serve
@@ -95,8 +95,9 @@ cua-driver permissions grant          # opens the System Settings pane; complete
 #    rerun `open -n -g -a CuaDriver --args serve` and verify again.
 cua-driver permissions status --json  # confirm accessibility/screen_recording/capturable are all true
 
-# 3. Hook up MCP (Claude Code computer-use compatibility mode; the command is printed by `cua-driver mcp-config --client claude`)
-claude mcp add-json cua-computer-use '{"args":["mcp","--claude-code-computer-use-compat"],"command":"'"$HOME"'/.local/bin/cua-driver"}'
+# 3. Hook up MCP (run in the JRead project directory. --legacy-mcp keeps the tools described below; without it only apps / computer / browser / recording are listed.
+#    The old flag --claude-code-computer-use-compat no longer exists in 0.83.0; keeping it makes startup fail)
+claude mcp add-json cua-computer-use '{"command":"/opt/homebrew/bin/cua-driver","args":["mcp","--legacy-mcp"]}'
 claude mcp list | grep cua            # should show ✔ Connected
 ```
 
@@ -107,15 +108,15 @@ claude mcp list | grep cua            # should show ✔ Connected
 Input tools (`click` / `double_click` / `type_text` / `press_key` / `hotkey` / `scroll`) are sent via `CGEventPostToPid` to **a specific pid**, **in the background without stealing the foreground** (no need for `bring_to_front`). Target Jimmy's Chrome window with `pid` + `window_id`.
 
 Reading works on three signal layers (from structured to pixels):
-1. **`get_accessibility_tree`** → lists apps + visible windows (title / bounds / z-order / window_id). Use it first to find the Chrome window's pid+window_id.
-2. **`get_window_state`** → walks that window's AX tree and returns **the UI rendered as Markdown, with every interactive element tagged `[element_index N]`**. Chrome exposes web content to AX, so this layer **can read the structure of the page title / links / residual text**. This is Tier 3's main "DOM-ish" reading channel; residual-clutter checks rely on it, no OCR needed. `click` can take `element_index` + `window_id` directly (no coordinates to compute).
-3. **`screenshot` (single window, takes pid+window_id) / `zoom` (cropped region as JPEG)** → the visual layer. Bugs you judge by eye, such as broken layout, image size, alignment and low contrast, are judged directly from screenshots.
+1. **`list_windows`** → lists windows (app / title / bounds / z-order / pid / window_id), including those on other Spaces; filter with `app` or `pid`. Use it first to find the Chrome window's pid+window_id.
+2. **`get_window_state`** → walks that window's AX tree and returns **the UI rendered as Markdown, with every interactive element tagged `[N]`**. Chrome exposes web content to AX, so this layer **can read the structure of the page title / links / residual text**. This is Tier 3's main "DOM-ish" reading channel; residual-clutter checks rely on it, no OCR needed. `click` takes the `element_token` from the latest read (format `<snapshot_id>:N`, no coordinates to compute).
+3. **The window screenshot returned by `get_window_state` / `zoom` (cropped region as JPEG, needs a screenshot first)** → the visual layer. For a screenshot only, set `include_accessibility_tree:false`. Bugs you judge by eye, such as broken layout, image size, alignment and low contrast, are judged directly from screenshots.
 
 **How to get precise geometry (gap/width in px)**: the AX tree gives structure, not precise rects. When you need px measurements, use JRead's existing "instrument printed into a red-bordered div on the page" pattern (see memory / the iOS instrument routine): have the content script **render** `getBoundingClientRect`/computed values **into an on-page overlay**, then read them back via cua screenshot/AX; or fall back to Tier 2 and reproduce in a dedicated profile (which has full CDP).
 
 #### Risks
 
-cua is pre-release and its API changes fast (the README itself says to expect rough edges); and it has been granted two high-privilege permissions, Accessibility + Screen Recording, under `com.trycua.driver`. So **Tier 3 is only for live-profile cases that Tier 1/2 can't reach**, not for everyday use. Uninstall: `/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/trycua/cua/main/libs/cua-driver/scripts/uninstall.sh)"`.
+cua is pre-release and its API changes fast (the README itself says to expect rough edges); and it has been granted two high-privilege permissions, Accessibility + Screen Recording, under `com.trycua.driver`. So **Tier 3 is only for live-profile cases that Tier 1/2 can't reach**, not for everyday use. Uninstall: `brew uninstall --cask cuadriver`.
 
 ### Lessons from building this round (2026-06-18)
 
