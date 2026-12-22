@@ -23,6 +23,10 @@
   if (!NS) return;
 
   const STYLE_ID = '__jread_borderless_style';
+  // v3.28.1：YouTube 改版後，只設 theater 屬性不再把播放器搬進 #full-bleed-container，卻照樣
+  // 藏掉 #player——預設檢視進無邊模式整個變黑（2026-12-22 實測播放器 0×0）。改成看播放器
+  // 實際在哪個容器：在 #player 就顯示它、收掉空的劇院容器；使用者原本就在劇院模式時不變。
+  // #player-container-inner 的 padding-top 是影片比例佔位，不歸零會把播放器推出畫面。
   const CSS_TEXT = `
     #masthead-container,ytd-masthead,#secondary,#secondary-inner,
     ytd-watch-metadata,#below,#comments,#related,#chat,
@@ -41,6 +45,10 @@
       min-height:100vh!important;
       position:relative!important;top:0!important;left:0!important
     }
+    #player:has(#movie_player){display:block!important}
+    #player-container-inner{padding-top:0!important}
+    #movie_player{background:#000!important}
+    #full-bleed-container:not(:has(#movie_player)){display:none!important}
     video.html5-main-video,video.video-stream{
       width:100vw!important;height:100vh!important;
       max-width:none!important;max-height:none!important;

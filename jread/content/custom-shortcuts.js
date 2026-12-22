@@ -19,6 +19,13 @@
 //   - content script 沒注入的頁（chrome:// 等）無效
 //   這些情境 manifest 預設鍵（browser 層）仍然有效，作為 fallback。
 //
+// v3.28.1：Safari 上預設鍵也在這裡接（fallback）。macOS 27.3.1 的「加入 Dock」網頁 App
+// 沒有「編輯 → 延伸功能動作」選單、不派送 commands.onCommand，⌥ 預設鍵整組失效；同一個
+// 按鍵則會以 keydown 傳進網頁（Jimmy 2026-12-22 在 YouTube 網頁 App 搜尋框按 ⌥Y 出現 ¥）。
+// 一般 Safari 分頁由瀏覽器層先吃掉，頁面收不到，這條不會跑。萬一兩層都收到同一次按鍵，
+// claimCommand 保證 toggle 類指令只執行一次（main.js 的 DISPATCH_COMMAND 也來問）。
+// 只看 runtime 是不是 Safari、不看 display-mode。Chrome / Firefox 的 commands 可靠，不開。
+//
 // 順序 invariant：keydown listener 在 content script 載入時註冊——早於
 // main.js 的 keyguardHandler（enterReaderMode 時才動態 addEventListener）。
 // capture phase 同 phase listener 按註冊順序執行，所以 keyguard 的
@@ -56,12 +63,43 @@
     });
   }
 
+  // 同一次按鍵可能從兩層進來（'key'＝網頁 keydown、'browser'＝commands → SW →
+  // DISPATCH_COMMAND）：先到的執行，另一層在 CLAIM_MS 內送來同一個指令就略過。
+  // 同一層連按不擋（使用者真的按了兩次）。
+  const CLAIM_MS = 600;
+  let lastClaim = null;
+  function claimCommand(cmd, source) {
+    const now = Date.now();
+    if (lastClaim && lastClaim.cmd === cmd && lastClaim.source !== source && now - lastClaim.at < CLAIM_MS) return false;
+    lastClaim = { cmd, source, at: now };
+    return true;
+  }
+
+  // 預設鍵 fallback：命中回 true（按鍵已處理）
+  function handleDefaultKey(e) {
+    if (!(NS.isSafariRuntime && NS.isSafariRuntime())) return false;
+    if (typeof NS.dispatchLocalCommand !== 'function') return false;
+    const cmd = SC.COMMANDS.find((c) => SC.matches(e, SC.MANIFEST_DEFAULTS[c]));
+    if (!cmd) return false;
+    // preventDefault 擋掉 ⌥+字母的字元輸入（¥ / ® / π）
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    // 按住不放只算一次（瀏覽器層指令也不會連發 toggle）
+    if (e.repeat) return true;
+    if (NS.imageViewer && NS.imageViewer.isOpen()) return true;
+    if (!claimCommand(cmd, 'key')) return true;
+    // 送出走頁面自己的送出流程：網頁 App 的背景程式不一定叫得醒，不經 SW
+    NS.dispatchLocalCommand(cmd === 'send-to-readwise' ? 'send-to-service' : cmd);
+    return true;
+  }
+
   function onKeyDown(e) {
-    if (!table) return;
     // IME 中文輸入第一階段不攔（與 keyguard 同規則）——但僅在「沒按 ⌥/⌃」時
     // 才當輸入跳過。macOS / Chrome 的 dead-key 字母（⌥E / ⌥U / ⌥I / ⌥N / ⌥`）
     // 會帶 isComposing / keyCode 229，但那其實是使用者按了含 ⌥ 的快速鍵，不能漏掉。
     if ((e.isComposing || e.keyCode === 229) && !e.altKey && !e.ctrlKey) return;
+    if (handleDefaultKey(e)) return;
+    if (!table) return;
     for (const cmd of SC.COMMANDS) {
       const s = table[cmd];
       if (s && SC.matches(e, s)) {
@@ -90,6 +128,6 @@
   // （組合必含 ⌥/⌃，validate 已擋掉會干擾打字的單鍵 / ⇧ 組合）。
   window.addEventListener('keydown', onKeyDown, true);
 
-  NS.customShortcuts = { installed: true };
+  NS.customShortcuts = { installed: true, claimCommand };
   loadTable();
 })();

@@ -2290,6 +2290,13 @@
         sendResponse({ ok: false });
         return; // sync
       }
+      // v3.28.1：同一次按鍵已由網頁 keydown 那層執行過（custom-shortcuts.js 預設鍵 fallback）
+      // → 不再做一次。要回 ok，否則 SW 會當成內容腳本沒注入而重新注入
+      const CS = NS.customShortcuts;
+      if (CS && typeof CS.claimCommand === 'function' && !CS.claimCommand(command, 'browser')) {
+        sendResponse({ ok: true });
+        return; // sync
+      }
       (async () => {
         sendResponse(await dispatchLocalCommand(command));
       })();
