@@ -10371,6 +10371,10 @@
   // 全部成立才藏：連結指向外站（品牌段與本站不同）、連結裡只有一張圖、沒有字、alt 空白；
   // 圖寬 ≥ 300、寬高比 ≥ 3（橫幅，不是照片）；它後面整篇已經沒有看得到的內文（加權 < 20，
   // 位置＝文末）。藏「只包著這條連結、沒有別的字」的最外層包裝（到主文為止）
+  function isCrossHostNewTabLink(a, u) {
+    const bare = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
+    return (a.getAttribute('target') || '').toLowerCase() === '_blank' && bare(u.hostname) !== bare(location.hostname);
+  }
   const TAIL_BANNER_MIN_W = 300;
   const TAIL_BANNER_MIN_RATIO = 3;
   function hideTailExternalBannerImages(articleEl, hidden) {
@@ -10385,7 +10389,12 @@
       let u;
       try { u = new URL(a.getAttribute('href') || '', location.href); } catch (_) { continue; }
       if (!/^https?:$/.test(u.protocol)) continue;
-      if (isSameSiteArticleLink(a)) continue; // 同站判斷只住 urlIsSameSiteArticle 一份（review A-09）
+      // 同站判斷只住 urlIsSameSiteArticle 一份（review A-09）。
+      // v3.28.9（Jimmy 2026-12-26 裁定修）：同品牌但「另一個主機、開新分頁」的連結照樣算推廣。
+      // Trigger：news.ebc.net.tw 文末活動橫幅 `<p><a href="https://es.ebc.net.tw/url/2309" target="_blank">
+      // <img 678×212></a></p>`——站方自己子網域的轉址被品牌比對當成站內文章連結。內文圖連到自家
+      // 另一個主機的非圖檔網址、又開新分頁、又是文末無字無 alt 的橫幅比例，語料庫 195 頁只有這一張
+      if (isSameSiteArticleLink(a) && !isCrossHostNewTabLink(a, u)) continue;
       // v3.28.5（review 2026-12-26 R2-01）：「外站」要正面成立。上一行回 false 有三種情況——真的外站、
       // 本頁自連結（`<a href="#">` 包圖的燈箱寫法）、圖檔主機（Substack 的圖連到 substackcdn、Blogger
       // 連到 googleusercontent、自架站的圖床）——後兩種是「看原圖」連結，不是推廣。文末的寬幅內容圖
