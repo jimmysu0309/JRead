@@ -901,7 +901,8 @@
   // 標題消失）。改 3 後 2 字標題（微光=6）過關、單字仍擋。promote 兩條路徑都另有
   // strict equality（h1===document.title）/ strict title-class guard 擋 junk h1，
   // 故 2 字 junk（首頁/選單）不會因放寬門檻而誤 promote。
-  const CJK_TITLE_CHAR_RE = /[㐀-䶿一-鿿぀-ヿ가-힯]/;
+  // v3.28.7（R6b-06）：字元範圍與 NS.cjkWeightedLen 同一份；這裡只有權重（3）不同
+  const CJK_TITLE_CHAR_RE = NS.CJK_CHAR_RE;
   function titleTextWeight(str) {
     let w = 0;
     for (const ch of (str || '')) {
@@ -2819,7 +2820,9 @@
   // 幾乎全包在 <a> 裡，不會誤 guard；已隱藏子樹的字排除（要被清掉的內容
   // 不能替 wrapper 擔保）。原 <p> 檢查保留不動（textContent 全子樹量法對
   // 「段落含長 inline link」比 direct-text 寬鬆，移除會產生新盲點）。
-  function subtreeHasLongNonAnchorText(root, minLen) {
+  // lenOf（v3.28.7，R1-06）：量長度的尺，預設 raw 字元數；文內 footer 的呼叫端傳
+  // mainTextLen（CJK 權重）。其餘呼叫端刻意維持 raw——見 HASHTAG_NON_ANCHOR_BLOCK_MIN_LEN 註解
+  function subtreeHasLongNonAnchorText(root, minLen, lenOf) {
     if (!root || root.nodeType !== 1) return false;
     // v1.7.44 E8 效能：原版逐節點兩次 closest（O(n×depth)）。改①祖先鏈只在
     // root 判一次——root 自身已在 <a> / 已隱藏子樹內時整棵子樹必然全數排除；
@@ -2854,7 +2857,7 @@
         for (const n of el.childNodes) {
           if (n.nodeType === 3) t += n.textContent;
         }
-        if (norm(t).length >= minLen) return true;
+        if ((lenOf ? lenOf(norm(t)) : norm(t).length) >= minLen) return true;
       }
       el = walker.nextNode();
     }
@@ -2881,7 +2884,9 @@
         if (mainTextLen(norm(p.textContent)) >= 100) { hasLongP = true; break; }
       }
       // v1.7.18：無 <p> 站的長文 guard（同 subtreeHasLongNonAnchorText 註解）
-      if (!hasLongP && subtreeHasLongNonAnchorText(el, 100)) hasLongP = true;
+      // v3.28.7（R1-06）：與上面 <p> 同一把尺（CJK 權重）。原本 div 寫的編按／聲明用 raw 100，
+      // 中文 50～99 字的不受保護、整個 footer 被藏
+      if (!hasLongP && subtreeHasLongNonAnchorText(el, 100, mainTextLen)) hasLongP = true;
       if (!hasLongP) {
         hide(el, hidden);
         continue;
@@ -5192,13 +5197,17 @@
           // action bar raw 長度會灌爆門檻——量法統一走 norm()（與 :2705 姊妹
           // rule 及 sidebar / button-cluster 規則同一把尺）。
           const selfText = norm(el.textContent);
+          // v3.28.7（review 2026-12-26 R1-06）：這一處刻意維持 raw。試過改 CJK 權重，語料庫
+          // thewoksoflife 翻譯頁的評分列「4.90 分，來自 338 次評分」（17 字、權重 26）變成
+          // 過門檻而留下來，原文頁（19 字）照藏——同一頁翻譯前後不一致。這個門檻分的是
+          //「只帶短標籤的圖示殼」與「作者＋日期」，中文 10～19 字的多半還是標籤
           if (selfText.length >= 20) continue;
           // 文字極短：shell short-circuit，繼續走後面 iconCount/textLen 檢查
         }
       }
 
       const text = norm(el.textContent);
-      if (text.length > ACTION_TEXT_MAX) continue;
+      if (mainTextLen(text) > ACTION_TEXT_MAX) continue; // v3.28.7（R1-06）：CJK 權重
 
       const iconCount = el.querySelectorAll('button, [role="button"], svg').length;
       if (iconCount < ACTION_MIN_ICONS) continue;
@@ -5538,7 +5547,9 @@
       if (hasContentOutsideInteractive) continue;
 
       const text = norm(el.textContent);
-      if (text.length > BUTTON_CLUSTER_TEXT_MAX) continue;
+      // v3.28.7（R1-06）：總字數上限改 CJK 權重。下面「按鈕外的字」維持 raw 10——那是
+      //「分享這篇文章」這種標籤的長度，改權重會讓六個字的中文標籤把整叢按鈕放行
+      if (mainTextLen(text) > BUTTON_CLUSTER_TEXT_MAX) continue;
 
       // 遞迴收集所有 interactive 節點（button / [role=button] / a[href]），
       // 過濾掉「被另一個 interactive 祖先覆蓋」的 nested 節點——只取最外層，
@@ -7808,16 +7819,21 @@
   //   - natural >= 200×150（原圖就是內容尺寸）
   //   - rendered >= 150×100（版面上以內容尺寸呈現）
   // 都不滿足（已載入的小 logo / icon）→ 不算內容媒體，overlay 照 hide。
+  // v3.28.7（review 2026-12-26 R2-06）：尺寸判定只有 imgIsContentScale 一份；下面兩支
+  // 只差「要不要排除連結／清單裡的圖」（原本是整段複製，改一支另一支不會跟）
+  function imgIsContentScale(img) {
+    const w = img.naturalWidth || 0;
+    const h = img.naturalHeight || 0;
+    if (w <= 8) return true; // 未載入 / placeholder：保守保護
+    if (w >= 200 && h >= 150) return true;
+    let r;
+    try { r = img.getBoundingClientRect(); } catch (_) { r = null; }
+    return !!(r && r.width >= 150 && r.height >= 100);
+  }
   function containsContentScaleImg(el) {
     if (!el.querySelectorAll) return false;
     for (const img of el.querySelectorAll('img')) {
-      const w = img.naturalWidth || 0;
-      const h = img.naturalHeight || 0;
-      if (w <= 8) return true; // 未載入 / placeholder：保守保護
-      if (w >= 200 && h >= 150) return true;
-      let r;
-      try { r = img.getBoundingClientRect(); } catch (_) { r = null; }
-      if (r && r.width >= 150 && r.height >= 100) return true;
+      if (imgIsContentScale(img)) return true;
     }
     return false;
   }
@@ -7832,13 +7848,7 @@
     if (!el || !el.querySelectorAll) return false;
     for (const img of el.querySelectorAll('img')) {
       if (img.closest && img.closest('a, li')) continue; // 連結縮圖 / 列表縮圖排除
-      const w = img.naturalWidth || 0;
-      const h = img.naturalHeight || 0;
-      if (w <= 8) return true; // 未載入 / placeholder：保守保護
-      if (w >= 200 && h >= 150) return true;
-      let r;
-      try { r = img.getBoundingClientRect(); } catch (_) { r = null; }
-      if (r && r.width >= 150 && r.height >= 100) return true;
+      if (imgIsContentScale(img)) return true;
     }
     return false;
   }
@@ -8359,7 +8369,8 @@
       if (ps) {
         // v1.7.43：長度過 norm()（raw textContent 的縮排/換行會灌爆門檻，同 C4）
         for (const p of ps) {
-          if (norm(p.textContent).length > 500) {
+          // v3.28.7（R2-05）：CJK 權重（中文 250 字的段落就是主文）
+          if (mainTextLen(norm(p.textContent)) > 500) {
             hasLongParagraph = true;
             break;
           }
@@ -8693,21 +8704,15 @@
   const EMPTIED_COLUMN_MAX_VISIBLE_TEXT = 100;
   const EMPTIED_COLUMN_WALK_CAP = 2000; // subtree 走訪上限（防巨欄白吃效能）
 
+  // v3.28.7（review 2026-12-26 R2-07）：走訪本體改用 NS.visibleText（原本是手寫的第二份，
+  // NS.visibleText 的隱藏訊號之後調整時這條不會跟）。訊號組合同 visibleRenderedText
+  //（跳過 jreadHidden、computed display:none／visibility:hidden）；超過走訪上限的大欄
+  // 照舊直接視為非殘殼
   function visibleTextLenOf(root) {
-    let len = 0;
-    let visited = 0;
-    const walk = (el) => {
-      if (visited++ > EMPTIED_COLUMN_WALK_CAP) { len += 100000; return; } // 超大欄直接視為非殘殼
-      if (el.dataset && el.dataset.jreadHidden === '1') return;
-      const cs = window.getComputedStyle(el);
-      if (cs.display === 'none' || cs.visibility === 'hidden') return;
-      for (const n of el.childNodes) {
-        if (n.nodeType === 3) len += norm(n.textContent).length;
-        else if (n.nodeType === 1) walk(n);
-      }
-    };
-    walk(root);
-    return len;
+    const opts = { includeSelf: true, skipJreadHidden: true, maxElements: EMPTIED_COLUMN_WALK_CAP };
+    const t = NS.visibleText(root, opts);
+    if (opts.capped) return 100000;
+    return norm(t).length;
   }
 
   function hideEmptiedFlexColumns(articleEl, hidden) {
@@ -12313,7 +12318,7 @@
       if (el.dataset && el.dataset.jreadHidden === '1') continue;
       if (el.contains(articleEl)) continue;
       const text = foldZhVariants(norm(el.textContent));
-      if (text.length > DOWNLOAD_ROW_MAX_LEN || !DOWNLOAD_ROW_LABEL_RE.test(text)) continue;
+      if (mainTextLen(text) > DOWNLOAD_ROW_MAX_LEN || !DOWNLOAD_ROW_LABEL_RE.test(text)) continue;
       if (el.closest('pre, code, blockquote, figcaption, [data-jread-hidden="1"]')) continue;
       const links = el.querySelectorAll('a[href]');
       if (!links.length) continue;
@@ -13947,7 +13952,8 @@
       if (isInPreserved(el)) continue;
       if (el.dataset && el.dataset.jreadHidden === '1') continue;
       const t = norm(el.textContent);
-      if (t.length < INSET_LINK_CARD_MIN_TEXT || t.length > INSET_LINK_CARD_MAX_TEXT) continue;
+      // v3.28.7（R3-08）：上下限都用 CJK 權重
+      if (mainTextLen(t) < INSET_LINK_CARD_MIN_TEXT || mainTextLen(t) > INSET_LINK_CARD_MAX_TEXT) continue;
       // v2.2.17：連結密度以「去掉所有空白」的字數算。norm() 在連結之間補的空白
       // 只進分母（整塊文字）、不進分子（各連結各自 norm），中文譯文把字數壓到約
       // 1/3 後，兩三個空白就占掉一成——lawfare 翻譯輪實證：右側 rail 全是連結、
@@ -14104,7 +14110,7 @@
       if (links.length !== 1) continue;
       const a = links[0];
       const figText = norm(fig.textContent);
-      if (figText.length < FULL_LINK_CARD_MIN_TEXT) continue;
+      if (mainTextLen(figText) < FULL_LINK_CARD_MIN_TEXT) continue; // v3.28.7（R3-08）：CJK 權重，中文標題 10 字起
       if (norm(a.textContent) !== figText) continue;   // `<a>` 必須包住 figure 全部文字
       const href = a.getAttribute('href') || '';
       if (!href || href.charAt(0) === '#') continue;
@@ -14187,7 +14193,7 @@
       // 出處行放行（review A-18）：前綴是出處語意、且不帶推薦語意
       if (inlineRelatedPrefixIsAttribution(prefix)) continue;
       // 連結文字要有標題長度（排除「圖／Getty」類署名）
-      if (norm(a.textContent).length < INLINE_RELATED_LINK_MIN_TEXT) continue;
+      if (mainTextLen(norm(a.textContent)) < INLINE_RELATED_LINK_MIN_TEXT) continue; // v3.28.7（R3-08）：CJK 權重，中文標題 8 字起
       // 站內、且不是本頁
       let target;
       try { target = new URL(a.getAttribute('href'), location.href); } catch (_) { continue; }
@@ -14231,8 +14237,9 @@
       if (a.tagName !== 'A' || !a.getAttribute('href')) continue;
       const linkText = norm(a.textContent);
       if (norm(p.textContent) !== linkText) continue;
-      if (linkText.length < BOLD_LINK_CTA_MIN_TEXT ||
-          linkText.length > BOLD_LINK_CTA_MAX_TEXT) continue;
+      // v3.28.7（R3-08）：CJK 權重
+      if (mainTextLen(linkText) < BOLD_LINK_CTA_MIN_TEXT ||
+          mainTextLen(linkText) > BOLD_LINK_CTA_MAX_TEXT) continue;
       // 連結內容整個包在 strong / b 內
       if (a.children.length !== 1) continue;
       const bold = a.children[0];

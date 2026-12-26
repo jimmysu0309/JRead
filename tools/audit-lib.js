@@ -1864,7 +1864,9 @@ function buildCleanerSentenceLinkSource(opts = {}) {
   if (fnEnd < 0) throw new Error(`找不到 ${SENTENCE_LINK_FN} 的結尾`);
   const fnRest = cleaner.slice(fnStart, fnEnd + '\n  }\n'.length);
   const cjk = sliceSource(ns, '\n    cjkWeightedLen(str) {', '\n    },', 'NS.cjkWeightedLen').replace(/,$/, '');
-  const expr = `(function () {
+  // v3.28.7：cjkWeightedLen 的字元範圍搬到函式外的常數（CJK 字的單一定義），一起取
+  const cjkRe = sliceSource(ns, '\n  const CJK_CHAR_RE = /', '/u;\n', 'CJK_CHAR_RE');
+  const expr = `(function () {${cjkRe}
   const NS = {${cjk}
   };
 ${linkRe}${normFn}${block}${fnRest}

@@ -457,7 +457,10 @@
     // 找主文：panel 內最長的 <span dir="auto">，排除留言（role="article" 內）
     var candidates = Array.from(panel.querySelectorAll('span[dir="auto"]'))
       .filter(function (s) { return !s.closest('[role="article"]'); })
-      .filter(function (s) { return (s.innerText || '').length > 100; })
+      // v3.28.7（review 2026-12-26 R7-09）：門檻改 CJK 權重——中文貼文 51 字以上就算主文
+      //（raw 100 字時，60～100 字的中文相簿貼文候選清空、進不了閱讀模式）。面板裡的
+      // 按鈕文字與留言數都遠短於此，不會因此變成候選
+      .filter(function (s) { return NS.cjkWeightedLen(s.innerText || '') > 100; })
       .sort(function (a, b) { return (b.innerText || '').length - (a.innerText || '').length; });
 
     if (candidates.length === 0) return null;
