@@ -48,6 +48,15 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   // 不看網址，自架在任何網域都適用。不建立 window.__JRead，後面依賴它的模組都不會啟動
   if (isJReadWebHostPage(document) && !globalThis.__jreadHost) return;
 
+  // v3.28.7（review 2026-12-26 R6b-06）：CJK 字的單一定義。舊範圍（假名整段含長音符、
+  // 擴充 A、基本區、諺文音節）原樣保留，再加上 Unicode script 屬性涵蓋的部分：擴充 B
+  // 以後的漢字、相容表意文字、部首、注音、半形片假名、諺文字母。只增不減——舊範圍裡
+  // 算 2 的字一個都沒有變成 1
+  const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Bopomofo}]/u;
+  // 只在「顯示寬度」上算寬的部分（clampLongTitle 用）：CJK 符號與標點、全形英數與標點等。
+  // 不進 CJK_CHAR_RE——字數門檻不該被標點撐過
+  const CJK_WIDE_EXTRA_RE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
+
   window.__JRead = {
     version: browser.runtime.getManifest().version,
 
@@ -211,7 +220,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     clampLongTitle(title) {
       const t = (title || '').replace(/\s+/g, ' ').trim();
       const MAX = 120;
-      const wide = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
+      // v3.28.7（R6b-06）：「寬字」＝表意字（NS.CJK_CHAR_RE，與 cjkWeightedLen 同一份）
+      // 加上只在顯示寬度上算寬的全形符號與標點（CJK_WIDE_EXTRA_RE）
+      const wide = { test: (ch) => CJK_CHAR_RE.test(ch) || CJK_WIDE_EXTRA_RE.test(ch) };
       const chars = Array.from(t);
       let width = 0;
       let keep = chars.length;
@@ -263,10 +274,14 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // （漢字 + 擴充 A + 假名 + 諺文）權重 2、其餘權重 1。
     // 注意：cleaner titleTextWeight 是另一套「權重 3 + 門檻 5」的短標題判定
     // （v0.8.142 校準），語意不同、刻意不合併。
+    // v3.28.7（review 2026-12-26 R6b-06）：「什麼算 CJK 字」只有 CJK_CHAR_RE 一份
+    //（clampLongTitle 的寬字、cleaner 的 titleTextWeight 都用它）。原本的範圍漏掉
+    // 擴充 B 以後的漢字（𠮷）、相容表意文字、注音、半形片假名——都只算 1。
+    // 全形標點與 emoji 仍算 1：不該讓標點把一段字撐過門檻。
+    CJK_CHAR_RE,
     cjkWeightedLen(str) {
-      const RE = /[㐀-䶿一-鿿぀-ヿ가-힯]/;
       let w = 0;
-      for (const ch of (str || '')) w += RE.test(ch) ? 2 : 1;
+      for (const ch of (str || '')) w += CJK_CHAR_RE.test(ch) ? 2 : 1;
       return w;
     },
 
@@ -409,7 +424,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         const op = parseFloat(cs.opacity);
         if (!Number.isNaN(op) && op < 0.05) return true;
       }
-      if (s.srOnly && cs.position === 'absolute' && cs.overflow === 'hidden' &&
+      // v3.28.7（R6b-06／R6b-07）：新式 sr-only 寫 overflow: clip，同檔另外三處
+      //（isAspectPlaceholderFrame、findBgFacadeFrame、findVideoPlayerRoots）早就兩個都認
+      if (s.srOnly && cs.position === 'absolute' && (cs.overflow === 'hidden' || cs.overflow === 'clip') &&
           parseFloat(cs.width) <= 1 && parseFloat(cs.height) <= 1) return true;
       return false;
     },
@@ -449,14 +466,21 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         (o.skipTagRe && o.skipTagRe.test(node.tagName)) ||
         (o.skipJreadHidden && node.dataset && node.dataset.jreadHidden === '1') ||
         NSref.isSiteHidden(node, signals, o.win);
+      // v3.28.7（R2-07）：maxElements＝走訪的元素數上限（防巨大子樹）。超過就停，並把
+      // o.capped 設成 true 讓呼叫端知道結果不完整（呼叫端每次傳新的 opts 物件）
+      const cap = o.maxElements > 0 ? o.maxElements : 0;
+      let visited = 0;
+      let stop = false;
       const walk = (node) => {
         for (const c of node.childNodes) {
+          if (stop) return false;
           if (c.nodeType === 3) {
             if (any) { if (/\S/.test(c.textContent)) return true; }
             else out += c.textContent + sep;
             continue;
           }
           if (c.nodeType !== 1 || skip(c)) continue;
+          if (cap && ++visited > cap) { stop = true; o.capped = true; return false; }
           if (walk(c)) return true;
         }
         return false;
@@ -2382,7 +2406,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
           }
           if (root) {
             for (const p of root.querySelectorAll('p, li')) {
-              if ((p.textContent || '').trim().length >= 100) { root = null; break; }
+              if (window.__JRead.cjkWeightedLen((p.textContent || '').trim()) >= 100) { root = null; break; } // v3.28.7（R6b-08）：中文 50 字就是一段內文
             }
           }
           roots.set(vid, root);

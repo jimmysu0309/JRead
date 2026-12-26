@@ -814,9 +814,10 @@
       }
       const type = f.type === 'pdf' ? 'application/pdf' : 'text/plain;charset=utf-8';
       const url = win.URL.createObjectURL(new win.Blob([r.bytes], { type }));
-      let opened = null;
-      try { opened = win.open(url, '_blank'); } catch (_) { opened = null; }
-      if (!opened) {
+      // v3.28.7（R9-08）：原本叫 opened，遮蔽了外層的面板開關狀態（同名）
+      let fileWin = null;
+      try { fileWin = win.open(url, '_blank'); } catch (_) { fileWin = null; }
+      if (!fileWin) {
         const a = doc.createElement('a');
         a.href = url;
         a.download = String(f.name);

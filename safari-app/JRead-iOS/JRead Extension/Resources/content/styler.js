@@ -2606,6 +2606,14 @@ html [${ARTICLE_ATTR}="1"] [${SEL_TOOLBAR_PIN_ATTR}="1"] {
 [${ARTICLE_ATTR}="1"] [${BYLINE_INLINE_ATTR}] a {
   display: inline !important;
 }
+/* v3.28.7（review 2026-12-26 R4-08）：同一個元素既是多作者 item、又被標成要藏的
+   （「By A and B · 5 min read」整句在一個元素裡：先標 BYLINE_INLINE、再標閱讀時間）。
+   上面 doubled attr 的 display:block 是 (0,3,0)，贏過各隱藏標記自己的 (0,2,0)，
+   結果標了要藏卻照樣顯示。這條同為 (0,3,0)、排在後面，藏的贏 */
+${[BYLINE_RT_ATTR, BYLINE_TIME_ATTR, BYLINE_PROGRAM_ATTR, BYLINE_SEP_ATTR, BYLINE_OFF_ATTR, KICKER_ATTR]
+    .map((m) => `[${ARTICLE_ATTR}="1"] [${BYLINE_INLINE_ATTR}][${m}]`).join(',\n')} {
+  display: none !important;
+}
 [${ARTICLE_ATTR}="1"] [${BYLINE_RT_ATTR}] {
   display: none !important;
 }
@@ -3328,7 +3336,10 @@ html [${ARTICLE_ATTR}="1"] blockquote:not([${PLAYER_ATTR}="1"]) {
     // 字級（fontSize=24 設定下 p=24px ✓ 但 font 仍 13px ✗）。font 進 selector 後
     // 強制套使用者字級/字型/行距/字重。`<font>` 在現代主文罕見、且 cleaner 已清
     // 掉 noise font（短/高連結密度），保留的必是內文載體——零誤傷風險。
-    const BODY_TEXT_CORE =
+    // v3.28.7（review 2026-12-26 R4-09）：text-div 那一項獨立出來，字重那條（BODY_WEIGHT_CORE）
+    // 直接在它後面接條件，不再對整串做 endsWith＋切尾（這串尾端多加一項時，切尾會靜靜
+    // 落空、ARIA 表頭的字重豁免消失而沒有任何錯誤）
+    const BODY_TEXT_CORE_HEAD =
       `[${ARTICLE_ATTR}="1"],` +
       `[${ARTICLE_ATTR}="1"] p,` +
       `[${ARTICLE_ATTR}="1"] li,` +
@@ -3338,8 +3349,9 @@ html [${ARTICLE_ATTR}="1"] blockquote:not([${PLAYER_ATTR}="1"]) {
       `[${ARTICLE_ATTR}="1"] td,` +
       `[${ARTICLE_ATTR}="1"] th,` +
       `[${ARTICLE_ATTR}="1"] font,` +
-      `[${ARTICLE_ATTR}="1"] caption,` +
-      `[${ARTICLE_ATTR}="1"] [${TEXT_DIV_ATTR}="1"],`;
+      `[${ARTICLE_ATTR}="1"] caption,`;
+    const BODY_TEXT_DIV_SEL = `[${ARTICLE_ATTR}="1"] [${TEXT_DIV_ATTR}="1"]`;
+    const BODY_TEXT_CORE = BODY_TEXT_CORE_HEAD + BODY_TEXT_DIV_SEL + ',';
     const BODY_TEXT_SEL = BODY_TEXT_CORE + SPAN_TEXT_SEL;
     // v2.5.48：記下來給 findDivCaption 用——被這條套上內文字級的元素，量到的字級是我們的、
     // 不是站方的，不能拿來判斷「站方把它排成小字」
@@ -3363,10 +3375,7 @@ html [${ARTICLE_ATTR}="1"] blockquote:not([${PLAYER_ATTR}="1"]) {
     const ARIA_HEADER_WEIGHT_KEEP = Number(opts.fontWeight) < 600
       ? ':not([role="columnheader"])'
       : '';
-    const TEXT_DIV_SEL_TAIL = `[${TEXT_DIV_ATTR}="1"],`;
-    const BODY_WEIGHT_CORE = BODY_TEXT_CORE.endsWith(TEXT_DIV_SEL_TAIL)
-      ? BODY_TEXT_CORE.slice(0, -1) + ARIA_HEADER_WEIGHT_KEEP + ','
-      : BODY_TEXT_CORE;
+    const BODY_WEIGHT_CORE = BODY_TEXT_CORE_HEAD + BODY_TEXT_DIV_SEL + ARIA_HEADER_WEIGHT_KEEP + ',';
     const BODY_WEIGHT_SEL = BODY_WEIGHT_CORE + SPAN_TEXT_SEL +
       ':not(strong *):not(b *)';
     let userOverrides = '';
@@ -4966,9 +4975,23 @@ html.${HTML_CLASS}.jread-orion body {
       candidates.push({ div, fs, len: (div.textContent || '').trim().length });
     }
     if (!candidates.length) return [];
+    // v3.28.7（review 2026-12-26 R4-07）：祖先被站方用 display:none 藏起來的（收合的留言區、
+    // 隱藏的行動版副本）不參與「主流是幾 px」的計算——上面只看了元素自己。標記資格
+    // 不變（照舊可以被標成 text-div；站方之後攤開時字級才對），只是不讓看不到的字
+    // 決定主流字級。祖先鏈逐層記結果，同一棵隱藏子樹只查一次
+    const chainHiddenMemo = new WeakMap();
+    const inHiddenChain = (el) => {
+      const p = el && el.parentElement;
+      if (!p || p === articleEl || !articleEl.contains(p)) return false;
+      if (chainHiddenMemo.has(p)) return chainHiddenMemo.get(p);
+      const h = NS.isSiteHidden(p, NS.SITE_HIDDEN_SIGNALS.DISPLAY, win) || inHiddenChain(p);
+      chainHiddenMemo.set(p, h);
+      return h;
+    };
     // 主流字級 = 文字量加權最重的字級；同重取較大者（傾向段落、排除 caption）
     const weightByFs = new Map();
     for (const c of candidates) {
+      if (inHiddenChain(c.div)) continue;
       weightByFs.set(c.fs, (weightByFs.get(c.fs) || 0) + c.len);
     }
     // v2.5.39：<p> 段落也算進主流字級。原本只看「當段落用的 div」，內文全是 <p>、
@@ -4984,9 +5007,14 @@ html.${HTML_CLASS}.jread-orion body {
       if (len < 4) continue;
       const pcs = win.getComputedStyle(p);
       if (pcs.display === 'none' || pcs.visibility === 'hidden') continue;
+      if (inHiddenChain(p)) continue;
       const pfs = Math.round(parseFloat(pcs.fontSize) || 0);
       if (!pfs) continue;
       weightByFs.set(pfs, (weightByFs.get(pfs) || 0) + len);
+    }
+    // 全部候選都在隱藏子樹裡（沒有任何看得到的字可以定主流）→ 退回舊算法、全部算進來
+    if (!weightByFs.size) {
+      for (const c of candidates) weightByFs.set(c.fs, (weightByFs.get(c.fs) || 0) + c.len);
     }
     let dominantFs = 0;
     let maxWeight = -1;
@@ -5223,8 +5251,7 @@ html.${HTML_CLASS}.jread-orion body {
       }
       return false;
     };
-    const carriers = articleEl.querySelectorAll(
-      `p, li, blockquote, dd, dt, [${TEXT_DIV_ATTR}="1"]`);
+    const carriers = articleEl.querySelectorAll(CJK_CARRIER_SEL); // v3.28.7（R4-09）：同一份清單
     const marked = [];
     for (const carrier of carriers) {
       if (carrier.closest(`[${BYLINE_ATTR}], [${KICKER_ATTR}]`)) continue;
@@ -5256,7 +5283,13 @@ html.${HTML_CLASS}.jread-orion body {
   // 的尾端。媒體不在 figure 裡就不搬。退出時搬回原位。
   // Jimmy 2026-11-20 指定收窄版：只處理「figure 裡沒有媒體的脫離型圖說」；普查範圍見
   // CHANGELOG v2.5.34。不驗：圖說與照片之間的實際距離（harness 截圖）
-  const DETACHED_CAP_MEDIA_SEL = 'img, picture, video, iframe, canvas, svg, object, embed';
+  // v3.28.7（review 2026-12-26 R4-09）：「什麼算媒體」的基底清單。各規則用「基底＋自己要
+  // 的」表達，差在哪、為什麼差寫在各自的定義旁（原本五份清單各寫各的，成員差一兩個、
+  // 沒有說明是刻意還是漏）
+  const MEDIA_CORE_TAGS = ['img', 'video', 'canvas', 'iframe'];
+  const mediaSel = (...extra) => MEDIA_CORE_TAGS.concat(extra).join(', ');
+  // 脫離圖說：圖可能是 <picture> 殼、向量圖、外掛物件
+  const DETACHED_CAP_MEDIA_SEL = mediaSel('picture', 'svg', 'object', 'embed');
   // v3.7.9：theguardian 1280 寬——站方把首圖圖說另放在作者列側欄（aside 裡的 figcaption），
   // 標題下那份被站方藏起來；側欄那份往前找照片會先經過導言 <p>（照片 → 標題 → 導言 → 側欄
   // 圖說），舊條件「中間不能有內文段落」擋掉。Jimmy 2026-11-27 裁定只做 guardian 1280 寬：
@@ -6357,7 +6390,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   //     分支裡，媒體那一支與圖說那一支之間有帶文字的兄弟
   // 這條驗 X、不驗 Y：這段只認語意上的 <figcaption>；div 圖說由開頭的 findDivCaption 段
   // 處理（v2.5.36），p / span 當圖說的站不處理。只做進場當下這一次，晚插入的 figure 不補標
-  const CAP_MEDIA_SEL = 'img, picture, video, svg, canvas, iframe';
+  // figure／圖說殼裡的媒體：不含 object／embed（沒有實案），其餘同脫離圖說
+  const CAP_MEDIA_SEL = mediaSel('picture', 'svg');
   // v2.5.36：用 div 當圖說的站（Jimmy 2026-11-21 回報 cnbc：圖說離圖很遠、沒置中）。
   // cnbc 結構：wrapper > [圖片殼（只有圖）, div > [div 圖說 12px, div 來源 12px]]，
   // 內文 17–18px；v2.5.23 / v2.5.24 的圖說規則只認 <figcaption>，整條沒套到。
@@ -6387,7 +6421,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   let bodyTextSelLoose = '';
   // <picture> 不列：從裡面的 <img> 往上爬會經過它（img 自己的下邊距也要歸零——cnbc
   // 的 img 帶 24px margin-bottom，穿出 picture 落在外層殼的 padding 裡）
-  const DIV_CAP_MEDIA_SEL = 'img, video, canvas, iframe';
+  // 只有基底：<picture> 不列的理由見上；svg 多半是圖示，拿來當「圖」會把圖示旁的字當圖說
+  const DIV_CAP_MEDIA_SEL = mediaSel();
   // 舊快照（登記簿缺席的 jsdom 最小 NS 環境用）
   const capPadPrev = (typeof WeakMap !== 'undefined') ? new WeakMap() : null;
   // v2.5.37：圖與圖說直接排在主文裡（前後都是內文段落）的站——圖後面緊接的第一個帶字
@@ -6596,7 +6631,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   // 只包著破圖的外殼（<p> / <a> / <picture> / <figure>，含圖說）一起藏，不留空段落；
   // 外殼裡還有文字或其他媒體就只藏圖。圖之後載入成功（load 事件）兩種標記都拿掉。
   // 回 { stop }：移除監聽並清掉全部標記（restore 用）。
-  const BROKEN_MEDIA_SEL = 'img, picture, video, audio, iframe, canvas, svg, object, embed';
+  // 破圖外殼「還有沒有別的媒體」：範圍最寬，連 audio 都算（外殼裡有播放器就不是空殼）
+  const BROKEN_MEDIA_SEL = mediaSel('picture', 'audio', 'svg', 'object', 'embed');
   function isLazyPendingImg(img) {
     const src = (img.getAttribute('src') || '').trim();
     const srcset = (img.getAttribute('srcset') || '').trim();
@@ -7343,7 +7379,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
           const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
           if (!t) continue;
           if (el.tagName === 'P' && NS.cjkWeightedLen(t) >= 80) continue; // 內文段落不是偽標題候選
-          if (t.length > PSEUDO_HEADING_MAX_LEN) continue;
+          if (NS.cjkWeightedLen(t) > PSEUDO_HEADING_MAX_LEN) continue; // v3.28.7（R5-05）：與上一行同一把尺（CJK 權重）
           cands.push({ el, t });
         }
         pseudoBodyFs = best;
@@ -8919,7 +8955,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
               // 「圖說」用文字長度分辨：頭像 <figure> 的 figcaption 只放作者名（短），
               // 長於 BYLINE_CAPTION_MIN_LEN 的是照片說明
               const bhasImageCaption = (el) => Array.from(el.querySelectorAll('figcaption'))
-                .some((fc) => bnorm(fc.textContent).length >= BYLINE_CAPTION_MIN_LEN);
+                .some((fc) => NS.cjkWeightedLen(bnorm(fc.textContent)) >= BYLINE_CAPTION_MIN_LEN); // v3.28.7（R5-03）：CJK 權重，中文圖說 13 字起
               let root = seed;
               while (root.parentElement && root.parentElement !== articleEl &&
                      beforeBody(root.parentElement) &&
