@@ -1552,7 +1552,12 @@
         }
       }
       fitShadowMediaHosts(box);
-    } catch (e) { /* 量測失敗維持 styler 預設 cap */ }
+    } catch (e) {
+      // 量測失敗維持 styler 預設 cap。v3.28.6（review 2026-12-26 R6-04）：這一輪寫過的全撤——迴圈裡先把
+      // 圖壓成 1px 再量，中途丟例外（量測中的圖被站方或翻譯擴充換掉）時那張圖會帶著 1px 高留下來，
+      // 之後沒有別的 relayout 觸發就一直是 1px
+      try { mediaFitJournal.restoreAll(); } catch (_) { /* noop */ }
+    }
     art.scrollLeft = prevScroll;
   }
 

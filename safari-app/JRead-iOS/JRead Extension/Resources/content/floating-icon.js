@@ -1292,6 +1292,7 @@
 
   // ─── 長按選單 ───────────────────────────────────────────────────────────
   let menuOpen = false;
+  let menuKeyHandler = null;
   let outsideHandler = null;
 
   function buildMenu() {
@@ -1433,6 +1434,18 @@
     };
     document.addEventListener('pointerdown', outsideHandler, true);
     window.addEventListener('scroll', closeMenu, { passive: true, capture: true });
+    // v3.28.6（review 2026-12-26 R7b-01）：選單開著時 Esc 只收選單。原本選單沒有任何鍵盤處理，
+    // 閱讀模式的 onEscKey 也不知道選單開著——JReader 文章頁點齒輪開選單再按 Esc 會直接退回列表，
+    // 一般網站則是閱讀模式退出、選單還留在畫面上。onEscKey 那邊問 isMenuOpen() 讓位（它註冊得早、
+    // 同在 window capture 會先跑），這支負責收選單並吃掉按鍵
+    menuKeyHandler = (ev) => {
+      if (ev.key !== 'Escape' && ev.code !== 'Escape') return;
+      if (ev.altKey || ev.ctrlKey || ev.metaKey || ev.shiftKey) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      closeMenu();
+    };
+    window.addEventListener('keydown', menuKeyHandler, true);
   }
 
   function closeMenu() {
@@ -1448,6 +1461,10 @@
       outsideHandler = null;
     }
     window.removeEventListener('scroll', closeMenu, true);
+    if (menuKeyHandler) {
+      window.removeEventListener('keydown', menuKeyHandler, true);
+      menuKeyHandler = null;
+    }
   }
 
   // ─── 短按：切換閱讀模式 ──────────────────────────────────────────────────
