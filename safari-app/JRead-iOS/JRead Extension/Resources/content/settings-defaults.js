@@ -380,6 +380,12 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     'compatApiKey',
     'compatBaseUrl'
   ];
+  // v3.28.2（review 2026-12-26 R10-01，Jimmy 裁定）：「回復預設」要保留的鍵＝憑證＋「用哪個服務」的選擇。
+  // 原本只保留憑證：Readwise／Instapaper 使用者回復後 token 還在、storageService 卻被寫回預設的
+  // jreader（沒填網址），送出入口全部失效；AI key 留著、aiProvider 被切回 gemini 同理。
+  // 服務選擇算「連結」的一部分。另列一份、不塞進 CREDENTIAL_SETTINGS_KEYS：那份同時決定
+  // GET_SETTINGS 裁剪與 content 端不讀的欄位，storageService 在 content 端要讀
+  const RESET_KEEP_SETTINGS_KEYS = CREDENTIAL_SETTINGS_KEYS.concat(['storageService', 'aiProvider', 'readwiseSummary']);
   function stripCredentialSettings(settings) {
     if (!settings || typeof settings !== 'object') return settings;
     const out = {};
@@ -928,6 +934,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   global.__JReadHostBridgeKeys = HOST_BRIDGE_SYNC_KEYS;
   global.__JReadCredentialSettingsKeys = CREDENTIAL_SETTINGS_KEYS;
   global.__JReadStripCredentialSettings = stripCredentialSettings;
+  global.__JReadResetKeepSettingsKeys = RESET_KEEP_SETTINGS_KEYS;
   global.__JReadSettingsTransfer = SETTINGS_TRANSFER;
   global.__JReadResolveLegacyStorageService = resolveLegacyStorageService;
   global.__JReadResolveFloatingIconEnabled = resolveFloatingIconEnabled;

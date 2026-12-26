@@ -43,7 +43,13 @@
   // 會 throw）時退回 GET_SETTINGS round-trip——Chrome 的 SW 正常時仍可救；
   // 兩邊都死則 resolve(null)，與舊行為的降級結果一致。
   async function getSettings() {
-    const defaults = window.__JReadSettingsDefaults || {};
+    // v3.28.2（review 2026-12-26 R6-01）：憑證欄位不讀。content 端從不使用任何憑證（v1.6.26 的原則），
+    // 但原本只有 SW 的 GET_SETTINGS fallback 有裁、這條主路徑拿整份預設值當 key 去讀——每個分頁載入
+    // 就把全部 token／API key 讀進來，還序列化進設定簽章（在設定頁改 token 會多觸發一次版面重套）。
+    // 兩條通道回同一個形狀。需要憑證的路徑（Safari 直送、floating-icon 的 jreaderUrl）各自直讀 storage
+    const allDefaults = window.__JReadSettingsDefaults || {};
+    const stripCred = window.__JReadStripCredentialSettings;
+    const defaults = typeof stripCred === 'function' ? stripCred(allDefaults) : allDefaults;
     return new Promise(resolve => {
       // v0.8.144：在讀取邊界把英文（拉丁）fallback 字型選擇前接到 fontFamily
       // base stack——styler 下游維持「只認 fontFamily 整串字面值」的契約不變。

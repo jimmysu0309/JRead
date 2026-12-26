@@ -2084,6 +2084,7 @@
   function onKeydown(e) {
     if (e.isComposing || e.keyCode === 229) return; // IME
     if (imageViewerOpen()) return; // v2.5.27：圖片預覽開著時不翻頁
+    if (floatingOverlayOpen()) return; // v3.28.2：外觀設定等浮層開著時不翻頁
     if (isEditableFocus()) return;
     const dir = classifyKey(e, { rtl: isRtl }); // D-7：RTL ←/→ 對調
     if (!dir) return;
@@ -2100,6 +2101,15 @@
   function imageViewerOpen() {
     const ns = global.__JRead;
     return !!(ns && ns.imageViewer && ns.imageViewer.isOpen());
+  }
+
+  // v3.28.2（review 2026-12-26 R7b-10，Jimmy 裁定）：懸浮圖示的浮層（外觀設定、App 設定頁）開著時，
+  // 滾輪／方向鍵／空白鍵不翻底下的頁。浮層的用途是邊調字級邊看底下同一段文字的變化，頁面翻走就
+  // 對照不到了。backdrop 自己沒有可捲內容，wheelInOwnScroller 判不到；焦點還在外層頁面時按鍵也會
+  // 落到這裡。與 Esc 讓位（main.js onEscKey）問同一個 NS.floating.isOverlayOpen()
+  function floatingOverlayOpen() {
+    const ns = global.__JRead;
+    return !!(ns && ns.floating && typeof ns.floating.isOverlayOpen === 'function' && ns.floating.isOverlayOpen());
   }
 
   // v3.11.1（Jimmy 2026-12-01：打開文章資訊側邊欄，在側邊欄滾滑鼠中鍵，動的是文章本體）：滾輪起點在「主文外、
@@ -2127,6 +2137,7 @@
     //（macOS 觸控板捏合縮放也派發成 ctrlKey=true 的 wheel），不是捲動——不攔、
     // 不累積，讓瀏覽器照常縮放頁面（CDP probe 實證：ctrl+wheel 原本會翻一頁）。
     if (e.ctrlKey) return;
+    if (floatingOverlayOpen()) { e.preventDefault(); return; } // v3.28.2：浮層開著，滾輪不翻頁（也不讓觸控板水平滑觸發歷史導航）
     // 文件鎖卷動下無原生用途；防 macOS 觸控板水平 swipe 觸發歷史導航。
     // 已知取捨：主文內的巢狀可捲元素（overflow-x:auto 的寬 <pre>/表格）滾輪
     // 也被吃掉轉成翻頁——翻頁模式下滾輪語意統一為翻頁，內捲內容用拖曳捲。
