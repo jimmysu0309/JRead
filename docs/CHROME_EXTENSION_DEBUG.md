@@ -172,7 +172,7 @@ node tools/corpus.js list
 
 **偶發的處理**（工具內建，不用人工判斷）：量測前等畫面穩定（連兩次量到相同才算）；重放出錯或翻頁模式沒生效時換全新瀏覽器重試一次，結尾列出重試過的頁面；`check` 對有差異的頁面自動再跑一次確認輪，重跑後與基準相同的列為「偶發」、不計入差異。實測 432 份指紋的偶發率約 1 到 2 份。**同一頁每次都出現在重試或偶發清單＝那一頁有時序問題，要查**，不是可以忽略的雜訊。
 
-**檔案位置**：快照 `test/corpus/pages/<id>.json.gz`、基準 `test/corpus/baseline/<id>.<模式>.json`，都在私有的 test repo（含第三方站點 HTML，不公開）。站點清單來源與 page rounds 同一份（`docs/excluded/page-rounds-sites.md`），清單以外的頁面寫在 `test/corpus/urls.txt`。這次的結果在 `~/.jread-debug/corpus/current/`、報告在 `~/.jread-debug/corpus/report.txt`（刻意放在專案外：專案目錄在 iCloud Drive 內，整批重寫會冒出「檔名 2」的同步衝突副本）。
+**檔案位置**：快照 `test/corpus/pages/<id>.json.gz`、基準 `test/corpus/baseline/<id>.<模式>.json`，都在私有的 test repo（含第三方站點 HTML，不公開）。站點清單來源與 page rounds 同一份（`docs/excluded/page-rounds-sites.md`），清單以外的頁面用 `capture --url` 逐頁收進 `test/corpus/pages/`（`test/corpus/urls.txt` 是選用的額外網址清單，檔案存在才讀，目前沒有）。這次的結果在 `~/.jread-debug/corpus/current/`、報告在 `~/.jread-debug/corpus/report.txt`（刻意放在專案外：專案目錄在 iCloud Drive 內，整批重寫會冒出「檔名 2」的同步衝突副本）。
 
 **比對兩個版本**（重構等價比對、bisect）：
 

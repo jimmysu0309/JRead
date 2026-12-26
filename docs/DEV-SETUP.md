@@ -27,7 +27,7 @@ git clone git@github.com:jimmysu0309/JRead-test.git test
 
 `SPEC.md`、`CHANGELOG.md`、`docs/CHANGELOG-archive.md`、`CLAUDE.md`、`AGENTS.md`、
 `.claude/skills/`、`.claude/hooks/`、`.claude/settings.json`、`.claude/settings.local.json`、
-`.agents/skills/`（symlink），以及 `docs/excluded/` 下的 page rounds 文件與 review 報告，
+`.agents/skills/`（symlink），`docs/excluded/` 下的 page rounds 文件與 review 報告，以及 `tools/batch-page-rounds.sh`，
 這些**檔案位置就在原處**，
 但版控走另一個倉庫（`.private-git` 是它的 `.git`、work-tree 指向同一個根目錄）：
 

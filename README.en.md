@@ -109,7 +109,7 @@ JRead does three things: **find the article**, **remove the noise**, and **make 
 - **Custom shortcuts**: defaults are ⌥R (toggle reading mode), ⌥⇧R (send to read-later), ⌥Y (YouTube borderless) and ⌥P (paged mode), and each can be changed to your own combo; press ? in reading mode to see the shortcuts
 - **Export / import settings**: save your preferences, profiles, auto-enable domains and custom shortcuts as a JSON file; the file contains no API keys, tokens or accounts
 - **Interface language**: English and Traditional Chinese; follows your system language by default, and you can switch it in settings
-- **Reset to defaults**: restore all settings to their defaults while keeping your service credentials and API keys
+- **Reset to defaults**: restore all settings to their defaults while keeping your read-later service and AI provider choices, credentials and API keys
 
 ---
 

@@ -27,7 +27,7 @@ doesn't see it and `git add -A` won't pick it up — **changes to specs / fixtur
 
 `SPEC.md`, `CHANGELOG.md`, `docs/CHANGELOG-archive.md`, `CLAUDE.md`, `AGENTS.md`,
 `.claude/skills/`, `.claude/hooks/`, `.claude/settings.json`, `.claude/settings.local.json`,
-`.agents/skills/` (symlinks), and the page rounds documents and review reports under `docs/excluded/`:
+`.agents/skills/` (symlinks), the page rounds documents and review reports under `docs/excluded/`, and `tools/batch-page-rounds.sh`:
 these **files stay where they are**,
 but they are version-controlled by a different repository (`.private-git` is its `.git`, with its work-tree pointing at the same root directory):
 

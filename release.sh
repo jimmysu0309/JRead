@@ -2,14 +2,16 @@
 # JRead — release 流程
 # 前置條件：版本號同步清單（CLAUDE.md 硬規則 1）已全部更新並 commit。
 # 動作：
-#   1. 同步 landing page（docs/index.html）四顆下載鈕與 package-lock.json 的版本號
+#   0. 只准從 main 發版
+#   1. 同步 landing page（docs/index.html）四顆下載鈕與 package-lock.json 的版本號，
+#      並把 jread/ 同步進 iOS Resources 鏡像（各自有變更就自動 commit 一筆）
 #   2. 跑測試
 #   3. 確認 working tree 乾淨（守門：避免雜進使用者未 commit 編輯）；
 #      私有的兩個倉庫（.private-git 的 SPEC / CHANGELOG / 協作規則、test/ 的 spec）
 #      也要乾淨且已 push——它們被公開 repo 的 .gitignore 擋掉，上一行看不到
 #   4. 建 git tag v<ver>；tag 已存在時必須指向 HEAD，否則中止
 #   5. push commits + tags（GitHub Actions 收到 tag 後建 Release 上傳
-#      Chrome / Firefox / Firefox source zip），推完再核對遠端 tag 指向 HEAD
+#      Chrome / Firefox / Firefox source / web core 四個 zip），推完再核對遠端 tag 指向 HEAD
 #
 # 用法：
 #   ./release.sh                # 完整流程
