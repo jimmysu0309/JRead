@@ -532,7 +532,12 @@
   // emotion hash、href 只在 utm 參數帶 poweredby，既有 `powered[-_]?by`
   // class/id token 規則掃不到）。行首錨定：內文「…is powered by X」這類
   // 敘述連結不會以 powered by 起頭。
-  const NOISE_LINK_TEXT_RE = /(查看原始文章|看原文|回到原文|閱讀原文|原文連結|原始文章|加入.{0,10}(LINE|官方帳號|好友|粉絲專頁)|加入.{0,4}會員|臉書粉絲(專頁|團)|fb粉絲(專頁|團)|(LINE|官方帳號).{0,10}(加入|訂閱)|訂閱.{0,4}(電子報|本報|我們|粉絲團)|(點|按)我.{0,8}(下載|訂閱|加入|看|了解|查看)|下載\s*(APP|app|PDF|pdf|文章|本文|圖片)|另存\s*(為\s*)?(PDF|pdf)|儲存\s*(為\s*)?(PDF|pdf)|^列印(本文|本頁|此頁|文章)?$|^(看更多|查看更多)$|^我要(登入|留言|分享)|^領取優惠$|^早鳥(優惠|價|票|方案|報名)?$|^order\s+reprints?$|^today[‘’']?s\s+paper$|^發佈$|^在新(分頁|視窗|標籤頁?)中?(開啟|打開)$|^標記股票$|^(小額)?(贊助|抖內|斗內|打賞)$|^(訂閱|已訂閱|追蹤|已追蹤|關注|已關注|訂閱中|追蹤中|建立貼文|發佈貼文|發表貼文|轉發|轉貼|留言|分享|收藏|更多選項|檢舉|舉報|回覆|讚|喜歡|已讚)$|^轉發\s*\(\d+\)$|^貼文\s*\(\d+\)$|^(view\s+(original|source)|read\s+(the\s+)?(original|full\s+article|more|next|on\s+\w+)|back\s+to\s+(top|article|original)|visit\s+(original|source|site)|show\s+(more|less)|load\s+more|see\s+more|learn\s+more|get\s+(started|the\s+app)|download\s+(the\s+|this\s+)?(app|article|pdf|image|summary|guide|worksheet|template|transcript|checklist|e-?book)(\s+as\s+(an?\s+)?(pdf|image))?|open\s+(in\s+)?app|open\s+in\s+(a\s+)?new\s+(tab|window)|subscribe|subscribed|follow|following|unfollow|like|liked|dislike|share|repost|retweet|reply|comment|save|saved|bookmark|bookmarked|report|flag|join|joined|sign\s+(in|up|out)|log\s+(in|out)|register|create\s+(an\s+)?account|new\s+post|post|reblog|upvote|downvote|clap|applaud|watch\s+live|print(\s+recipe)?)(\s*\(\d+\))?$|^(觀看|收看|看)?\s*(現場)?直播中?$|join\s+(our\s+)?(newsletter|mailing\s+list|community|telegram|discord|slack|line|whatsapp)|follow\s+(us\s+)?on\s+(twitter|x|facebook|instagram|tiktok|youtube|linkedin|threads|line|google\s+news)|^(prefer|add|follow)\s+[\w .&'\u2019-]{1,40}\s+on\s+(google(\s+news)?|apple\s+news|msn|flipboard|smartnews)$|(Google|谷歌).{0,4}(新聞|News).{0,8}(關注|追蹤)|(關注|追蹤).{0,10}(Google|谷歌).{0,4}(新聞|News)|subscribe\s+(to\s+)?(our\s+)?(newsletter|channel|podcast|feed|email)|^subscribe\s+to\b|^訂閱\s*[A-Za-z][\w .&'\u2019-]{0,30}$|^sign\s+up\s+now$|^powered\s+by\b|save\s+(this\s+(article|page)\s+)?as\s+(an?\s+)?pdf|print\s+this\s+(article|page|story|recipe|guide)|(\d+\s+)?(min(ute)?s?|hour?s?|day?s?|week?s?|month?s?|year?s?)\s+ago)/i;
+  const NOISE_LINK_TEXT_RE = /(查看原始文章|看原文|回到原文|閱讀原文|原文連結|原始文章|加入.{0,10}(LINE|官方帳號|好友|粉絲專頁)|加入.{0,4}會員|臉書粉絲(專頁|團)|fb粉絲(專頁|團)|(LINE|官方帳號).{0,10}(加入|訂閱)|訂閱.{0,4}(電子報|本報|我們|粉絲團)|(點|按)我.{0,8}(下載|訂閱|加入|看|了解|查看)|下載\s*(APP|app|PDF|pdf|文章|本文|圖片)|另存\s*(為\s*)?(PDF|pdf)|儲存\s*(為\s*)?(PDF|pdf)|^列印(本文|本頁|此頁|文章)?$|^(看更多|查看更多)$|^我要(登入|留言|分享)|^領取優惠$|^早鳥(優惠|價|票|方案|報名)?$|^order\s+reprints?$|^today[‘’']?s\s+paper$|^發佈$|^在新(分頁|視窗|標籤頁?)中?(開啟|打開)$|^標記股票$|^(小額)?(贊助|抖內|斗內|打賞)$|^(訂閱|已訂閱|追蹤|已追蹤|關注|已關注|訂閱中|追蹤中|建立貼文|發佈貼文|發表貼文|轉發|轉貼|留言|分享|收藏|更多選項|檢舉|舉報|回覆|讚|喜歡|已讚)$|^轉發\s*\(\d+\)$|^貼文\s*\(\d+\)$|^(view\s+(original|source)|read\s+(the\s+)?(original|full\s+article|more|next|on\s+\w+)|back\s+to\s+(top|article|original)|visit\s+(original|source|site)|show\s+(more|less)|load\s+more|see\s+more|learn\s+more|get\s+(started|the\s+app)|download\s+(the\s+|this\s+)?(app|article|pdf|image|summary|guide|worksheet|template|transcript|checklist|e-?book)(\s+as\s+(an?\s+)?(pdf|image))?|open\s+(in\s+)?app|open\s+in\s+(a\s+)?new\s+(tab|window)|subscribe|subscribed|follow|following|unfollow|like|liked|dislike|share|repost|retweet|reply|comment|save|saved|bookmark|bookmarked|report|flag|join|joined|sign\s+(in|up|out)|log\s+(in|out)|register|create\s+(an\s+)?account|new\s+post|post|reblog|upvote|downvote|clap|applaud|watch\s+live|print(\s+recipe)?)(\s*\(\d+\))?$|^(觀看|收看|看)?\s*(現場)?直播中?$|join\s+(our\s+)?(newsletter|mailing\s+list|community|telegram|discord|slack|line|whatsapp)|follow\s+(us\s+)?on\s+(twitter|x|facebook|instagram|tiktok|youtube|linkedin|threads|line|google\s+news)|^(prefer|add|follow)\s+[\w .&'\u2019-]{1,40}\s+on\s+(google(\s+news)?|apple\s+news|msn|flipboard|smartnews)$|(Google|谷歌).{0,4}(新聞|News).{0,8}(關注|追蹤)|(關注|追蹤).{0,10}(Google|谷歌).{0,4}(新聞|News)|subscribe\s+(to\s+)?(our\s+)?(newsletter|channel|podcast|feed|email)|^subscribe\s+to\b|^訂閱\s*[A-Za-z][\w .&'\u2019-]{0,30}$|^sign\s+up\s+now$|^powered\s+by\b|save\s+(this\s+(article|page)\s+)?as\s+(an?\s+)?pdf|print\s+this\s+(article|page|story|recipe|guide)|^(?:(?:\d+|an?|one|a\s+few|several)\s+)?(?:min(?:ute)?s?|hours?|days?|weeks?|months?|years?)\s+ago$)/i;
+  // v3.28.5（review 2026-12-26 R1-01）：最後一個分支（相對時間戳連結「3 hours ago」）改成整串比對。
+  // 原本是 `(\d+\s+)?(min(ute)?s?|hour?s?|day?s?|…)\s+ago`：沒有錨定、數字可省、單位的字尾被寫成可省
+  //（`hour?s?` 連「hou ago」都中），內文句子裡的連結「As I wrote <a>a few years ago</a>」
+  //「<a>we covered two weeks ago</a>」整條被藏、句子被挖洞。這個分支要清的是推薦清單、留言串的
+  // 時間戳連結——那種連結整串就是時間。語料庫 195 頁普查：命中寬鬆寫法而不是整串時間的被藏連結 0 條
   // v2.5.39：「watch live」與翻譯後的「直播中／觀看直播／收看現場直播」這類（整條連結只有這幾個字；
   // Gemini 實際譯成「直播中」）——
   // 站方直播頻道入口。cnbc 窄版把它排進標題下的作者列（Jimmy 2026-11-22 iPhone 回報）；
@@ -756,6 +761,18 @@
     } catch (_) { return false; }
     if (!host) return false;
     return SHARE_HOSTS.some((d) => host === d || host.endsWith('.' + d));
+  }
+  // v3.28.5（review 2026-12-26 R1-04）：連到「某一則貼文」的連結是內容引用，不是分享鈕也不是「追蹤我們」。
+  // 分享鈕連的是分享端點（/intent/tweet、/sharer.php、/submit?url=…），追蹤鈕連的是帳號首頁；
+  // 內文引用連的是貼文本身——路徑裡有平台的貼文段（x 的 /status/、reddit 的 /comments/、
+  // facebook 的 /posts/ /videos/ /photos/ /permalink、linkedin 的 /posts/ /pulse/ /feed/update、
+  // pinterest 的 /pin/、telegram 的 /<頻道>/<數字>）。只給社群分享叢集規則用
+  const SOCIAL_POST_PERMALINK_RE = /\/(?:status|statuses)\/\d+|\/comments\/[a-z0-9]+|\/(?:posts|videos|photos|reel|pulse|pin)\/[^/?#]+|\/permalink(?:\.php|\/)|\/feed\/update\/|\/story\.php|\/watch\/?\?v=/i;
+  function isSocialPostPermalink(a) {
+    let u;
+    try { u = new URL(a.getAttribute('href') || '', location.href); } catch (_) { return false; }
+    if (SOCIAL_POST_PERMALINK_RE.test(u.pathname + u.search)) return true;
+    return /(^|\.)t\.me$/i.test(u.hostname) && /^\/[\w.-]+\/\d+\/?$/.test(u.pathname);
   }
 
   // ---- 工具 -------------------------------------------------------------
@@ -1296,8 +1313,27 @@
       let linkLen = 0;
       for (const x of lastSafe.querySelectorAll('a')) linkLen += norm(x.textContent).length;
       if (linkLen / text.length < SPONSORED_LINK_WIDGET_MIN_LD) continue;
+      if (isSponsoredContentList(lastSafe)) continue;
       hide(lastSafe, hidden);
     }
+  }
+  // v3.28.5（review 2026-12-26 R1-03）：優惠／選品清單文的主文本體也是「一串贊助連結」——Google 要求
+  // 聯盟連結標 rel="sponsored"，每日優惠、黑五清單的內容就是 `<ul><li><a rel="sponsored">品名 — 價格</a>…`，
+  // 原本整份清單被當 widget 藏掉、文章只剩前言。widget 與內容清單的結構差別：widget 是卡片（縮圖、
+  // 自訂外殼；autocar 二手車 carousel、tvbs 選戰專區都不是清單），內容清單是散文流裡的純文字 <ul>/<ol>。
+  // 判定：贊助連結全部在 <li> 裡，而且整個外殼沒有圖。語料庫 195 頁普查：被這條規則藏掉的 4 頁都不是清單
+  function isSponsoredContentList(wrap) {
+    if (wrap.querySelector('img, picture, video, svg')) return false;
+    let n = 0;
+    for (const x of wrap.querySelectorAll('a')) {
+      if (!isSponsoredLink(x)) continue;
+      const li = x.closest('li');
+      if (!li || !wrap.contains(li) && li !== wrap) return false;
+      const list = li.parentElement;
+      if (!list || (list.tagName !== 'UL' && list.tagName !== 'OL')) return false;
+      n++;
+    }
+    return n > 0;
   }
 
   // Substack publication 推薦卡（文末「Recommend X to your readers」recommendation
@@ -3075,6 +3111,29 @@
     }
     return true;
   }
+  // v3.28.5（review 2026-12-26 R1-02）：twin 要在「同一個媒體框」裡。原本只要求往上 4 層內有任何一張
+  // 沒模糊、in-flow 的圖——單一 <img> 的 blur-up（lazysizes blur-up、舊版 next/image placeholder="blur"：
+  // 同一張圖載完才把 blur 拿掉）還沒載完時，往上兩層的內文容器裡找得到別張已載完的內文圖，就被當成
+  // 替身永久藏掉，長文只剩首屏的圖。媒體框的結構訊號（兩條都要）：
+  //   (1) 框裡除了圖說沒有別的字（內文容器有段落文字，不是媒體框）
+  //   (2) 框裡模糊的圖不比清楚的多（一張替身配一張真圖；整排還沒載完的圖配一張載完的，不是替身關係）
+  function isPlaceholderMediaBox(box) {
+    const doc = box.ownerDocument;
+    const walker = doc.createTreeWalker(box, 4 /* SHOW_TEXT */);
+    let textLen = 0;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const pe = n.parentElement;
+      if (!pe || pe.closest('figcaption, script, style, noscript, template, [data-jread-hidden="1"]')) continue;
+      textLen += NS.cjkWeightedLen(norm(n.nodeValue || ''));
+      if (textLen > 0) return false;
+    }
+    let blurred = 0, sharp = 0;
+    for (const o of box.querySelectorAll('img')) {
+      if (o.dataset && o.dataset.jreadHidden === '1') continue;
+      if (blurRadiusOf(window.getComputedStyle(o).filter) > 0) blurred++; else sharp++;
+    }
+    return blurred <= sharp;
+  }
   function hideBlurredPlaceholderTwins(articleEl, hidden) {
     for (const img of articleEl.querySelectorAll('img')) {
       if (img.dataset && img.dataset.jreadHidden === '1') continue;
@@ -3094,7 +3153,7 @@
           twin = o;
           break;
         }
-        if (twin) break;
+        if (twin) { if (!isPlaceholderMediaBox(p)) twin = null; break; }
       }
       if (twin) hide(img, hidden);
     }
@@ -3211,6 +3270,8 @@
       // v1.7.39：hostname 邊界判定——pre-filter selector 是子字串 superset，
       // netflix.com 等撞名域名在這裡剔除
       if (!isShareServiceLink(a)) continue;
+      // v3.28.5（R1-04）：連到某一則貼文的內容引用不算（「資料來源：<a>馬斯克貼文</a>、<a>Reddit 討論串</a>…」）
+      if (isSocialPostPermalink(a)) continue;
       const p = a.parentElement;
       if (!p) continue;
       parentCount.set(p, (parentCount.get(p) || 0) + 1);
@@ -3228,8 +3289,10 @@
       if (wrapperContainsMainContentP(p)) continue;
       const selfText = norm(p.textContent);
       let linkText = 0;
-      for (const la of p.querySelectorAll('a')) linkText += norm(la.textContent).length;
-      if (selfText.length - linkText >= 80) continue;
+      for (const la of p.querySelectorAll('a')) linkText += NS.cjkWeightedLen(norm(la.textContent));
+      // v3.28.5（R1-04）：非連結文字量改 CJK 權重（專案通則；原本 raw 80 字，中文要寫滿 80 個
+      // 非連結字才受保護，等於拉丁 160 以上）
+      if (NS.cjkWeightedLen(selfText) - linkText >= 80) continue;
       hide(p, hidden);
     }
   }
@@ -6231,6 +6294,11 @@
       if (titleBodyLen < 2) return; // 標題本體必須存在
       const bracketed = /^[\[(（【〔].*[\])）】〕]$/.test(t.replace(/\s+/g, ''));
       if (!bracketed && t.length / (titleBodyLen + t.length) >= 0.3) return;
+      // v3.28.5（review 2026-12-26 R2-03）：標題旁的作者名／日期連結不是動作連結。原本只看長度與占比：
+      // 20 字的標題旁一顆 `<span><a href="/author/x">王小明</a></span>` 占比不到 0.3 → 作者連結被藏。
+      // 括號形（[編輯]、(edit)）照舊清，不受這條影響
+      if (!bracketed && (span.querySelector('time') || bylineTextProtects(t) ||
+          Array.from(span.querySelectorAll('a')).some((x) => isAuthorProfileAnchor(x)))) return;
       hide(span, hidden);
     }
     // v2.5.26：長文案 / 多連結的括號動作連結群。上面那條的 12 字上限是按「[編輯]」
@@ -7658,6 +7726,10 @@
       for (const c of children) {
         if (/^H[1-4]$/.test(c.tagName) ||
             (c.querySelector && c.querySelector('h1, h2, h3, h4'))) {
+          // v3.28.5（review 2026-12-26 R2-02）：已經被前面規則藏掉的區塊不能當「含標題的那一欄」。
+          // 這條排在七十多條 hide 規則之後，容器裡有已藏區塊是常態：文末「（全文完）」旁邊一塊被清掉的
+          // 延伸閱讀 → 短段落被當成它的側欄一起藏；下面的並排幾何 guard 對高度 0 的元素又不擋
+          if (c.dataset && c.dataset.jreadHidden === '1') continue;
           if (norm(c.textContent).length >= CATEGORY_HEADING_SIBLING_MIN_TEXT) {
             headingSib = c;
             break;
@@ -10307,6 +10379,12 @@
       try { u = new URL(a.getAttribute('href') || '', location.href); } catch (_) { continue; }
       if (!/^https?:$/.test(u.protocol)) continue;
       if (isSameSiteArticleLink(a)) continue; // 同站判斷只住 urlIsSameSiteArticle 一份（review A-09）
+      // v3.28.5（review 2026-12-26 R2-01）：「外站」要正面成立。上一行回 false 有三種情況——真的外站、
+      // 本頁自連結（`<a href="#">` 包圖的燈箱寫法）、圖檔主機（Substack 的圖連到 substackcdn、Blogger
+      // 連到 googleusercontent、自架站的圖床）——後兩種是「看原圖」連結，不是推廣。文末的寬幅內容圖
+      //（全景照、時間軸、寬幅圖表）包在這種連結裡會被當橫幅廣告藏掉
+      if (isSamePageUrl(u)) continue;
+      if (IMG_URL_RE.test(u.pathname) || IMG_URL_RE.test(a.getAttribute('href') || '') || /\/image\/(?:upload|fetch)\//.test(u.pathname)) continue;
       let w = 0, h = 0;
       try { const r = img.getBoundingClientRect(); w = r.width; h = r.height; } catch (_) { /* noop */ }
       if (!(w > 0 && h > 0)) { w = img.naturalWidth || parseFloat(img.getAttribute('width')) || 0; h = img.naturalHeight || parseFloat(img.getAttribute('height')) || 0; }
@@ -11259,7 +11337,11 @@
   //     當 chip 誤殺）。
   //   - 文字長度門檻沿用 CATEGORY_LABEL_MAX_LEN（分類標籤 1-3 詞），author 名通常
   //     不在 prefix 之前故不靠長度區分，但短門檻多一層保險。
-  const BYLINE_AUTHOR_PREFIX_RE = /\b(?:by|written\s+by|posted\s+by|authors?)\b|作者|撰文|編輯|整理|報導|編譯/i;
+  // v3.28.5（review 2026-12-26 R2-04）：「報導／編輯／整理／編譯」在中文署名裡多半是**後綴**
+  //（「記者王小明／台北報導」「王小明 編譯」），名字在它前面——原本把它當前綴找，作者連結落在
+  //「前綴之前」被當分類 chip 藏掉，剩「記者／台北報導」。這四個字只在後面接分隔符（「編輯：」
+  //「整理／」）時才是前綴；「記者」補進真前綴（「政治 記者王小明」的版塊 chip 照清）
+  const BYLINE_AUTHOR_PREFIX_RE = /\b(?:by|written\s+by|posted\s+by|authors?)\b|作者|撰文|記者|(?:編輯|整理|報導|編譯)\s*[:：／/|｜]/i;
   function hideBylineCategoryChips(articleEl, hidden) {
     if (!articleEl || !articleEl.querySelectorAll) return;
     const wraps = [];
@@ -13436,9 +13518,12 @@
     const iframes = fig.querySelectorAll('iframe, [allowfullscreen], [frameborder]');
     if (!iframes.length) return false;
     // 每個 frame slot 都必須是空 src（未載入的 player placeholder 訊號）
+    // v3.28.5（review 2026-12-26 R3-01）：真網址在 lazy 屬性（data-src…）的 iframe 不是空殼——
+    // WordPress `<figure class="wp-block-embed"><iframe class="lazyload" data-src="youtube…">` 原本
+    // 整塊被藏，而且這條排在 hydrateLazyMediaIframes 前面（它又跳過已藏的），影片永遠回不來。
+    // 同一支影片放在 <div> 裡（v3.17.4 A3-03 修過）反而正常。非 iframe 的 stub 沒有 lazy 屬性，結果不變
     for (const f of iframes) {
-      const s = (f.getAttribute('src') || '').trim();
-      if (s !== '' && s !== 'about:blank') return false;
+      if (iframeEffectiveSrc(f)) return false;
     }
     // 有 poster 縮圖（<img>）→ 還有東西可看，保留
     if (fig.querySelector('img')) return false;
@@ -14414,7 +14499,27 @@
   const AVATAR_MAX_RENDER = 80;
   const BIO_CARD_MIN_TEXT = 20;
   const BIO_CARD_MAX_TEXT = 400;
-  const BIO_CARD_LONG_P = 500;
+  // v3.28.5（review 2026-12-26 R3-03）：原本這裡有 `BIO_CARD_LONG_P = 500` 的「主文段落保護」，是死碼——
+  // 全文 ≤ 400 才走得到那一步，裡面不可能有 > 500 字的 <p>。真正要擋的是「往上一層把文章內文吞進來」：
+  // 中文短文（全文 ≤ 400 字）文末作者卡與內文段落同在一層外殼裡，候選會一路爬到那層外殼、整篇被藏。
+  // 上限不改 CJK 權重：關鍵評論網的中央社簡介卡 296 個中文字（權重 592）是要清的，改了就漏（語料庫實證）。
+  // 改看結構：簡介卡在文末，往上一層多出來的內容若是「排在卡片前面的段落」就是文章內文——
+  // 多出 ≥ 2 段（合計權重 ≥ 100）或單段權重 ≥ 300 就停。卡片自己的簡介段落排在頭像後面，不受影響
+  const BIO_CARD_PRECEDING_P_TOTAL = 100;
+  const BIO_CARD_PRECEDING_P_SINGLE = 300;
+  function bioWalkAddsPrecedingBody(parent, inner) {
+    let count = 0, total = 0;
+    for (const p of parent.querySelectorAll('p')) {
+      if (inner.contains(p)) continue;
+      if (!(inner.compareDocumentPosition(p) & 2 /* PRECEDING */)) continue;
+      if (p.closest('[data-jread-hidden="1"]')) continue;
+      const w = mainTextLen(norm(p.textContent));
+      if (!w) continue;
+      if (w >= BIO_CARD_PRECEDING_P_SINGLE) return true;
+      count++; total += w;
+    }
+    return count >= 2 && total >= BIO_CARD_PRECEDING_P_TOTAL;
+  }
   // 2026-11-15 review 批 4（A-07）：`u` 只認「路徑以 /u/<名字> 開頭」且名字不是 1–2 位
   // 純數字（sspai /u/abc123、/u/abc123/updates、creaders /u/37201/、reddit /u/name）。
   // 原本 `(^|/)u(/|$)` 命中任何含 /u/ 段的路徑——Google 系多帳號路徑 `/u/0/…`、
@@ -14471,12 +14576,8 @@
         // 內容媒體界線：figure / picture / video / iframe 是主文媒體慣例載體，
         // bio 卡不會包它們；含其一即停（不往上吞 lede / 主文 wrapper）
         if (cur.querySelector && cur.querySelector('figure, picture, video, iframe')) break;
-        // 主文段落保護
-        let hasLongP = false;
-        for (const p of cur.querySelectorAll('p')) {
-          if (norm(p.textContent).length > BIO_CARD_LONG_P) { hasLongP = true; break; }
-        }
-        if (hasLongP) break;
+        // 主文段落保護（v3.28.5 R3-03：改看「這一層多出來、排在卡片前面的段落」）
+        if (bioWalkAddsPrecedingBody(cur, candidate || img)) break;
         // 其他大圖（rendered 超過頭像量級 1.5 倍）→ 不是 bio 卡
         let hasBigImg = false;
         for (const im of cur.querySelectorAll('img')) {
@@ -15417,6 +15518,25 @@
   const NOISE_CTA_PARA_LONG_MAX = 400;
   const NOISE_CTA_GROUP_MAX_WEIGHT = 700;
 
+  // v3.28.5（review 2026-12-26 R3-02）：四個寬片語（sign up to receive/get、your donation、您的捐款、
+  // subscribe to … newsletter/podcast/feed）在段落任何位置出現就算，報導內文整段被藏：
+  //「Residents can sign up to receive emergency alerts by texting…」「紅十字會表示，您的捐款將全數用於…」。
+  // 招攬段落與報導句子的差別：招攬一定帶著它要你去的連結，或者劈頭就對讀者說（片語在段落開頭，
+  // aeon「Your donation, whatever the size, supports…」沒有連結但以它起頭）。
+  // 段落只命中這幾個寬片語、沒有連結、片語又不在開頭 → 當成內文不清。語料庫 195 頁普查：
+  // 被藏的 5 頁全都有連結或以片語起頭，沒被藏而命中的 0 頁
+  const WIDE_CTA_PHRASE_RE = /sign\s+up\s+to\s+(?:receive|get)\b|\byour\s+donation\b|[您你]的捐款|subscribe\s+to\b.{0,40}\b(?:newsletter|channel|podcast|feed)/gi;
+  const WIDE_CTA_FIRST_PERSON_RE = /\b(?:[Ww]e|[Oo]ur|us)\b|我們|本站|本報|本刊|本台/;
+  function isWideCtaPhraseInProse(p, folded) {
+    if (p.querySelector('a[href]')) return false;
+    // 段落裡有第一人稱複數（our mission、我們的使命）＝站方對讀者說話，是招攬不是報導。
+    // 譯後的捐款卡「無論金額多少，您的捐款都能支持我們的使命」片語不在開頭，靠這條照清
+    if (WIDE_CTA_FIRST_PERSON_RE.test(folded)) return false;
+    const rest = folded.replace(WIDE_CTA_PHRASE_RE, (m, offset) => (offset <= 3 ? m : '\u0000'));
+    if (rest === folded) return false; // 沒有寬片語，或寬片語就在段落開頭
+    return !NOISE_CTA_PARA_RE.test(rest); // 拿掉非開頭的寬片語後不再命中＝只靠它們命中
+  }
+
   function hideInsideArticleCTAParagraphs(articleEl, hidden, scope) {
     const hitParents = new Map();
     for (const p of scopedQueryAll(scope, articleEl, 'p')) {
@@ -15428,6 +15548,7 @@
       if (!text || text.length > NOISE_CTA_PARA_LONG_MAX) continue;
       if (text.length > NOISE_CTA_PARA_MAX_LEN && !p.querySelector('a[href]')) continue;
       if (!NOISE_CTA_PARA_RE.test(foldZhVariants(text))) continue;
+      if (isWideCtaPhraseInProse(p, foldZhVariants(text))) continue;
       hide(p, hidden);
       // 父層與祖父層都記：aeon 的捐款卡把桌機 / 手機兩份文案各包一層 div，命中的兩段
       // 與那段機構自介分屬不同的父層、同一個祖父層

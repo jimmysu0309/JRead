@@ -601,6 +601,20 @@
   //     但排除 a（連結色另有顯式規則）與 figcaption（背景文字成對保留）
   // 改 tag 群組時三條鏈自動同步；要改單一鏈的集合請動下方組合、不要繞過群組。
   const TABLE_TAGS = ['table', 'thead', 'tbody', 'tr', 'th', 'td'];
+  // v3.28.5（review 2026-12-26 R4-02）：「含原生播放器的祖先鏈一律 display:block」不可套到的元素。
+  // 那條規則的本意是解開把播放器擠成 0 寬的 flex 外殼，但 `*:has(audio[controls])` 命中所有祖先：
+  //   - 表格元件變 block → 整張表的欄塌成上下堆疊（維基把音檔播放器放進資訊框表格）
+  //   - <li> 變 block → 項目符號或編號消失（試聽清單）
+  //   - 「標記即隱藏」的元素被翻回 block 而顯示出來——那幾條是 `[A] [標記]`（權重 0,2,0），低於這條的
+  //     (0,2,1)。語料庫實證：東森把「聽新聞」播放器放在作者列容器裡，站方作者列沒藏掉。
+  //     這一項不寫進排除清單，改在播放器規則後面補一條權重更高的隱藏規則（PLAYER_CHAIN_HIDDEN_SEL）
+  // :where() 不加權重——排除條件不可讓這條規則的權重變高、壓過其他規則
+  // 寫法注意：排除條件與 :has() 一起包進 :where()（權重 0），外面再接一次同樣的 :has() 把權重補回
+  // 原本的 (0,2,1)。不寫成 `*:where(:not(…)):has(…)`——jsdom（nwsapi）對「:where()/:is() 後面接 :has()」
+  // 會忽略 :has()，整份 jsdom 測試的 computed style 都會被這條規則蓋成 block（真瀏覽器沒有這個問題）
+  const PLAYER_CHAIN_SKIP = TABLE_TAGS.concat(['tfoot', 'caption', 'colgroup', 'col', 'li']).join(', ');
+  const playerChainSel = (m) => `:where(:not(${PLAYER_CHAIN_SKIP}):has(${m}[controls])):has(${m}[controls])`;
+  const PLAYER_CHAIN_HIDDEN_SEL = ['audio', 'video'].map((m) => `[${ARTICLE_ATTR}="1"] :is(${STYLER_HIDDEN_MARK_SEL}):has(${m}[controls])`).join(',\n');
   const CODE_TAGS = ['code', 'pre'];
   const INLINE_SEMANTIC_TAGS = ['mark', 'kbd'];
   const MEDIA_SEMANTIC_TAGS = ['figure', 'figcaption', 'summary', 'blockquote'];
@@ -2113,13 +2127,16 @@ ${MEDIA_DIRECT_WRAP_SEL} {
    不是使用者可播放介面，不在此列、不誤撐。display 不下在媒體本體上（會把原生
    replaced 元素的控制條高度壓成 0，probe 實證）；只放寬尺寸。退出移除整張
    stylesheet 即還原。 */
-[${ARTICLE_ATTR}="1"] *:has(audio[controls]),
-[${ARTICLE_ATTR}="1"] *:has(video[controls]) {
+[${ARTICLE_ATTR}="1"] ${playerChainSel('audio')},
+[${ARTICLE_ATTR}="1"] ${playerChainSel('video')} {
   display: block !important;
   width: auto !important;
   min-width: 0 !important;
   max-width: none !important;
   height: auto !important;
+}
+${PLAYER_CHAIN_HIDDEN_SEL} {
+  display: none !important;
 }
 [${ARTICLE_ATTR}="1"] audio[controls],
 [${ARTICLE_ATTR}="1"] video[controls] {
@@ -5503,8 +5520,19 @@ html.${HTML_CLASS}.jread-orion body {
   // 接中文，如 Hello, 世界）。兩條獨立替換可同時覆蓋 `中文,Hello,中文` 內的
   // 兩個逗號（第一個前 CJK 觸發、第二個後 CJK 觸發）。
   const PUNCT_CHARS = '[,.:;?!]';
-  const PUNCT_RE_CJK_BEFORE = new RegExp('(' + PUNCT_BOUNDARY_CJK + ')(' + PUNCT_CHARS + ')', 'g');
+  // v3.28.5（review 2026-12-26 R4-01）：「CJK 在前」那條改成比對**一整串**標點。原本只比一個字元，
+  // 連續標點只有緊貼漢字的那一個被轉：`他說...然後` → `他說。.。然後`、`真的嗎??` → `真的嗎？?`
+  //（語料庫實證：巴哈姆特、商周、中時、自由的內文都有 `。..` 這種殘骸）。整串的規則在 convertPunctRun
+  const PUNCT_RE_CJK_BEFORE = new RegExp('(' + PUNCT_BOUNDARY_CJK + ')(' + PUNCT_CHARS + '+)', 'g');
   const PUNCT_RE_CJK_AFTER = new RegExp('(' + PUNCT_CHARS + ')(?=' + PUNCT_BOUNDARY_CJK + ')', 'g');
+  // 一串半形標點怎麼轉：
+  //   - 連續兩個以上的句點是刪節號，原樣保留（不改成 `…`——那是文案取捨，維持作者寫的樣子）
+  //   - 其餘逐字轉全形（`??` → `？？`、`?!` → `？！`、`!!!` → `！！！`）
+  //   - 單一句點後面緊接英數字不轉：`報告.pdf`、`中文.NET`、`商周.com` 是名稱的一部分不是句號
+  function convertPunctRun(run, nextCh) {
+    if (run === '.' && nextCh && /[A-Za-z0-9]/.test(nextCh)) return run;
+    return run.replace(/\.{2,}|[,.:;?!]/g, (m) => (m.length > 1 ? m : PUNCT_MAP[m]));
+  }
   // 半形括號 ( ) 只在「兩側都緊鄰 CJK 邊界」時轉全形——避免 `中文 (English)`
   // 變成不對稱的 `中文（English)`；混合 ASCII 內容時保留半形交給 pangu 補空白。
   const PAREN_OPEN_RE = new RegExp('(' + PUNCT_BOUNDARY_CJK + ')\\((?=' + PUNCT_BOUNDARY_CJK + ')', 'g');
@@ -5533,9 +5561,14 @@ html.${HTML_CLASS}.jread-orion body {
 
   function fullwidthPunct(s) {
     return s
-      .replace(PUNCT_RE_CJK_BEFORE, (m, cjk, p) => cjk + PUNCT_MAP[p])
-      .replace(PUNCT_RE_CJK_AFTER, (m, p, offset, str) =>
-        (p === '.' && isListNumberDot(str, offset)) ? m : PUNCT_MAP[p])
+      .replace(PUNCT_RE_CJK_BEFORE, (m, cjk, run, offset, str) => cjk + convertPunctRun(run, str.charAt(offset + m.length)))
+      // 「標點後接 CJK」：刪節號的最後一點不轉（`abc...然後`）；`?` `!` 連串時前面幾個也一起轉
+      //（`Hello?!世界`），其餘標點維持只轉緊貼漢字的那一個（`e.g.,中文` 不可變成 `e.g。，中文`）
+      .replace(PUNCT_RE_CJK_AFTER, (m, p, offset, str) => {
+        if (p === '.' && (str.charAt(offset - 1) === '.' || isListNumberDot(str, offset))) return m;
+        return PUNCT_MAP[p];
+      })
+      .replace(/[?!]+(?=[？！])/g, (m) => m.replace(/[?!]/g, (c) => PUNCT_MAP[c]))
       .replace(PAREN_OPEN_RE, '$1（')
       .replace(PAREN_CLOSE_RE, '$1）');
   }
@@ -5595,12 +5628,7 @@ html.${HTML_CLASS}.jread-orion body {
     if (root.nodeType === 3) {
       if (!/\S/.test(root.nodeValue)) return;
       if (panguShouldSkipNode(root, articleEl)) return;
-      const before = root.nodeValue;
-      const after = panguize(before);
-      if (after !== before) {
-        changes.push({ node: root, original: before });
-        root.nodeValue = after;
-      }
+      panguApplyToTextNode(root, changes);
       return;
     }
     if (root.nodeType !== 1) return;
@@ -5614,14 +5642,20 @@ html.${HTML_CLASS}.jread-orion body {
       }
     });
     let n;
-    while ((n = walker.nextNode())) {
-      const before = n.nodeValue;
-      const after = panguize(before);
-      if (after !== before) {
-        changes.push({ node: n, original: before });
-        n.nodeValue = after;
-      }
-    }
+    while ((n = walker.nextNode())) panguApplyToTextNode(n, changes);
+  }
+  // v3.28.5（review 2026-12-26 R4-03）：每筆紀錄多記「我們寫進去的值」（last），還原改反序。
+  // observer 對每個 addedNodes 都會再跑一次，DOM 搬動（同一個節點被移到別處：翻譯後重切段落、
+  // 晚到的圖說搬移）也算 added。原本 panguize 不是冪等的（R4-01 的連續標點），同一個節點會留下
+  // 兩筆（原文→A、A→B），還原又是正序：第一筆比對不到跳過、第二筆把 B 寫回 A，退出後停在 A。
+  // R4-01 修完後 panguize 冪等，重跑不會再產生第二筆；反序＋比對 last 是第二道——站方在中間改過
+  // 文字再被我們處理時，一筆一筆倒著退，退到站方改的那一版就停（不會蓋掉站方的改動）
+  function panguApplyToTextNode(node, changes) {
+    const before = node.nodeValue;
+    const after = panguize(before);
+    if (after === before) return;
+    changes.push({ node, original: before, last: after });
+    node.nodeValue = after;
   }
 
   // apply 入口：對 articleEl 一次性掃完 + 起 MutationObserver 接後續注入內容
@@ -5652,11 +5686,12 @@ html.${HTML_CLASS}.jread-orion body {
       try { snapshot.observer.disconnect(); } catch {}
     }
     if (Array.isArray(snapshot.changes)) {
-      for (const c of snapshot.changes) {
+      // 反序還原（R4-03）；比對的是「我們最後寫進去的值」——站方之後改過的不覆蓋
+      for (let i = snapshot.changes.length - 1; i >= 0; i--) {
+        const c = snapshot.changes[i];
         if (!c || !c.node) continue;
-        // 只有 nodeValue 仍為 panguize 過的字串才還原，避免覆蓋原站之後改動
-        const after = panguize(c.original);
-        if (c.node.nodeValue === after) {
+        const ours = c.last !== undefined ? c.last : panguize(c.original);
+        if (c.node.nodeValue === ours) {
           c.node.nodeValue = c.original;
         }
       }
@@ -6577,9 +6612,14 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
   // 外殼除了已標記的破圖之外還有沒有會顯示的東西（<figure> 的圖說不算——沒有圖的圖說沒有意義）
   function brokenWrapHasOtherContent(el) {
     const isFigure = el.tagName === 'FIGURE';
+    // v3.28.5（review 2026-12-26 R5-02）：不會顯示的子樹不算內容。腳本啟用的文件裡 <noscript> 的內容是
+    // 一顆文字節點（整段 HTML 原始碼）——lazy-load 常見的 `<figure><img data-…><noscript><img></noscript>
+    // <figcaption>` 圖載入失敗時，figure 被那顆文字節點判成「還有內容」，破圖藏了、沒有圖的圖說留著
+    const NOT_SHOWN = 'script, style, noscript, template, [data-jread-hidden="1"]';
     for (const m of el.querySelectorAll(BROKEN_MEDIA_SEL)) {
       if (m.tagName === 'PICTURE') continue; // 看裡面的 img
       if (m.tagName === 'IMG' && m.hasAttribute(BROKEN_IMG_ATTR)) continue;
+      if (m.closest(NOT_SHOWN)) continue;
       return true;
     }
     const doc = el.ownerDocument;
@@ -6589,6 +6629,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       if (!/\S/.test(n.nodeValue || '')) continue;
       const pe = n.parentElement;
       if (isFigure && pe && pe.closest && pe.closest('figcaption')) continue;
+      if (pe && pe.closest && pe.closest(NOT_SHOWN)) continue;
       return true;
     }
     return false;
@@ -7309,6 +7350,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         for (const { el, t } of cands) {
           if (/[.。]$/.test(t)) continue;
           if (el.closest('li, td, th, blockquote, figcaption, caption, figure, a, button, [role="button"], h1, h2, h3, h4, h5, h6')) continue;
+          // v3.28.5（R5-01 同型）：作者列裡放大的作者名不是偽標題——字級歸作者列管，理由同圖說那一條
+          if (el.closest(`[${BYLINE_ATTR}]`)) continue;
           if (el.querySelector('p, div, ul, ol, table, blockquote, figure, img, picture, video, iframe, svg, h1, h2, h3, h4, h5, h6')) continue;
           const cs = win.getComputedStyle(el);
           const fs = parseFloat(cs.fontSize) || 0;
@@ -9843,6 +9886,10 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
             // v2.5.36：div 圖說（CAP_DIV_ATTR）比照
             for (const fc of articleEl.querySelectorAll(`figcaption, [${CAP_DIV_ATTR}]`)) {
               if (fc.closest('[data-jread-hidden="1"]')) continue;
+              // v3.28.5（review 2026-12-26 R5-01）：作者列裡的 figcaption（頭像 figure 的圖說放作者名）不寫。
+              // 作者列的字級由 unifyFont 統一成 inherit 並登記還原；這裡再寫一次時記到的「原值」是
+              // 那個 inherit，還原順序又排在作者列之後 → 退出後留下 `font-size: inherit !important`
+              if (fc.closest(`[${BYLINE_ATTR}]`)) continue;
               // 一律寫（不比對現值）：樣式表的 0.8em 後備是相對父層，算出值剛好等於目標
               // 不代表父層字級之後不變
               capPending.push(fc);
