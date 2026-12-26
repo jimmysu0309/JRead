@@ -51,6 +51,7 @@
     "進入 Reader": "Open Reader",
     "設定檔：{name}": "Profile: {name}",
     "找不到設定檔：{name}": "Profile not found: {name}",
+    "設定檔套用失敗，請再試一次": "Couldn't apply the profile. Please try again",
     "關閉影院模式": "Turn off cinema mode",
     "啟動影院模式": "Turn on cinema mode",
     "關閉無邊模式": "Turn off borderless mode",

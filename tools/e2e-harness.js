@@ -103,11 +103,16 @@ async function launchExtension(opts) {
   });
 
   // 等 SW 起來；第一次載 extension 會觸發 onInstalled
+  // 2026-12-26 review R11b-15：等不到 SW 就把瀏覽器關掉再丟錯。原本 ctx 留到 mocha 行程結束，
+  // 同一個行程裡後面的 spec 再開同一個 profile 會失敗
   let sw = ctx.serviceWorkers()[0];
-  if (!sw) {
-    sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+  try {
+    if (!sw) sw = await ctx.waitForEvent('serviceworker', { timeout: 15000 });
+    if (!sw) throw new Error('service worker 未啟動');
+  } catch (e) {
+    await ctx.close().catch(() => {});
+    throw e;
   }
-  if (!sw) throw new Error('service worker 未啟動');
 
   async function cleanup() {
     try { await ctx.close(); } catch (_) {}

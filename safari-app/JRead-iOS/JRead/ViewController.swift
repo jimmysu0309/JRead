@@ -310,7 +310,10 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                  decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url else { decisionHandler(.allow); return }
-        if url.absoluteString == Self.enableActionURL {
+        // v3.28.8（review 2026-12-26 R11-06）：只認 App 自己的說明頁（file:）發出的啟用動作。原本不看目前
+        // 是哪一頁——存進來的文章裡放一個 `jread-action:enable-jreader` 連結，點了就被丟回文章列表。
+        // 不是說明頁發的落到下面的白名單（自訂 scheme 一律擋）
+        if url.absoluteString == Self.enableActionURL, webView.url?.isFileURL == true {
             UserDefaults.standard.set(true, forKey: Self.enabledKey)
             decisionHandler(.cancel)
             openReader()
@@ -354,7 +357,13 @@ class ViewController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKSc
             // 前綴檢查會過、取檔那邊再把它摺成 options/（文章裡的連結就能把 App 帶進設定頁）。App 自己的頁面
             // 沒有任何一條路徑需要 `..`
             guard !JReadHostBridge.hasDotSegment(path) else { return .block }
-            if path.hasPrefix("/reader/") { return .allow }
+            // v3.28.8（review 2026-12-26 R11-06）：主框架明列兩頁（清單與文章）。reader/ 底下還有
+            // textshot.html（圖卡，文章頁以 iframe 載入）與 share-send.html（分享面板自己的 WebView 用）——
+            // 這兩頁沒有返回手勢也沒有導覽 UI，文章裡的連結把主框架帶過去就只能滑掉 App 重開
+            if path.hasPrefix("/reader/") {
+                if !isMainFrame { return .allow }
+                return (path == "/reader/reader.html" || path == "/reader/article.html") ? .allow : .block
+            }
             if !isMainFrame && path.hasPrefix("/popup/") { return .allow }
             // v3.4.5：設定頁（J 選單「設定」以 iframe 開 options/options.html，v3.3.0）。v3.3.0 加入口時
             // 漏了這條，子框架被擋 → 設定頁整片空白（Jimmy 2026-11-25 iPhone 回報）

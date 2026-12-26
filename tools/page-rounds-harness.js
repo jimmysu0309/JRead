@@ -129,7 +129,10 @@ function outDirName(url) {
   try {
     const u = new URL(url);
     const host = u.hostname.replace(/^www\./, '');
-    const hash = crypto.createHash('md5').update(u.pathname).digest('hex').slice(0, 6);
+    // 2026-12-26 review R11-08：與 corpus.js pageId 同一個算法（pathname＋query）。原本只用
+    // pathname，同 path 只差 query 的兩個網址會得到同一個目錄、後跑的把先跑的結果刪掉；
+    // 沒有 query 的網址雜湊不變，既有目錄名不受影響
+    const hash = crypto.createHash('md5').update(u.pathname + u.search).digest('hex').slice(0, 6);
     // 翻譯輪獨立目錄——兩輪截圖不可互相覆蓋（Claude 要能逐輪對照看）
     return `${host}_${hash}${TRANSLATE_FIRST ? '_translated' : ''}`;
   } catch { return 'unknown'; }
@@ -471,7 +474,7 @@ async function setZoom(page, z) {
       console.log(`  ⚠️  OVERFLOW (${audit.overflow.items.length} elements outside card): card ${audit.overflow.cardWidth}px`);
     }
     for (const it of audit.overflow.items.slice(0, 5)) {
-      console.log(`    ${it.tag}.${it.cls.split(' ')[0]} width=${it.width}px overflow=${it.overflowPx}px "${it.text}"`);
+      console.log(`    ${it.tag}.${it.cls.split(' ')[0]} width=${it.width}px overflow=${it.overflowPx}px${it.side === 'left' ? '（左緣）' : ''} "${it.text}"`);
     }
   } else {
     console.log('  ✅ overflow: 無水平溢出');
@@ -688,7 +691,12 @@ async function setZoom(page, z) {
   // 確認還原
   audit.restored = await page.evaluate(() => ({
     jreadActive: !!document.querySelector('[data-jread-active]'),
-    jreadStyle: !!document.getElementById('__jread-style')
+    jreadStyle: !!document.getElementById('__jread-style'),
+    // 2026-12-26 review R11b-14：退出後還留著的隱藏標記＝某條 cleaner 規則的還原漏了一類元素
+    //（原頁少一塊），兩個主標記都清乾淨時原本不會記 fail。這條不驗：被改過沒還原的 inline 樣式
+    //（真站自己的 script 也會改 style，逐元素比對在真站上分不出是誰改的；webkit-paged-probe 的
+    // --exit 在快照上有這層）
+    hiddenLeft: document.querySelectorAll('[data-jread-hidden]').length
   }));
   console.log('restored state:', JSON.stringify(audit.restored));
 
@@ -764,7 +772,7 @@ async function setZoom(page, z) {
   if (audit.figcaption?.cramped) fail.push('figcaption-cramped');
   if (audit.bodyWidth?.narrow) fail.push('body-width-narrow');
   // F1 還原失敗（舊版只記錄不判定——誤放）
-  if (audit.restored && (audit.restored.jreadActive || audit.restored.jreadStyle)) fail.push('restore-failed');
+  if (audit.restored && (audit.restored.jreadActive || audit.restored.jreadStyle || audit.restored.hiddenLeft > 0)) fail.push('restore-failed');
   // 翻譯輪卻沒翻到東西 = 這一輪根本沒驗到翻譯後 DOM，必須當高精度信號報出來
   // （靜默放行等於拿原文輪冒充翻譯驗收）
   if (TRANSLATE_FIRST && !audit.translatedEls) fail.push('translate-round-not-translated');

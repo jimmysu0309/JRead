@@ -369,7 +369,10 @@ async function runViewport(browser, vp) {
   if (HTML_FILE) {
     const html = fs.readFileSync(path.resolve(HTML_FILE), 'utf8');
     // 只攔主文件；快照內的相對資源照 <base> / PAGE_URL 走網路
-    await page.route((u) => u.href === PAGE_URL, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
+    // 2026-12-26 review R11b-15：兩邊都正規化再比（去掉 # 之後）。原本逐字比對，--url 給沒有結尾斜線的
+    // 網域或帶 # 時對不上，會改去抓真站，但 JSON 的 meta.html 仍寫著快照檔名
+    const routeKey = (() => { try { const n = new URL(PAGE_URL); n.hash = ''; return n.href; } catch (_) { return PAGE_URL; } })();
+    await page.route((u) => { const n = new URL(u.href); n.hash = ''; return n.href === routeKey; }, (route) => route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html }));
   }
   // goto 失敗（逾時等）不中止：量得到多少算多少，但記進 meta.gotoError——量到的可能是半載入的頁，
   // 結尾彙總也會列出來、exit code 非 0

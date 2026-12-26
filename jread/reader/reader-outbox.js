@@ -435,7 +435,9 @@
     async function reading(orig, a, finish) {
       await ready;
       if (!mineOps().length) return orig(a);
-      if (!offline()) await Promise.race([flush(), new Promise((res) => setTimeout(res, READ_WAIT_MS))]);
+      // v3.28.8（review 2026-12-26 R8-06）：上一輪補送剛連不上（fails > 0，重試計時器已經排著）就不等。
+      // 原本伺服器連不上的期間，清單每次載入、離線預載逐篇、貼網址的輪詢都先多等最多 READ_WAIT_MS
+      if (!offline() && !fails) await Promise.race([flush(), new Promise((res) => setTimeout(res, READ_WAIT_MS))]);
       const before = mineOps();
       const r = await orig(a);
       if (!r || !r.ok) return r;

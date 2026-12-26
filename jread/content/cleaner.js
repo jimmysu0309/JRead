@@ -695,7 +695,9 @@
   // 方向：本檔消費端除 hideBylineAvatarImgs 外都是「命中就保留」，新增形狀只會少清；
   // 中文 22 站＋翻譯輪 6 站＋英文 11 站快照回放，新舊規則的 hide 結果相同（無受害樣本，
   // 屬預防性收斂）
-  const BYLINE_TEXT_STRONG_RE = /^\s*(by|written\s+by|posted\s+by|authors?[:\s])|^\s*(?:作者|撰文|編輯|整理|報導|編譯)(?=[\s:：]|[A-Za-z])|^\s*文\s*[／/|｜:：]|撰文[:：]|作者[:：]|編輯[:：]|整理[:：]|報導[:：]|發[佈布][日時]期|更新[日時]期|刊出[日時]期/i;
+  // v3.28.8（review 2026-12-26 R1-05）：行首的 by 要有字界（原本「Bypass…」「Bytes…」也算強署名，
+  // 短區塊裡的行內小圖會被 hideBylineAvatarImgs 當作者頭像藏掉）；「author of the book」不算署名標籤
+  const BYLINE_TEXT_STRONG_RE = /^\s*(by\b|written\s+by\b|posted\s+by\b|authors?:|authors?\s+(?!of\b))|^\s*(?:作者|撰文|編輯|整理|報導|編譯)(?=[\s:：]|[A-Za-z])|^\s*文\s*[／/|｜:：]|撰文[:：]|作者[:：]|編輯[:：]|整理[:：]|報導[:：]|發[佈布][日時]期|更新[日時]期|刊出[日時]期/i;
   // v3.7.9：「日 月 年」前面的 \b 改 (?<!\d)——相鄰兩格沒空白（「Last updated23 Dec 2025」）
   // 時 \b 不成立（同 ARTICLE_META_RE 註解；myartbroker 原文文末作者卡頭像因此沒被藏）
   // review 2026-12-03 A2-06：日期那一段獨立成具名常數。PRE_TITLE_DATE_RE、CARD_BYLINE_DATE_RE 原本用
@@ -8346,7 +8348,7 @@
       //           <picture><source><img></picture>
       //   imageContainer 是 absolute div，舊 rule 把它當 overlay 砍，picture +
       //   主圖被 ancestor display:none 連帶消失。img / picture / video TAG 本
-      //   身已有 line 1734 排除，但 wrapper div 沒，這條補洞。
+      //   身已有本函式開頭的媒體 tag 排除，但 wrapper div 沒，這條補洞。
       //   通則：absolute div 內含 media 元素 → 99% 是 media wrapper layout，
       //   不是「文字/裝飾 overlay」。漏網成本（極少數帶 hero img 的整塊 banner
       //   overlay）遠低於誤殺成本（主圖整塊消失）。Jimmy 2026-05-23 CNBC
@@ -8560,7 +8562,7 @@
   // - 要求 hidden child 的 rect.width / rect.height 反映它「曾佔 layout 空間」
   //   （rect.width > 0 或者 dataset.jreadHidden="1"）
   // - 保留 container 原 inline display / grid-template 讓 restore 還原
-  // （collapse 標記實際走 dataset.jreadCollapsed camelCase 慣用法，見 4750+；
+  // （collapse 標記實際走 dataset.jreadCollapsed camelCase 慣用法，見 hide() 與 collapse 系列函式；
   //  v1.7.43 移除從未使用的 COLLAPSE_ATTR dead const）
   // v2.5.24：分欄容器塌成單欄時，直接子層的左右 margin 一律歸 0（v0.7.110，對象是
   // 「margin-left: 25%」這類分欄位移）。但清單的圓點 / 編號畫在 li 的外側，位置是清單
@@ -9335,7 +9337,7 @@
   // 緊貼右側、與全寬 h1 視覺斷層。既有規則漏網：
   //   - collapseGridWithHiddenCell 只在「sibling 已 hidden」時 fire
   //   - collapseInnerGridFlex 只處理 grid + hard-coded px column、明文
-  //     排除 flex (line 1565)
+  //     排除 flex（本函式的 display 判定）
   // 這條補上「flex-row 多 child + 無 hidden + wrap 已發生」場景。
   //
   // 通則：reader mode 精神是「內文撐滿 card」。任何 flex-row container
@@ -10740,7 +10742,7 @@
   // `width: 100%` + 清 `grid-template-columns/rows`——把「grid/flex 撐寬」
   // 換成「block + width:100% 撐寬」，整體寬度行為連續。對 inline /
   // inline-block 改 block 不需動 width（block 默認 fill parent），維持原本
-  // 最小介入。與 `collapseInnerGridFlex`（line ~2088）的 INNER_GRID_DECLS
+  // 最小介入。與 `collapseInnerGridFlex`的 INNER_GRID_DECLS
   // 同 pattern：display:block + width:100% + 清 grid-template + 清 margin
   // —— 但 collapseInnerGridFlex 因 isInPreserved skip 掉 figure / picture，
   // 兩條互補不重疊（collapseInnerGridFlex 處理 articleEl 內非媒體 grid 容器、
@@ -12754,6 +12756,7 @@
     return null;
   }
 
+  let sizerWaitSeen = new WeakSet();
   function hideIntrinsicSizerSpacerImgs(root, hidden) {
     if (!root || root.nodeType !== 1) return;
     const cands = imgsIn(root);
@@ -12770,6 +12773,10 @@
       const onLoad = () => {
         if (img.isConnected && imgIsIntrinsicSizerSpacer(img)) hide(img, hidden);
       };
+      // v3.28.8（review 2026-12-26 R3-07）：同一張佔位圖只等一次。動態側每個含 img 的新增節點
+      // 都會重掃這個範圍，原本每掃一次就再掛一個 listener、再記一筆（真圖載入失敗時留到退出）
+      if (sizerWaitSeen.has(img)) continue;
+      sizerWaitSeen.add(img);
       partner.addEventListener('load', onLoad, { once: true });
       hidden.__sizerWaits = (hidden.__sizerWaits || []).concat([{ el: partner, onLoad }]);
     }
@@ -12792,6 +12799,7 @@
     for (const { el, onLoad } of arr) {
       if (el && el.removeEventListener) el.removeEventListener('load', onLoad);
     }
+    sizerWaitSeen = new WeakSet(); // 退出後重新進場要能再等一次
   }
 
   function releaseAutoSizesContainment(root, hidden) {
@@ -13353,11 +13361,20 @@
   const MASTODON_EMBED_SRC_RE = /^https?:\/\/[^\/?#]+\/@[^\/?#]+\/\d+\/embed\/?(?:[?#]|$)/i;
 
   // 「這個網址是不是已知的內容 embed」：純函式，表內任一列的片段全部出現，或 Mastodon 路徑結構
+  const MEDIA_PART_QUERY_RE = /[?=&#]/;
+  const TWITTER_BUTTON_FRAME_RE = /platform\.twitter\.com\/widgets\/(?:tweet|follow)_button/i;
   function isKnownMediaEmbedUrl(url) {
     const u = String(url || '');
     if (!u) return false;
+    // v3.28.8（review 2026-12-26 R3-04）：片段只跟「網域＋路徑」比。原本對整條網址做子字串比對，
+    // 查詢字串裡帶到白名單網域（廣告 frame 把頁面網址放在參數裡）也算已知媒體 → 被當內容留下、
+    // hydrateLazyMediaIframes 還會替站方提早載入。片段自己帶查詢語法的（output=embed）才看整條
+    let key = u;
+    try { const parsed = new URL(u, location.href); key = parsed.hostname + parsed.pathname; } catch (_) { /* 解析不了就用原字串 */ }
+    // 推文／追蹤按鈕不是嵌入的推文
+    if (TWITTER_BUTTON_FRAME_RE.test(key)) return false;
     for (const parts of KNOWN_MEDIA_EMBED_URL_PARTS) {
-      if (parts.every((p) => u.indexOf(p) !== -1)) return true;
+      if (parts.every((p) => (MEDIA_PART_QUERY_RE.test(p) ? u : key).indexOf(p) !== -1)) return true;
     }
     return MASTODON_EMBED_SRC_RE.test(u);
   }
@@ -17035,6 +17052,9 @@
         // review A-10：祖先鏈分支 hide 過的節點離開 DOM → 撤記錄（見 releaseDetachedOutsideHide）
         for (const node of m.removedNodes) releaseDetachedOutsideHide(node, hiddenList);
         for (const node of m.addedNodes) {
+         // v3.28.8（review 2026-12-26 R3-05）：逐節點容錯，比照靜態側的 safeRun——輸入是任意網站的
+         // DOM，一個節點丟例外不可以讓同一批其餘的晚注入節點都沒檢查
+         try {
           // 2026-11-15 review B-09：譯文回填純文字段落時只換 text node（沒有新元素），
           // 轉給 styler 重判該段的 CJK justify 標記；其餘動態規則都只看元素
           if (node.nodeType === 3) {
@@ -17142,6 +17162,9 @@
           collapseOrphanLabelShellFrom(articleEl, node, hiddenList);
           // 晚插入的文末卡片（回饋區 / 打賞卡）：按鈕剛被上面清掉，剩下的短卡片一併清
           hideTailEmptiedButtonCards(articleEl, hiddenList, node);
+         } catch (err) {
+          try { console.warn('[JRead] 動態節點處理失敗，跳過：', err); } catch (_) { /* noop */ }
+         }
         }
       }
       if (lateNavThumbs.length) hideEmptiedNavThumbStrips(articleEl, lateNavThumbs, hiddenList);

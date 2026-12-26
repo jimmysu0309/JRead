@@ -637,7 +637,7 @@ const tally = { ok: 0, warn: 0, blocked: 0 };
       } else {
         console.log(`⚠️ 水平溢出：doc ${overflowAudit.docScrollWidth}px / viewport ${overflowAudit.docClientWidth}px，card ${overflowAudit.cardWidth}px`);
         for (const it of overflowAudit.items.slice(0, 5)) {
-          console.log(`   ${it.tag}.${it.cls.split(' ')[0]} width=${it.width}px overflow=${it.overflowPx}px "${it.text}"`);
+          console.log(`   ${it.tag}.${it.cls.split(' ')[0]} width=${it.width}px overflow=${it.overflowPx}px${it.side === 'left' ? '（左緣）' : ''} "${it.text}"`);
         }
       }
 

@@ -41,16 +41,29 @@
     return h >= 812 ? 59 : 20;
   }
 
+  // v3.28.8（review 2026-12-26 R7-03）：window.<id> 是 DOM 的具名存取——頁面上有 id="kagi" 的元素
+  //（介紹搜尋引擎的文章，CMS 自動產生的小標錨點）或 name="kagi" 的 img／form／iframe，
+  // window.kagi 就是那個元素（或 HTMLCollection、子視窗），不是 Orion 注入的東西。排除這三種
+  function real(v) {
+    if (!v) return false;
+    try {
+      if (typeof Node !== 'undefined' && v instanceof Node) return false;
+      if (typeof HTMLCollection !== 'undefined' && v instanceof HTMLCollection) return false;
+      if (typeof v === 'object' && v.window === v) return false; // 具名 iframe 的 WindowProxy
+    } catch (_) { return false; } // 跨來源子視窗讀屬性會丟例外
+    return true;
+  }
+
   function directKagi() {
     try {
-      return !!(window.kagi || window.KAGI ||
-                window.__kagi_native_fetch || window.__kagi_native_XHR_open);
+      return !!(real(window.kagi) || real(window.KAGI) ||
+                real(window.__kagi_native_fetch) || real(window.__kagi_native_XHR_open));
     } catch (e) { return false; }
   }
   function wrappedKagi() {
     try {
       var w = window.wrappedJSObject;
-      return !!(w && (w.kagi || w.KAGI || w.__kagi_native_fetch));
+      return !!(w && (real(w.kagi) || real(w.KAGI) || real(w.__kagi_native_fetch)));
     } catch (e) { return false; }
   }
   function isOrion() {

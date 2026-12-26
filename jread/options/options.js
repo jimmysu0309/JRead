@@ -191,6 +191,9 @@ function readFieldFromDom(id) {
       if (el.value === '' || !Number.isFinite(n)) n = Number(DEFAULTS[id]);
       if (typeof el.min === 'string' && el.min !== '') n = Math.max(Number(el.min), n);
       if (typeof el.max === 'string' && el.max !== '') n = Math.min(Number(el.max), n);
+      // v3.28.8（review 2026-12-26 R10-05）：修正後的值寫回輸入框。原本存的是修正值、框裡留著打的數字；
+      // 修正值剛好等於原本存的值時 storage 沒變化、不會有 onChanged 回填，畫面就一直顯示錯的
+      if (String(n) !== el.value) el.value = String(n);
       return n;
     }
     case 'threeFingerTap': case 'floatingIcon': case 'mouseRevealButtons':

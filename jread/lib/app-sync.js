@@ -143,6 +143,7 @@
       });
     }
 
+    const skippedMemo = new Map(); // 鍵 → 上次寫不進去的值（JSON），見下方 R10-07
     function noteSkipped(keys, e) {
       try {
         const L = globalThis.__JReadLogger;
@@ -190,7 +191,15 @@
               delete applying[k];
               if (Object.prototype.hasOwnProperty.call(meta, k)) plan.meta[k] = meta[k]; else delete plan.meta[k];
             }
-            noteSkipped(failed, e);
+            // v3.28.8（review 2026-12-26 R10-07）：同一個鍵、同一個值寫不進去只記一次。原因固定的失敗
+            //（單項超過上限）每 30 秒重試一次，原本每次都記一筆，會把其他紀錄洗出記錄緩衝區
+            const fresh = failed.filter((k) => {
+              const v = JSON.stringify(syncSet[k]);
+              if (skippedMemo.get(k) === v) return false;
+              skippedMemo.set(k, v);
+              return true;
+            });
+            if (fresh.length) noteSkipped(fresh, e);
           }
         }
         if (syncRemove.length) await browser.storage.sync.remove(syncRemove);

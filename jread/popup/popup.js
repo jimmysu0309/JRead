@@ -934,6 +934,29 @@ if (PROFILES && profileSelect && profileSaveBtn && profileDeleteBtn && profileNa
         current.profiles = PROFILES.sanitize(changes.profiles.newValue);
         touched = true;
       }
+      // v3.28.8（review 2026-12-26 R10-04）：其他版面欄位（主題、翻頁、寬度、行距…）被別處改了也要跟上。
+      // 原本只同步設定檔清單：選單開著時用快速鍵切翻頁、或另一台同步進來新主題，選單上的勾選與
+      // 「（已修改）」判定停在舊值，之後按「儲存／更新設定檔」會把手上的舊值存進設定檔。
+      // 自己還沒送出的欄位（pendingPatch）以本地為準；這台有本機設定蓋著的欄位（字級）只更新共用值
+      if (area === 'sync' && settingsReady) {
+        const patch = {};
+        for (const k of Object.keys(changes)) {
+          if (k === 'profiles' || k in pendingPatch || !(k in syncDeviceBase)) continue;
+          const nv = changes[k].newValue;
+          patch[k] = nv === undefined ? DEFAULT_SETTINGS[k] : nv;
+        }
+        const keys = Object.keys(patch);
+        if (keys.length) {
+          const snap = PROFILES.snapshot({ ...syncDeviceBase, ...patch });
+          for (const k of keys) {
+            const overridden = PROFILES.DEVICE_KEYS.indexOf(k) !== -1 && flatLayout[k] !== syncDeviceBase[k];
+            if (snap[k] === syncDeviceBase[k] && (overridden || flatLayout[k] === snap[k])) continue;
+            syncDeviceBase[k] = snap[k];
+            if (!overridden) flatLayout[k] = snap[k];
+            touched = true;
+          }
+        }
+      }
       if (area === 'local' && PROFILES.STATE_KEY in changes && pendingLocal === undefined) {
         const raw = changes[PROFILES.STATE_KEY].newValue;
         localState = raw && typeof raw === 'object' ? raw : null;

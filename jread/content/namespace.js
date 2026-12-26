@@ -58,7 +58,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   const CJK_WIDE_EXTRA_RE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 
   window.__JRead = {
-    version: browser.runtime.getManifest().version,
+    // v3.28.8（review 2026-12-26 R6b-09）：改成取用時才讀。沒有任何地方讀這個欄位，原本卻讓
+    // namespace 初始化依賴 getManifest()——context 失效時那一行丟例外，整個 __JRead 建不起來
+    get version() { try { return browser.runtime.getManifest().version; } catch (_) { return ''; } },
 
     // 閱讀模式狀態
     state: {
@@ -1349,7 +1351,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       const dm = s.match(dateRe);
       if (dm && dm.index >= 2) s = s.slice(0, dm.index);
       // 名字後面空格接一串數字（聲望、讚數、留言數）→ 切掉
-      const nm = s.match(/\s[\d.,]+(?:[kKmM萬千])?(?:\s|$)/);
+      // v3.28.8（review 2026-12-26 R6b-05）：這串至少要有一個數字——原本單獨一個逗號或句點也算，
+      // 「Amy Lewis , Bob Chen」（站方在名字與逗號之間留空白）會把共同作者切掉
+      const nm = s.match(/\s(?=[\d.,]*\d)[\d.,]+(?:[kKmM萬千])?(?:\s|$)/);
       if (nm && nm.index >= 2) s = s.slice(0, nm.index);
       s = s.replace(/[\s,，、;；:：|｜/／·•–—-]+$/, '').replace(/^[\s,，、;；:：|｜/／·•–—-]+/, '').trim();
       return s.length > 160 ? '' : s; // 多位作者串起來可能超過 80 字

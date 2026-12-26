@@ -756,7 +756,11 @@
         return browser.storage.local.set(state).then(() => {
           if (NS.toast) NS.toast.show(_t('設定檔：{name}', { name: p.name }), { kind: 'info' });
         });
-      }).catch(() => {});
+      }).catch(() => {
+        // v3.28.8（review 2026-12-26 R7b-12）：寫不進去（iOS Safari 的 storage.local 偶發失敗）要講，
+        // 原本選單收起、畫面沒變、也沒有訊息
+        if (NS.toast) NS.toast.show(_t('設定檔套用失敗，請再試一次'), { kind: 'error' });
+      });
     } catch (_e) {}
   }
 
@@ -1473,9 +1477,12 @@
   // 右滑、選單裡也有「回到文章列表」。menuWasOpen＝按下前選單已開著 → 這次短按只是收起
   // （pointerdown 已先 closeMenu），不再重開。Safari 擴充與網頁版維持短按切換閱讀模式
   function handleShortPress(menuWasOpen) {
+    // v3.28.8（review 2026-12-26 R7b-11）：選單開著時的短按一律只收起（pointerdown 已先 closeMenu）。
+    // 原本只有齒輪／App 這樣；一般網站的 J 會收起選單又同時切換閱讀模式
+    if (menuWasOpen) return;
     // v3.5.0：齒輪（JRead 閱讀頁）一律點一下開選單、再點收起
     if (isAppRuntime() || GEAR) {
-      if (!menuWasOpen) openMenu();
+      openMenu();
       return;
     }
     if (typeof NS.dispatchLocalCommand === 'function') {
@@ -1492,6 +1499,15 @@
   function clearPressTimer() {
     if (press && press.timer) { clearTimeout(press.timer); press.timer = null; }
   }
+
+  // v3.28.8（review 2026-12-26 R7b-07）：鍵盤操作。按鈕可以用 Tab 聚焦，但只接指標事件——Enter／空白鍵
+  // 產生的 click 沒有人接。e.detail === 0＝不是指標點出來的 click（指標那條走下面的 pointerup）
+  btn.addEventListener('click', (e) => {
+    if (e.detail !== 0) return;
+    const was = menuOpen;
+    closeMenu();
+    handleShortPress(was);
+  });
 
   btn.addEventListener('pointerdown', (e) => {
     if (e.button != null && e.button !== 0) return;  // 只認主鍵

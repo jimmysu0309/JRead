@@ -962,12 +962,14 @@ pageFns.auditOverflow = function () {
   const NON_RENDERING_TAGS = new Set(['SOURCE', 'TRACK', 'META', 'LINK', 'STYLE', 'SCRIPT', 'HEAD', 'TITLE', 'TEMPLATE', 'PARAM']);
   // 超出元素是否被一個「可捲到（auto|scroll）且自身在 card 內」的祖先裁切。
   // 從 el 父節點往上走到 card 外為止（含 card 本身）。
-  function absorbedByScrollAncestor(el) {
+  // side（2026-12-26 review R11b-07）：'right'／'left'——祖先自己在 card 的那一側之內才算吸收
+  function absorbedByScrollAncestor(el, side) {
     let cur = el.parentElement;
     while (cur && cur !== art.parentElement) {
       const ox = window.getComputedStyle(cur).overflowX;
       if (ox === 'auto' || ox === 'scroll') {
-        if (cur.getBoundingClientRect().right <= cardRect.right + 2) return true;
+        const cr = cur.getBoundingClientRect();
+        if (side === 'left' ? cr.left >= cardRect.left - 2 : cr.right <= cardRect.right + 2) return true;
       }
       cur = cur.parentElement;
     }
@@ -980,14 +982,20 @@ pageFns.auditOverflow = function () {
     if (cs.display === 'none' || cs.visibility === 'hidden') continue;
     const r = el.getBoundingClientRect();
     if (r.width < 1 || r.height < 1) continue;
-    if (r.right > cardRect.right + 2) {
-      if (absorbedByScrollAncestor(el)) continue;
+    // 2026-12-26 review R11b-07：左緣衝出卡片也報（負 margin-left／translateX(-50%) 做的
+    // 寬於內文置中，左半邊伸出卡片、窄螢幕被視窗切掉而且捲不到；整頁 scrollWidth 不會反映
+    // 往左的溢出）。項目多一個 side 欄位
+    const overRight = r.right > cardRect.right + 2;
+    const overLeft = !overRight && r.left < cardRect.left - 2;
+    if (overRight || overLeft) {
+      if (absorbedByScrollAncestor(el, overLeft ? 'left' : 'right')) continue;
       items.push({
         tag: el.tagName,
         cls: (el.className || '').toString().slice(0, 80),
         width: Math.round(r.width),
         cardWidth: Math.round(cardRect.width),
-        overflowPx: Math.round(r.right - cardRect.right),
+        side: overLeft ? 'left' : 'right',
+        overflowPx: Math.round(overLeft ? cardRect.left - r.left : r.right - cardRect.right),
         text: (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40)
       });
     }
@@ -1376,8 +1384,11 @@ pageFns.collectDroppedContentFigures = function () {
     const inside = art ? art.contains(img) : false;
     let hidden = false;
     try {
+      // 2026-12-26 review R11b-06：看「實際有沒有畫出來」——祖先被樣式規則 display:none
+      //（不是經 hide() 掛屬性）時自己的 display 不是 none、但沒有任何框；visibility:hidden 也算
+      const cs = getComputedStyle(img);
       hidden = !!(img.closest('[data-jread-hidden="1"]')) ||
-        getComputedStyle(img).display === 'none';
+        cs.display === 'none' || cs.visibility === 'hidden' || !img.getClientRects().length;
     } catch (e) {}
     if (!inside) { res.outside++; continue; }
     if (hidden) res.dropped.push({
@@ -1487,8 +1498,10 @@ pageFns.collectDroppedProse = function () {
     const inside = art ? art.contains(el) : false;
     let hidden = false;
     try {
+      // 2026-12-26 review R11b-06：同上面掉圖那支，看實際有沒有畫出來
+      const cs = getComputedStyle(el);
       hidden = !!(el.closest('[data-jread-hidden="1"]')) ||
-        getComputedStyle(el).display === 'none';
+        cs.display === 'none' || cs.visibility === 'hidden' || !el.getClientRects().length;
     } catch (e) {}
     if (!inside) { res.outside++; continue; }
     if (hidden) res.dropped.push({
@@ -1731,7 +1744,10 @@ pageFns.tagOriginalTitle = function () {
   for (const h of document.querySelectorAll('h1, h2, h3, [role="heading"]')) {
     const t = squash(h.textContent || '');
     if (!t || t.length < 4) continue;
-    if (!cands.some(c => t.includes(c) || c.includes(t))) continue;
+    // 2026-12-26 review R11b-08：反向包含（heading 的字是標題的一部分）要佔標題六成以上。
+    // 原本 4 個字以上就算，標題「台積電法說會重點整理」的內文小標「台積電法說會」會被標成
+    // 標題載體，真正的 h1 沒進卡片也判 found
+    if (!cands.some(c => t.includes(c) || (c.includes(t) && t.length >= c.length * 0.6))) continue;
     h.setAttribute('data-jread-audit-title', '1');
     n++;
     if (n >= 3) break; // 同一標題常有響應式重複版本，標前幾個就夠
