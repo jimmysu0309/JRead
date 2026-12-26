@@ -665,6 +665,9 @@
     // 個別取代：只換目前那一筆，然後跳到下一筆
     function replaceCurrent() {
       if (!finder || !editing || busy || !findInput) return false;
+      // v3.28.8（review 2026-12-26 R9-07）：打字後的命中清單是延後 150ms 重算的；還沒重算就按取代，
+      // 用的是舊的命中位置。先同步重算一次
+      if (findTimer) { win.clearTimeout(findTimer); findTimer = null; recomputeFind(); }
       const r = finder.replaceCurrent(findInput.value, replaceInput ? replaceInput.value : '');
       if (!r) return false;
       if (r.changed) { pushUndo('replace', [{ el: r.root, html: r.html }]); markFloor(); } // 取代成一樣的字不留空的復原步驟
@@ -1101,8 +1104,10 @@
       const it = String(e.inputType || '');
       if (it === 'insertParagraph' || it === 'insertLineBreak') { e.preventDefault(); insertAtSelection('\n'); return; }
       if (it.indexOf('format') === 0 || it === 'insertFromDrop') { e.preventDefault(); return; }
-      // v3.18.0：beforeinput 在 DOM 改動之前——這個區塊這一輪第一次被改時記下原樣（復原用）
-      snapshotTyping(hostOf(e.target));
+      // v3.18.0：beforeinput 在 DOM 改動之前——這個區塊這一輪第一次被改時記下原樣（復原用）。
+      // v3.28.8（review 2026-12-26 R9-04）：瀏覽器自己的復原／重做不記——那一筆會把「打完字、還沒退回」
+      // 的內容推進我們的堆疊，之後按工具列「復原」反而變成重做
+      if (it.indexOf('history') !== 0) snapshotTyping(hostOf(e.target));
       if (linkRepair) linkRepair.onBeforeInput(e);
     }, true);
     doc.addEventListener('paste', (e) => {

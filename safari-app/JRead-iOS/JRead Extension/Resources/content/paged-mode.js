@@ -2582,7 +2582,9 @@
   }
 
   // v1.7.41（P3）：opts——
-  //   suspend：編輯模式暫停路徑（main.js suspendReaderInteractions）。不消費
+  //   suspend：舊的編輯模式暫停路徑。2026-10-07 review D-2 起編輯模式不再拆翻頁模組
+  //     （現行做法是 v3.10.1 的 setPagedSuspended），正式程式已沒有呼叫端；選項留著是因為
+  //     review-b3-paged-suspend-exit-scroll.spec.js 仍以它鎖「不消費 savedScrollY」。不消費
   //     savedScrollY、不捲動——y 是「進場前的原站卷動位置」，對仍在閱讀模式的
   //     版面沒有意義；舊版照消費會讓 suspend→restore 一輪後真退出的 fallback
   //     捲回靜默失效（install 不重抓、captureScrollY 只在 !installed 時寫入）。

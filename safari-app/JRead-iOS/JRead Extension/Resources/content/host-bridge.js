@@ -157,16 +157,20 @@
     pendingRemove.clear();
     for (const k of Object.keys(items)) ownWrites.set(k, JSON.stringify(items[k]));
     for (const k of keys) ownWrites.set(k, REMOVED);
+    // review 2026-12-03 C-04：寫不進去時清掉這批的「自己寫的」紀錄，重送一份擴充的真實值（說明見下方）
+    const failed = (ks) => () => { for (const k of ks) ownWrites.delete(k); sendSnapshot(); };
+    // 同步發出（呼叫當下就寫）；丟例外或 reject 都走 failed
+    const localWrite = (fn) => { try { Promise.resolve(fn()).catch(failed([DEVICE_KEY])); } catch (_) { failed([DEVICE_KEY])(); } };
     // 本機設定寫擴充的 storage.local，其餘寫 sync
     if (DEVICE_KEY in items) {
-      if (localArea) Promise.resolve(localArea.set({ [DEVICE_KEY]: items[DEVICE_KEY] })).catch(() => {});
+      // v3.28.8（review 2026-12-26 R7-06）：本機設定寫不進去也要收斂（C-04 只補了 sync 那一半）
+      if (localArea) localWrite(() => localArea.set({ [DEVICE_KEY]: items[DEVICE_KEY] }));
       delete items[DEVICE_KEY];
     }
     const syncRemove = keys.filter((k) => k !== DEVICE_KEY);
-    if (syncRemove.length !== keys.length && localArea) Promise.resolve(localArea.remove(DEVICE_KEY)).catch(() => {});
+    if (syncRemove.length !== keys.length && localArea) localWrite(() => localArea.remove(DEVICE_KEY));
     // review 2026-12-03 C-04：寫不進去（單項超過配額、撞到每分鐘寫入上限）時不可吞掉——網頁版畫面已是新值、
     // 擴充還是舊值。清掉這批的「自己寫的」紀錄，重送一份擴充的真實值讓網頁版收斂回來（單一資料源是擴充）
-    const failed = (ks) => () => { for (const k of ks) ownWrites.delete(k); sendSnapshot(); };
     const setKeys = Object.keys(items);
     if (setKeys.length) Promise.resolve().then(() => api.storage.sync.set(items)).catch(failed(setKeys));
     if (syncRemove.length) Promise.resolve().then(() => api.storage.sync.remove(syncRemove)).catch(failed(syncRemove));

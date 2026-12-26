@@ -838,7 +838,10 @@
     }
     async function shareAction(kind) {
       if (kind === 'copy') {
-        toast((await copyText(String(data.share_url || ''))) ? _t('已複製分享連結') : _t('複製失敗，請直接選取網址'), (data.share_url ? 'success' : 'error'));
+        // v3.28.8（review 2026-12-26 R9-05）：文字與樣式都看複製結果（原本樣式看「有沒有網址」，
+        // 複製失敗時是綠色成功樣式配「複製失敗」）
+        const copied = await copyText(String(data.share_url || ''));
+        toast(copied ? _t('已複製分享連結') : _t('複製失敗，請直接選取網址'), copied ? 'success' : 'error');
         return null;
       }
       if (kind === 'stop') {

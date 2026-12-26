@@ -1042,7 +1042,41 @@
       return { r: parseInt(h.slice(0, 2), 16), g: parseInt(h.slice(2, 4), 16), b: parseInt(h.slice(4, 6), 16), a: 1 };
     }
     if (/^transparent$/i.test(s)) return { r: 0, g: 0, b: 0, a: 0 };
-    return null;
+    return resolveWideGamutColor(s);
+  }
+
+  // v3.28.8（review 2026-12-26 R4-04）：oklch／oklab／lab／lch／color(display-p3 …) 交給瀏覽器轉。
+  // Chromium 對這幾種寫法的 computed 值保留原色彩空間、不轉 rgb()（Tailwind v4 的預設色盤就是 oklch），
+  // 原本一律回 null——對比守門把這些文字當成不存在、把這類底色當透明。做法：畫進 1×1 canvas 讀回
+  // sRGB 像素，以字串為鍵快取。解析不了的字串 fillStyle 不會變（先塞一個哨兵色比對）→ 回 null
+  const WIDE_GAMUT_COLOR_RE = /^(?:oklch|oklab|lab|lch|color|hwb|hsla?)\(/i;
+  const wideGamutMemo = new Map();
+  let wideGamutCtx;
+  function resolveWideGamutColor(s) {
+    if (!WIDE_GAMUT_COLOR_RE.test(s)) return null;
+    if (wideGamutMemo.has(s)) return wideGamutMemo.get(s);
+    let out = null;
+    try {
+      if (wideGamutCtx === undefined) {
+        const c = document.createElement('canvas');
+        c.width = c.height = 1;
+        wideGamutCtx = (c.getContext && c.getContext('2d', { willReadFrequently: true })) || null;
+      }
+      const ctx = wideGamutCtx;
+      if (ctx) {
+        ctx.fillStyle = '#010203';
+        ctx.fillStyle = s;
+        if (ctx.fillStyle !== '#010203') {
+          ctx.clearRect(0, 0, 1, 1);
+          ctx.fillRect(0, 0, 1, 1);
+          const d = ctx.getImageData(0, 0, 1, 1).data;
+          out = { r: d[0], g: d[1], b: d[2], a: Math.round((d[3] / 255) * 100) / 100 };
+        }
+      }
+    } catch (_) { wideGamutCtx = null; }
+    if (wideGamutMemo.size > 500) wideGamutMemo.clear();
+    wideGamutMemo.set(s, out);
+    return out;
   }
 
   // fg 疊在 bg 上的 alpha 合成（簡化：bg 視為 opaque 基底）
@@ -4720,12 +4754,15 @@ html.${HTML_CLASS}.jread-orion body {
 
   // 總長與平均段長 guard：用全文座標切出的片段算平均（歌詞 / 地址 / 標籤列不切）
   function passesPreWrapLengthGuards(full, used) {
-    if (full.trim().length < PREWRAP_MIN_TOTAL) return false;
+    // v3.28.8（review 2026-12-26 R4-06）：總長與平均段長用 CJK 權重（中文字算 2）。原本是 raw 字元數，
+    // 中文貼文每段 30 幾個字（約等於英文 70 字元的資訊量）平均不到 40，整篇不切段、沒有段距
+    const len = (t) => NS.cjkWeightedLen(t);
+    if (len(full.trim()) < PREWRAP_MIN_TOTAL) return false;
     const segs = [];
     let prevEnd = 0;
     for (const g of used) { segs.push(full.slice(prevEnd, g.gStart).trim()); prevEnd = g.gEnd; }
     segs.push(full.slice(prevEnd).trim());
-    const avg = segs.reduce((n, s) => n + s.length, 0) / segs.length;
+    const avg = segs.reduce((n, s) => n + len(s), 0) / segs.length;
     return avg >= PREWRAP_MIN_AVG;
   }
 
@@ -6120,7 +6157,8 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
       if (!(pr.width > 0) || r.width >= pr.width - 1) continue;
       if (el.closest(`[data-jread-hidden="1"], table, figure, [${BYLINE_ATTR}], [${KICKER_ATTR}]`)) continue;
       if (el.querySelector(DEFLOAT_TEXT_BLOCKER_SEL)) continue;
-      if ((el.textContent || '').trim().length < DEFLOAT_TEXT_MIN_CHARS) continue;
+      // v3.28.8（R4-06）：CJK 權重——中文拉出引文 40 字起算文字方塊（原本要 80 字）
+      if (NS.cjkWeightedLen((el.textContent || '').trim()) < DEFLOAT_TEXT_MIN_CHARS) continue;
       cands.push(el);
     }
     if (!cands.length) return;
