@@ -253,6 +253,13 @@
       NS.spaceScroll.uninstall();
       return;
     }
+    // v3.28.3（review 2026-12-26 R6-02）：編輯模式中不裝——suspendReaderInteractions 進編輯時拆掉了，但任何一次
+    // 重套（翻頁模式暫停排的那次、編輯中改字級）都會經過這裡把它裝回來，Space 又變成捲一段。
+    // 離開編輯時 restoreReaderInteractions 會再 sync 一次
+    if (NS.editMode && typeof NS.editMode.isActive === 'function' && NS.editMode.isActive()) {
+      NS.spaceScroll.uninstall();
+      return;
+    }
     const wasInstalled = NS.spaceScroll.isInstalled();
     NS.spaceScroll.sync(settings, NS.state.articleEl);
     if (!wasInstalled && NS.spaceScroll.isInstalled() && keyguardInstalled) {
