@@ -539,6 +539,8 @@
     }
     function startMetaEdit() {
       if (!canEditMeta() || metaForm) return false;
+      // R9-01：改完文章資訊儲存會重新整理頁面，編輯文章中先擋（還沒儲存的內文修改會不見）
+      if (blockedByEditing()) return false;
       if (!opened) open();
       metaBase = metaValues(data);
       metaForm = buildMetaForm(metaBase);
@@ -954,6 +956,7 @@
       b.setAttribute('data-pivot', kind);
       b.title = title;
       b.addEventListener('click', () => {
+        if (blockedByEditing()) return; // v3.28.3（review 2026-12-26 R9-01）：編輯中點作者 / 網域會直接換頁
         const RCM = RC || global.__JReadReaderCache;
         const url = RCM && typeof RCM.subviewUrl === 'function' ? RCM.subviewUrl(kind, value, o.tab) : null;
         if (!url) return;
