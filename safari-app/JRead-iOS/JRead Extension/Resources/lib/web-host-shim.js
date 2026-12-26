@@ -158,21 +158,37 @@
 
   function persist(area, setItems, removeKeys) {
     // 網頁版改的設定（不含套用擴充送來的值）同步寫回擴充。iframe（設定浮層）也直接送到最上層
-    if (area === 'sync' && !applyingBridge) {
-      if (Object.keys(setItems).length) toExt('set', { items: setItems });
-      if (removeKeys.length) toExt('remove', { keys: removeKeys });
-    }
+    // v3.28.4（R10-03）：本機存成功才送擴充——原本先送，localStorage 配額滿時擴充那邊已經是新值、這一頁卻還原
+    const mirror = () => {
+      if (area === 'sync' && !applyingBridge) {
+        if (Object.keys(setItems).length) toExt('set', { items: setItems });
+        if (removeKeys.length) toExt('remove', { keys: removeKeys });
+      }
+    };
     if (!ls) {
       Object.assign(memory[area], setItems);
       for (const k of removeKeys) delete memory[area][k];
+      mirror();
       return Promise.resolve();
     }
+    // v3.28.4（review 2026-12-26 R10-03）：一次寫多項、寫到一半配額滿時，把已經寫進去的還原成原值——
+    // chrome.storage 的 set 是整批成功或整批失敗，這裡比照；核心（host-shim-core）收到 reject 會還原記憶體副本
+    const written = [];
     try {
-      for (const k of Object.keys(setItems)) ls.setItem(keyOf(area, k), JSON.stringify(setItems[k]));
+      for (const k of Object.keys(setItems)) {
+        const key = keyOf(area, k);
+        const prev = ls.getItem(key);
+        ls.setItem(key, JSON.stringify(setItems[k]));
+        written.push([key, prev]);
+      }
       for (const k of removeKeys) ls.removeItem(keyOf(area, k));
+      mirror();
       return Promise.resolve();
     } catch (e) {
       // 配額滿（QuotaExceededError）：與 chrome.storage 超量同樣 reject，呼叫端本來就要容忍
+      for (const [key, prev] of written.reverse()) {
+        try { if (prev === null) ls.removeItem(key); else ls.setItem(key, prev); } catch (_) { /* 還原也寫不進去：留著，下次載入以儲存為準 */ }
+      }
       return Promise.reject(e);
     }
   }

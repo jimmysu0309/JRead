@@ -7244,7 +7244,7 @@ ${[2, 3, 4, 5].map((n) => `[${ARTICLE_ATTR}="1"] [${DROP_CAP_ATTR}="c${n}"]::fir
         progressBarStyle: PROGRESS_BAR_STYLES.indexOf(s.progressBarStyle) >= 0
           ? s.progressBarStyle
           : DEFAULTS.progressBarStyle,
-        // v2.3.0：左右對齊三段，白名單驗證（未知值 / 舊資料回退 'cjk' = 既有行為）
+        // v2.3.0：左右對齊三段，白名單驗證（未知值 / 舊資料回退預設值；v2.5.45 起預設是 'off'）
         textJustify: TEXT_JUSTIFY_MODES.indexOf(s.textJustify) >= 0
           ? s.textJustify
           : DEFAULTS.textJustify

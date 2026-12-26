@@ -422,6 +422,8 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   // 值的型別要跟預設值同類（預設 null 的欄位：null 或物件 / 字串 / 布林都收）
   function isValidSettingValue(k, v) {
     if (v === undefined) return false;
+    // 有合法值清單的欄位照清單（型別不一定跟預設值相同：feedSummaryLines 收數字也收 'all'，R6b-02）
+    if (Object.prototype.hasOwnProperty.call(SETTING_RANGES, k) && SETTING_RANGES[k].oneOf) return SETTING_RANGES[k].oneOf.indexOf(v) !== -1;
     const d = DEFAULT_SETTINGS[k];
     if (d === undefined || d === null) {
       return v === null || ['string', 'boolean', 'object', 'number'].indexOf(typeof v) !== -1;
@@ -466,6 +468,9 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         ? { edge: v.edge, offsetY: v.offsetY } : undefined;
     }
     if (!Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, k)) return undefined;
+    // 數值範圍與列舉（SETTING_RANGES）：超界夾回、不在清單的丟掉
+    const ranged = applySettingRange(k, v);
+    if (ranged) return ranged.value;
     const def = DEFAULT_SETTINGS[k];
     if (def === null) return v;
     if (typeof def === 'number') return typeof v === 'number' && isFinite(v) ? v : undefined;
@@ -640,6 +645,45 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   const DEVICE_SETTINGS_KEY = 'deviceSettings';
   const DEVICE_LOCAL_KEYS = ['fontSize', 'floatingIconSize', 'floatingIconY'];
   const DEVICE_FLOATING_SIZES = ['small', 'medium', 'large'];
+
+  // ─── 設定值的合法範圍（v3.28.4，review 2026-12-26 R10-02、R6b-02）──────────────
+  // 匯入設定與設定橋（cleanSettingValue）、popup 的 stepper 共用這一張。原本只驗「跟預設值同型別」：
+  //   - 數字不看範圍：手改過的匯出檔裡 fontSize: 999 會原樣寫進 sync、擴散到所有裝置
+  //   - 字串不看列舉：theme: "foo" 照收
+  //   - 合法值不只一種型別的欄位過不了：feedSummaryLines 的 'all'（預設是數字 2）被當成壞值丟掉
+  // 形狀：{ min, max, also? }＝數字，超界夾回範圍內，also 列的特殊值（0＝沿用原站這類）原樣收；
+  //       { oneOf }＝只收列出的值（型別也照這張表，不看預設值的型別）。
+  // 沒列在這裡的欄位照舊只驗型別（字型堆疊、模型名稱這類自由文字，以及讀取端自己有舊值相容處理的
+  // latinSerif / latinSans / storageService / aiProvider）
+  const SETTING_RANGES = Object.freeze({
+    fontSize: { min: 12, max: 32, also: [0] },
+    titleFontSize: { min: 16, max: 96, also: [0] },
+    contentWidth: { min: 480, max: 1600 },
+    lineHeight: { min: 1, max: 3, also: [0] },
+    paragraphSpacing: { min: 0, max: 3, also: [-1] },
+    fontWeight: { min: 100, max: 900 },
+    spaceScrollRatio: { min: 0, max: 90 },
+    positionMemoryDays: { min: 0, max: 7 },
+    feedFontScale: { min: 80, max: 150 },
+    floatingIconOpacity: { min: 0, max: 1 },
+    theme: { oneOf: THEME_NAMES },
+    textJustify: { oneOf: TEXT_JUSTIFY_MODES },
+    progressBarStyle: { oneOf: PROGRESS_BAR_STYLES },
+    appIcon: { oneOf: APP_ICONS },
+    floatingIconSize: { oneOf: DEVICE_FLOATING_SIZES },
+    uiLanguage: { oneOf: ['auto', 'zh-TW', 'en'] },
+    feedTitleLines: { oneOf: [1, 2, 3] },
+    feedSummaryLines: { oneOf: [0, 1, 2, 3, 'all'] }
+  });
+  // 回消毒後的值；不合格回 undefined；這個欄位不在表裡回 null（呼叫端照型別規則處理）
+  function applySettingRange(k, v) {
+    const r = Object.prototype.hasOwnProperty.call(SETTING_RANGES, k) ? SETTING_RANGES[k] : null;
+    if (!r) return null;
+    if (r.oneOf) return r.oneOf.indexOf(v) !== -1 ? { value: v } : { value: undefined };
+    if (typeof v !== 'number' || !isFinite(v)) return { value: undefined };
+    if (r.also && r.also.indexOf(v) !== -1) return { value: v };
+    return { value: Math.max(r.min, Math.min(r.max, v)) };
+  }
   function sanitizeDeviceSettings(raw) {
     const out = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -942,6 +986,7 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
   global.__JReadProgressBarStyles = PROGRESS_BAR_STYLES;
   global.__JReadAppIcons = APP_ICONS;
   global.__JReadThemeNames = THEME_NAMES;
+  global.__JReadSettingRanges = SETTING_RANGES;
   global.__JReadTextJustifyModes = TEXT_JUSTIFY_MODES;
   global.__JReadLegacyFontStacks = LEGACY_FONT_STACKS;
   global.__JReadLatinFonts = LATIN_FONTS;

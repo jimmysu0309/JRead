@@ -1103,6 +1103,25 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // <picture>（在 prune keep-list 內）殘留；裸 img 標 img。figcaption 不在標記範圍
     // → 圖說保留。與 markLeadingBylineForExport 共用 data-jread-rw-strip 標記、由
     // 同一段 clone 移除邏輯處理。
+    // 一張圖的身分鍵：pathname＋query 裡指出「是哪張圖」的參數；尺寸、品質、格式、簽章類的參數不算
+    //（同一張圖的不同尺寸變體要算同一張）。指出是哪張圖的參數＝
+    //   - 值長得像網址或路徑（http(s):// 開頭、/ 開頭、或帶圖片副檔名）：/_next/image?url=%2Fphotos%2Fa.jpg
+    //   - 或名字是「來源」類（id / url / src / u / image / img / file / path / photo / pic / media / asset）
+    // 不是 http(s) 可解析的網址、data: / blob: 回 null
+    imageIdentityKey(raw, base) {
+      if (!raw || typeof raw !== 'string') return null;
+      const s = raw.trim();
+      if (!s || /^data:/i.test(s) || /^blob:/i.test(s)) return null;
+      let u;
+      try { u = new URL(s, base || undefined); } catch (_) { return null; }
+      const ids = [];
+      u.searchParams.forEach((v, k) => {
+        const urlLike = /^(https?:)?\/\//i.test(v) || v.charAt(0) === '/' || /\.(jpe?g|png|webp|gif|avif|svg|bmp|heic)($|[?#&])/i.test(v);
+        if (urlLike || /^(id|url|src|u|image|img|file|path|photo|pic|media|asset)$/i.test(k)) ids.push(k.toLowerCase() + '=' + v);
+      });
+      return ids.length ? u.pathname + '?' + ids.sort().join('&') : u.pathname;
+    },
+
     markHeroImageForExport(rootEl) {
       const marked = [];
       if (!rootEl || !rootEl.querySelectorAll) return marked;
@@ -1112,12 +1131,10 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
         || (typeof location !== 'undefined' ? location.href : '');
       const hero = NS && NS.findLeadingHeroImage ? NS.findLeadingHeroImage(rootEl, base) : null;
       if (!hero || !hero.url) return marked;
-      const pathOf = (raw) => {
-        if (!raw || typeof raw !== 'string') return null;
-        const s = raw.trim();
-        if (!s || /^data:/i.test(s) || /^blob:/i.test(s)) return null;
-        try { return new URL(s, base).pathname; } catch (_) { return null; }
-      };
+      // v3.28.4（review 2026-12-26 R6b-01）：比對鍵＝pathname＋「決定是哪張圖」的 query 參數。原本只比 pathname，
+      // 前提是「pathname 含檔名」——圖片最佳化端點（/_next/image?url=…、image.php?id=…）全站每張圖的 pathname
+      // 都一樣，內文圖全被當成主圖副本剝掉，收件端只剩主圖
+      const pathOf = (raw) => (NS && NS.imageIdentityKey ? NS.imageIdentityKey(raw, base) : null);
       const heroPath = pathOf(hero.url);
       if (!heroPath) return marked;
       // img 的所有 candidate URL（src + currentSrc + srcset 各 entry）任一 pathname
@@ -1619,11 +1636,12 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // 解包目標取 proxy 自己宣告的 `src` query param——embedly 契約它就是「可直接
     // iframe 嵌入」的 URL，非我們自行拼裝；缺 src param 或非 http(s) 時保守不動。
     // 只在匯出 clone 上呼叫（buildCleanHtml），不動 live reader 的 embedly 顯示。
-    unwrapEmbedProxyIframes(rootEl) {
+    unwrapEmbedProxyIframes(rootEl, baseUrl) {
       if (!rootEl || !rootEl.querySelectorAll) return;
+      const base = window.__JRead.exportBaseUrl(rootEl, baseUrl);
       for (const f of rootEl.querySelectorAll('iframe[src]')) {
         let u;
-        try { u = new URL(f.getAttribute('src')); } catch (_) { continue; }
+        try { u = new URL(f.getAttribute('src'), base); } catch (_) { continue; }
         const host = u.hostname.toLowerCase();
         if (host !== 'embedly.com' && !host.endsWith('.embedly.com')) continue;
         if (!/\/widgets\/media\.html$/.test(u.pathname)) continue;
@@ -1727,6 +1745,19 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
       return null;
     },
 
+    // v3.28.4（review 2026-12-26 R6b-03）：匯出 clone 上解析 iframe src 用的 base。iframe 的 src 讀屬性原值，
+    // 協定相對（//www.youtube.com/embed/ID，舊版嵌入碼與不少 CMS 仍這樣輸出）沒有 base 會解析失敗——
+    // 影片轉縮圖、embedly 解包都直接跳過，而這兩步排在 absolutizeResourceUrls 之前，收件端整顆影片消失
+    exportBaseUrl(rootEl, given) {
+      if (given) return given;
+      const doc = rootEl && rootEl.ownerDocument;
+      const win = doc && doc.defaultView;
+      return (doc && doc.baseURI && doc.baseURI !== 'about:blank' && doc.baseURI)
+        || (win && win.location && win.location.href)
+        || (typeof location !== 'undefined' ? location.href : undefined)
+        || undefined;
+    },
+
     // v1.7.3：影片 embed iframe → 可點縮圖連結（翻譯頁匯出限定，呼叫端 gate）。
     // 動機：翻譯頁送 Readwise 走 should_clean_html=false（v0.8.138 gate，護譯文
     // 逐字），Readwise Reader 對「原樣 HTML」的前端 render 會剝掉**所有** iframe
@@ -1738,11 +1769,12 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     // 形態是「縮圖 + 連結」（img / a 是 raw 模式必 render 的基本元素）。YouTube
     // 家族縮圖可由 video id 組出（i.ytimg.com 公開縮圖端點）；其他平台（vimeo 等）
     // 縮圖需打 API，保守不動、留待實案再擴充。
-    replaceVideoEmbedsForRawHtml(rootEl) {
+    replaceVideoEmbedsForRawHtml(rootEl, baseUrl) {
       if (!rootEl || !rootEl.querySelectorAll) return;
+      const base = window.__JRead.exportBaseUrl(rootEl, baseUrl);
       for (const f of Array.from(rootEl.querySelectorAll('iframe[src]'))) {
         let u;
-        try { u = new URL(f.getAttribute('src')); } catch (_) { continue; }
+        try { u = new URL(f.getAttribute('src'), base); } catch (_) { continue; }
         const host = u.hostname.toLowerCase();
         let videoId = null;
         const isYtHost = host === 'youtube.com' || host.endsWith('.youtube.com')

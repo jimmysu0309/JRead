@@ -1050,37 +1050,46 @@
     // NS.markLeadingBylineForExport），clone 後移除標記節點、再還原 live 標記
     //（不影響閱讀模式顯示）。layout / naturalWidth 在 detached clone 上量不到，
     // 故偵測必須跑在 live rootEl。
-    const bylineMarked = (NS && NS.markLeadingBylineForExport)
-      ? NS.markLeadingBylineForExport(rootEl) : [];
+    // v3.28.4（review 2026-12-26 R6-06）：五支標記函式改 live DOM，原本還原寫在 clone 之後、沒有 try/finally——
+    // 任何一支或 cloneNode 丟錯，前面標好的 data-jread-rw-strip 就留在頁面上；下一次送出時 clone 會把
+    // 上次殘留的標記元素一起刪掉（例如主圖比對換了結果，上次標的那張就憑空消失）。標記收進 marks，
+    // 不論成敗都在 finally 還原
+    const marks = { strip: [], gap: [] };
+    const track = (list, key) => { for (const el of list) marks[key].push(el); return list; };
+    const restoreMarks = () => {
+      marks.strip.forEach(el => el.removeAttribute('data-jread-rw-strip'));
+      marks.gap.forEach(el => el.removeAttribute('data-jread-gap-before'));
+      marks.strip.length = 0; marks.gap.length = 0;
+    };
+    let clone;
+    try {
+    track((NS && NS.markLeadingBylineForExport)
+      ? NS.markLeadingBylineForExport(rootEl) : [], 'strip');
     // v0.8.124：標記重複的文首 hero 主圖（Readwise 用 image_url 另 render cover、
     // body 殘留同張 hero 會重複）。與 byline 共用 data-jread-rw-strip 標記。
-    const heroMarked = (NS && NS.markHeroImageForExport)
-      ? NS.markHeroImageForExport(rootEl) : [];
+    track((NS && NS.markHeroImageForExport)
+      ? NS.markHeroImageForExport(rootEl) : [], 'strip');
     // v0.8.127：標記 reader 內 display:none 的子樹（站點響應式重複版本中非當前斷點
     // 那份；使用者看不到、但 outerHTML 會序列化 → Readwise 無 CSS 全 render 出來，
     // 翻譯時造成同段中英重複 + 隱藏 byline 殘留）。必須在 clone 前標記 live（clone
     // 無 layout 量不到 computed display）。與 byline / hero 共用 data-jread-rw-strip。
-    const hiddenMarked = (NS && NS.stripHiddenForExport)
-      ? NS.stripHiddenForExport(rootEl) : [];
+    track((NS && NS.stripHiddenForExport)
+      ? NS.stripHiddenForExport(rootEl) : [], 'strip');
     // v3.26.9：疊在同一張圖上面的 out-of-flow 副本（click-to-zoom overlay）。要量
     // computed position 與 rect，在 clone 前標 live；排在 hero / 隱藏子樹之後——in-flow
     // 那張若已被剝，副本就不算重複、保留
-    const overlayMarked = NS.markOverlayImageTwinsForExport(rootEl);
+    track(NS.markOverlayImageTwinsForExport(rootEl), 'strip');
     // v3.8.9：圖說內靠站方 CSS 隔開、HTML 沒有空白的相鄰兩段字（Wired 圖說與出處）。
     // 要量 layout，在 clone 前標 live；clone 後在標記元素前補空格、還原 live
-    const gapMarked = NS.markCaptionInlineGapsForExport(rootEl);
-    const clone = rootEl.cloneNode(true);
-    gapMarked.forEach(el => el.removeAttribute('data-jread-gap-before'));
+    track(NS.markCaptionInlineGapsForExport(rootEl), 'gap');
+    clone = rootEl.cloneNode(true);
+    } finally { restoreMarks(); }
     clone.querySelectorAll('[data-jread-gap-before]').forEach((el) => {
       el.parentNode.insertBefore(el.ownerDocument.createTextNode(' '), el);
     });
     // 0. 移除文首 byline / dateline meta（Readwise metadata 已記錄作者 + 發表日期）
     //    + 重複的 hero 主圖（image_url 另 render cover）+ display:none 隱藏子樹
     clone.querySelectorAll('[data-jread-rw-strip="1"]').forEach(n => n.remove());
-    bylineMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
-    heroMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
-    hiddenMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
-    overlayMarked.forEach(el => el.removeAttribute('data-jread-rw-strip'));
     // 0.5 Shinkansen 雙語（dual）模式：只留中文譯文、移除原文（避免同段原文 + 譯文
     //     重複送進 Readwise）。在 clone 上操作、不動 live reader 的雙語顯示。
     //     未翻譯 / 非 dual 頁面為 no-op。邏輯單一資料源在 NS.collapseShinkansenDual。
