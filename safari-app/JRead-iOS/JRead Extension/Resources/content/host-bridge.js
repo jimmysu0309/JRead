@@ -96,7 +96,7 @@
   //   - profiles / customShortcuts 走既有消毒（settings-defaults 的 __JReadProfiles.sanitize、
   //     shortcut-utils 的 sanitizeTable；後者比這支晚載入，用到時才讀）
   //   - DEFAULT_SETTINGS 有的欄位：型別要跟預設值一樣（數字要是有限值；activeProfile 可為 null 或字串）
-  //   - 預設值裡沒有的兩個 runtime 欄位：floatingIcon 布林、floatingIconPos { edge, offsetY }
+  //   - 預設值裡沒有的 runtime 欄位：floatingIcon 布林
   //   不合格的那一項丟掉，其他照收
   // review 2026-12-03 F-05：消毒規則的本體搬到 settings-defaults.js 的 cleanSettingValue（匯入設定共用），
   // 這裡只多處理「本機設定」那個鍵（它不在 DEFAULT_SETTINGS、也不進匯出檔）
