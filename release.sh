@@ -89,6 +89,30 @@ if [[ -f "${LOCK}" ]]; then
   fi
 fi
 
+# ---- iOS 的 Resources 鏡像先同步再打 tag ------------------------------------
+# safari-app/…/JRead Extension/Resources/ 是 jread/ 的複本、進版控。原本只有
+# safari-app/ios-build.sh 會同步，而它在這支腳本打 tag 之後才跑——每個版本 tag 裡的
+# 鏡像都落後一版（實測 v3.28.1 tag 內鏡像的 manifest 是 3.28.0），checkout 舊 tag 直接
+# 用 Xcode build 會包到上一版的擴充（2026-12-26 review R11-01，Jimmy 裁定：鏡像仍進版控、
+# 打 tag 前先同步）。兩行指令與 ios-build.sh 第 1、1.5 步相同（forcing：
+# test/regression/review-1226-rulings.spec.js 驗兩邊的 rsync 指令一字不差）。
+# pbxproj 的版本號與 build number 仍由 ios-build.sh 在 tag 之後改（那是另一個檔）。
+IOS_RES="safari-app/JRead-iOS/JRead Extension/Resources"
+if [[ -d "${IOS_RES}" ]]; then
+  if [[ -n "$(git status --porcelain -- "${IOS_RES}")" ]]; then
+    echo "${IOS_RES} 有未 commit 變更，請先 commit 或 stash 再 release：" >&2
+    git status --short -- "${IOS_RES}"
+    exit 1
+  fi
+  rsync -a --delete jread/ "${IOS_RES}/"
+  bash safari-app/patch-safari-manifest.sh "${IOS_RES}"
+  if [[ -n "$(git status --porcelain -- "${IOS_RES}")" ]]; then
+    echo "==> iOS Resources 鏡像同步至 ${VERSION}"
+    git add -- "${IOS_RES}"
+    git commit -q -m "chore(ios): Resources 鏡像同步至 ${TAG}"
+  fi
+fi
+
 echo "==> 跑 npm test"
 npm test
 

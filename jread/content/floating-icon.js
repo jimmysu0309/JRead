@@ -1053,7 +1053,12 @@
     // v3.5.0：齒輪是 JRead 閱讀頁的選單入口，不受一般網站懸浮按鈕的開關影響
     if (GEAR) enabled = true;
     if (lastEnabled === false && enabled === true) {
-      if (SITE_FAB) { applySitePos(null); persistSitePos(); }   // v3.13.2：J 回最下方
+      // v3.28.2（review 2026-12-26 R7b-08，Jimmy 裁定）：J 的位置是每台裝置各自記，「關了再開就回預設位置」
+      // 也只該影響動手開關的那一台。floatingIcon 是同步設定，原本在這裡重設＝別台裝置收到同步的
+      // false → true 也把自己存的位置洗回最下方（而且每個開著的分頁各寫一次）。重設改由發起開關的
+      // 那一端寫（設定頁：options.js 打開時寫 floatingIconY: null），這裡只負責顯示；本機設定變了
+      // 會經 deviceChanged → refreshDeviceUi 把位置貼回去
+      if (SITE_FAB) { /* 不在這裡重設，見上 */ }
       else {
         applyPos(null);     // sanitizePos(null) → 預設左下角
         persistPos();

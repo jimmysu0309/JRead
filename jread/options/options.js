@@ -430,6 +430,12 @@ fields.forEach((id) => {
     const write = PD && PD.DEVICE_KEYS.indexOf(id) !== -1
       ? PD.writeDevice({ [id]: readFieldFromDom(id) })
       : browser.storage.sync.set({ [id]: readFieldFromDom(id) });
+    // v3.28.2（review 2026-12-26 R7b-08）：懸浮按鈕「關了再開」＝J 回預設位置（v0.8.161）。位置是這台的
+    // 本機設定，重設也只寫這台——原本由每個分頁的 content script 在收到同步變更時各自重設，
+    // 別台裝置的位置會被一起洗掉
+    if (id === 'floatingIcon' && readFieldFromDom(id) === true && PD && typeof PD.writeDevice === 'function') {
+      Promise.resolve(write).then(() => PD.writeDevice({ floatingIconY: null })).catch(() => {});
+    }
     const saved = write.then(flashSaved).catch(flashSaveError);
     // v3.13.1：AI 設定改了 → 同步到 JReader（存檔完才送，送的是 storage 裡的那份）
     if (AI_SYNC_FIELDS.indexOf(id) !== -1) Promise.resolve(saved).then(() => scheduleAiSync());
@@ -892,7 +898,9 @@ if (resetBtn) {
     // 保留使用者憑證（Readwise / 各家 AI key / Instapaper 連結）。2026-11-15 review E-08：
     // 清單讀 settings-defaults.js CREDENTIAL_SETTINGS_KEYS 單一資料源——原本手寫五行
     // delete，加第六個憑證欄位時會被回復預設洗掉
-    for (const k of window.__JReadCredentialSettingsKeys) delete payload[k];
+    // v3.28.2（review 2026-12-26 R10-01）：連「用哪個服務」的選擇一起保留（storageService／aiProvider／
+    // readwiseSummary）——只留憑證、選擇切回預設，送出入口會全部失效
+    for (const k of window.__JReadResetKeepSettingsKeys) delete payload[k];
     // v1.9.24（review E-8，Jimmy 2026-10-12 裁定「全部都清」）：設定檔清單也一起
     // 清——回復預設＝回到剛安裝的狀態，與自動啟動網域、自訂快速鍵同一政策
     //（v1.9.0–v1.9.23 以「使用者資產」豁免 profiles，保留政策不一致）。payload

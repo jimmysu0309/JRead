@@ -83,7 +83,7 @@ async function api(method, urlPath, body) {
 async function ensureDistributionCert() {
   // Keychain 已有有效 Apple Distribution → 跳過
   const identities = execFileSync('security', ['find-identity', '-v', '-p', 'codesigning'], { encoding: 'utf8' });
-  if (/Apple Distribution: Zhimin Su \(PR6NG3PH45\)/.test(identities)) {
+  if (/Apple Distribution: [^\n]*\(PR6NG3PH45\)/.test(identities)) {
     console.log('[1/4] Apple Distribution 憑證已在 Keychain，跳過');
     return;
   }
