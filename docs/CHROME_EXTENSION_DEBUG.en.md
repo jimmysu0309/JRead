@@ -235,6 +235,22 @@ Three safeguards, with `tools/watchdog.js` as the single source of truth:
 
 Layers not covered: processes blocked synchronously (timers don't fire while `spawnSync` is running, so the caller must pass its own `timeout` option and call `stop()` first), and the agent itself going in circles (the process isn't stuck but isn't making progress; that relies on the main thread checking the last-output time in the heartbeat file).
 
+## How to tell "not verified" from the output (2026-12-26)
+
+A ✅ only means "it ran and found nothing". The cases below mean "it never verified anything"; they used to print green or say nothing at all, and now each has a fixed signal:
+
+| Signal | Meaning | Tool |
+|---|---|---|
+| Final `SUMMARY: reader=on\|off toggle=ok\|fail ok=N warnings=N blocked=N` | One summary line. Exit code is 1 when `reader=off`, `toggle=fail`, or `blocked` is above 0; `warnings` is a count for a human to read | `debug-harness` |
+| `⛔` translation round translated nothing / was still running at the wait limit | This round does not count as verifying the translated page. Page rounds records fail `translate-round-not-translated` / `translate-round-not-settled`; `corpus.js capture --translate` refuses to save the snapshot | all three |
+| `⛔` no result (`no article`) | Reader mode was gone when the audit ran, so that audit verified nothing. Page rounds records fail `audit-error` | `debug-harness`, page rounds |
+| `CONTENT-KEPT AUDIT` reporting blocks outside the card or tags lost | Main content tagged before the toggle is not in the card. A high outside share (3 or more blocks and 30% or more) is review `prose-outside-card` in page rounds; lost tags are `*-tag-lost` | `debug-harness`, page rounds |
+| CONTRAST reporting "scan cap reached" or "text colour could not be parsed" | Some elements were not checked, so no ✅. Page rounds records review `contrast-truncated` / `contrast-unparsed` | `debug-harness`, page rounds |
+| `⚠️` baseline has N more fingerprints this run did not compare | Only scroll mode ran; paged and narrow baselines were not compared. Add `--variants scroll,paged,narrow` when changing the styler or paged mode | `corpus.js check` |
+| `⚠️` page indicator shows page M at screenshot N | The page-flip key was swallowed; the per-page screenshot is not the page you expected | `debug-harness --paged`, `webkit-paged-probe` |
+
+When the byline line of `CONTENT-KEPT AUDIT` reports "missing", read the next line first: if the unified meta line (since v3.9.0) is present, the site's own byline being replaced by it is expected.
+
 ## Prerequisites
 
 1. **Node.js** ≥ 18 (required by Playwright)

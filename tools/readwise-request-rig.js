@@ -253,4 +253,12 @@ require(path.join(__dirname, 'watchdog.js')).install({ name: 'readwise-request-r
   await ctx.close();
   srv.close();
   try { fs.rmSync(profile, { recursive: true, force: true }); } catch (_) { /* 留著無妨 */ }
+  // 2026-12-26 review R11b-10：有任何一格丟錯就 exit 非 0。原本每格的例外記成 row.error 後繼續、全部逾時也 exit 0；
+  // 兩版各跑一次再比對時，兩邊都是空的 requests 會被讀成「行為相同」
+  const failed = results.filter((r) => r.error);
+  if (failed.length) {
+    console.log(`\n⛔ ${failed.length}/${results.length} 格沒跑成功（這幾格的 requests 是空的，不可拿來比對）：`);
+    for (const r of failed) console.log(`   ${[r.cell, r.mode, r.round].filter((x) => x !== undefined).join(' / ')}：${r.error}`);
+    process.exitCode = 1;
+  }
 })().catch((e) => { console.error('rig 失敗', e); process.exit(1); });

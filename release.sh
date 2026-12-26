@@ -29,6 +29,15 @@ cd "$(dirname "$0")"
 VERSION="$(node -p "require('./jread/manifest.json').version")"
 TAG="v${VERSION}"
 
+# 2026-12-26 review R11-02：只從 main 發版。腳本後面推的是「目前分支」，在別的分支（或 detached HEAD）上跑
+# 會把 tag 打在不在 main 上的 commit、Actions 照樣建 Release。RELEASE_BRANCH 可覆寫（測試用）
+RELEASE_BRANCH="${RELEASE_BRANCH:-main}"
+CUR_BRANCH="$(git symbolic-ref --short -q HEAD || true)"
+if [[ "${CUR_BRANCH}" != "${RELEASE_BRANCH}" ]]; then
+  echo "目前在 ${CUR_BRANCH:-（detached HEAD）}，不是 ${RELEASE_BRANCH}——只從 ${RELEASE_BRANCH} 發版，中止" >&2
+  exit 1
+fi
+
 # ---- landing page 版本號自動同步 -------------------------------------------
 # docs/index.html 四顆下載鈕各印一次版本號。它不在 CLAUDE.md 硬規則 1 的 6 檔
 # 同步清單裡、也沒有 forcing spec，實際下場是從 v1.6.1 一路 stale 到 v1.7.37
@@ -189,13 +198,16 @@ else
 fi
 
 if [[ "${SKIP_PUSH:-0}" = "1" ]]; then
-  echo "==> SKIP_PUSH=1，跳過 push。如要推送：git push && git push --tags"
+  echo "==> SKIP_PUSH=1，跳過 push。如要推送：git push --atomic origin HEAD refs/tags/${TAG}"
   exit 0
 fi
 
-echo "==> 推送 commits + tags 到 origin"
-git push
-git push --tags
+# 2026-12-26 review R11-02：只推目前分支與這一版的 tag，而且一次推完。
+#   - 舊寫法 `git push --tags` 會把本機所有還沒推的 tag 一起推出去（例如某次 SKIP_PUSH=1 試跑留下、後來作廢的
+#     tag），任何 v* tag 都會觸發 Actions 建 Release
+#   - 兩次 push 不是原子操作：commit 推上去、tag 沒推成功時，main 已經是新版卻沒有 Release
+echo "==> 推送 commits + ${TAG} 到 origin"
+git push --atomic origin HEAD "refs/tags/${TAG}"
 
 # 推完核對遠端 tag：本機 tag 對、遠端卻留著舊的（之前推過同名 tag）時，
 # git push --tags 只會印 rejected、不會失敗在這裡看得到的地方

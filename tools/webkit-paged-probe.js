@@ -55,6 +55,7 @@
 const path = require('path');
 const fs = require('fs');
 const pw = require(path.join(__dirname, '..', 'node_modules', 'playwright'));
+const audits = require(path.join(__dirname, 'audit-lib.js'));
 
 const argv = process.argv.slice(2);
 const argOf = (name, dflt) => {
@@ -94,6 +95,19 @@ const LABEL = argOf('--label', CORPUS_ID ? CORPUS_ID : (HTML_FILE ? path.basenam
   .replace(/[^a-zA-Z0-9_.-]+/g, '_'));
 
 const SETTINGS = { pagedMode: true };
+// 一個視窗的結果裡「沒驗到」的訊號（純函式，spec 直接呼叫）。閱讀模式沒進與載入錯誤由呼叫端另外判
+function viewportProblems(fp, settings) {
+  const out = [];
+  if (!fp || !fp.active) return out;
+  const toggled = fp.meta && fp.meta.toggled;
+  if (toggled && toggled.error) out.push(`切換閱讀模式沒有正常完成（${toggled.error}），量到的可能是套到一半的版面`);
+  if (settings && settings.pagedMode && !(fp.pages > 0)) out.push('設定是翻頁模式，但讀不到頁數（翻頁沒生效或頁碼指示器不在）');
+  if (fp.after && fp.after.error) out.push(`--after 模組丟錯（${fp.after.error}）`);
+  if (Array.isArray(fp.fonts) && fp.fonts.length === 0) out.push('沒有任何字型載入完成，字寬／斷行類的數字不可信');
+  const mm = fp.shots && fp.shots.flipMismatch;
+  if (mm && mm.length) out.push(`逐頁截圖有 ${mm.length} 張頁碼對不上（翻頁鍵沒生效），截圖不可信`);
+  return out;
+}
 argv.forEach((a, i) => {
   if (a !== '--set' || !argv[i + 1]) return;
   const kv = argv[i + 1];
@@ -385,14 +399,15 @@ async function runViewport(browser, vp) {
   if (gotoError) fp.meta.gotoError = gotoError;
 
   if (!NO_SHOTS && fp.active) {
-    const n = Math.min(fp.pages || 1, MAX_SHOT_PAGES);
-    for (let i = 1; i <= n; i++) {
-      await page.screenshot({ path: path.join(OUT_DIR, `${tag}-page-${String(i).padStart(2, '0')}.png`) });
-      if (i < n) { await page.keyboard.press('ArrowRight'); await sleep(450); }
+    // 2026-12-26 review R11b-09：翻頁截圖改用 audit-lib 那一份（PageDown 翻頁、每張核對頁碼指示器）。原本這裡
+    // 自己一份迴圈、按的是 ArrowRight——右到左頁面的 → 是上一頁，N 張全拍到第 1 頁；同一件事兩份實作已經 drift
+    if (SETTINGS.pagedMode && (fp.pages || 0) > 1) {
+      const shots = await audits.takePageFlipScreenshots(page, { dir: OUT_DIR, prefix: tag, maxPages: MAX_SHOT_PAGES });
+      fp.shots = { count: shots.length, flipMismatch: shots.flipMismatch || [], noIndicator: !!shots.noIndicator };
+    } else {
+      await page.screenshot({ path: path.join(OUT_DIR, `${tag}-page-01.png`) });
+      fp.shots = { count: 1, flipMismatch: [], noIndicator: false };
     }
-    if ((fp.pages || 1) > MAX_SHOT_PAGES) console.log(`[${tag}] ⚠️ 共 ${fp.pages} 頁，只截前 ${MAX_SHOT_PAGES} 頁`);
-    if (n > 1) await page.keyboard.press('Home');
-    await sleep(300);
   }
   if (AFTER_MODULE && fp.active) {
     const toggle = () => page.evaluate(() => window.__pagedProbeToggle());
@@ -434,6 +449,8 @@ require(path.join(__dirname, 'watchdog.js')).install({ name: 'webkit-paged-probe
         if (fp && fp.meta && fp.meta.gotoError) problems.push(`${tag}：頁面載入出錯（${fp.meta.gotoError}），數字可能是半載入的頁`);
         // 閱讀模式沒進＝這個視窗沒有量到任何翻頁結果（JSON 仍會寫出，方便看 active:false 與 pageErrors）
         if (fp && !fp.active) problems.push(`${tag}：閱讀模式沒進，沒有量到東西`);
+        // 2026-12-26 review R11b-10：下面四種原本都 exit 0
+        for (const p of viewportProblems(fp, SETTINGS)) problems.push(`${tag}：${p}`);
       } catch (e) {
         const msg = String(e && e.message || e).split('\n')[0];
         console.log(`[${tag}] 失敗：${msg}`);

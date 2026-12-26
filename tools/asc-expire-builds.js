@@ -135,7 +135,12 @@ function pickKeepIds(list, keepBuild) {
   if (keepBuild === 'none') return { keepIds: new Set() };
   if (keepBuild) {
     const keepIds = new Set(list.filter((b) => b.build === keepBuild).map((b) => b.id));
-    return keepIds.size ? { keepIds } : { keepIds, warn: `指定保留的 KEEP_BUILD=${keepBuild} 不在未過期清單中——將過期全部。` };
+    // 2026-12-26 review R11b-11：找不到指定的 build 原本只回 warn、接著把全部過期（expired 不可復原）——
+    // 打錯一碼（或把行銷版號當 build 號填）就連最新的可用 build 一起過期。意圖明明是「保留一個」，
+    // 所以找不到就拒絕執行；要全部過期只有 KEEP_BUILD=none 這一條明確的路
+    if (keepIds.size) return { keepIds };
+    const have = list.map((b) => b.build).join('、') || '（無）';
+    return { keepIds, error: `指定保留的 KEEP_BUILD=${keepBuild} 不在未過期清單中，不執行過期。現有的 build 號：${have}。確定要全部過期請用 KEEP_BUILD=none` };
   }
   const i = list.findIndex((b) => b.state === 'VALID');
   if (i < 0) return { keepIds: new Set(), error: '未過期的 build 裡沒有任何一個處理完成（VALID），不執行過期。等 App Store Connect 處理完再跑；確定要全部過期請用 KEEP_BUILD=none' };

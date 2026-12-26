@@ -380,7 +380,19 @@ function compareDirs(baseDir, curDir, only) {
     counts[d.level]++;
     rows.push({ file: f, level: d.level, lines: d.lines, cur });
   }
-  return { rows, counts, total: curFiles.length };
+  // 2026-12-26 review R11-05：基準有、這輪沒跑的指紋（預設只跑 scroll，基準裡的 paged / narrow 一份都不會被比到；
+  // 原本結尾只印「共 N 頁：相同 N」，完全沒提另外三分之二沒比）。只算符合 --only 的
+  const curSet = new Set(curFiles);
+  const missing = list(baseDir).filter((n) => matchOnly(fileId(n), only) && !curSet.has(n)).sort();
+  return { rows, counts, total: curFiles.length, missing };
+}
+// 「這輪沒比」的說明行；沒有就回 null。按模式（檔名 <id>.<模式>.json）分組計數
+function describeMissing(missing) {
+  if (!missing || !missing.length) return null;
+  const by = {};
+  for (const f of missing) { const m = /\.([a-z]+)\.json$/.exec(f); const v = m ? m[1] : '?'; by[v] = (by[v] || 0) + 1; }
+  const parts = Object.keys(by).sort().map((v) => `${v} ${by[v]}`).join('、');
+  return `⚠️ 基準另有 ${missing.length} 份這輪沒比（${parts}）——改 styler／paged 要加 --variants scroll,paged,narrow`;
 }
 
 function formatReport(result, opts) {
@@ -401,6 +413,8 @@ function formatReport(result, opts) {
   out.push('\n==============================');
   const nInactive = result.rows.filter(newInactive).length;
   out.push(`共 ${result.total} 頁：相同 ${c.same}｜壞掉 ${c.broken}｜內容變了 ${c.content}｜只有版面變 ${c.layout}｜新頁面 ${c.new}${nInactive ? `（其中 ${nInactive} 頁閱讀模式沒進）` : ''}`);
+  const miss = describeMissing(result.missing);
+  if (miss) out.push(miss);
   if (opts && opts.styleChanged) out.push('（注入的樣式表內容有變——改過 styler 屬正常，僅供參考）');
   out.push('==============================');
   return out.join('\n');
@@ -747,7 +761,9 @@ async function captureOne(ctx, url, opts) {
       const trReport = {};
       translatedEls = await audits.triggerShinkansenTranslate(page, { log: (m) => console.log('    ' + m), report: trReport });
       translateEngine = trReport.engine || null;
-      if (!translatedEls) throw new Error('翻譯沒有生效（翻譯元素數 0）');
+      // 2026-12-26 review R11-04：翻到一半就被放行的頁面不可存成「翻譯後快照」
+      const trProblem = audits.translateRoundProblem(translatedEls, trReport);
+      if (trProblem) throw new Error(translatedEls ? `翻譯沒有翻完，不存快照（${trProblem}）` : '翻譯沒有生效（翻譯元素數 0）');
       await page.evaluate(() => window.scrollTo(0, 0));
       await sleep(500);
     }
@@ -1139,7 +1155,7 @@ async function main() {
   }
 }
 
-module.exports = { pageId, parseArgs, parseSitesMd, lcsPairs, diffFingerprint, compareDirs, formatReport, pageFingerprint, pageSerialize, VARIANTS, describeNew, codeHash, pickAcceptable, readRuns, recordRuns, RUNS_FILE };
+module.exports = { pageId, parseArgs, parseSitesMd, lcsPairs, diffFingerprint, compareDirs, describeMissing, formatReport, pageFingerprint, pageSerialize, VARIANTS, describeNew, codeHash, pickAcceptable, readRuns, recordRuns, RUNS_FILE };
 
 if (require.main === module) {
   main().then((rc) => process.exit(rc || 0)).catch((e) => { console.error('ERR:', e && e.stack || e); process.exit(1); });

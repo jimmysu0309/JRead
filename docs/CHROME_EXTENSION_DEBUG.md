@@ -233,6 +233,22 @@ forcing function：`test/regression/tools-corpus.spec.js`（比對邏輯的分�
 
 不涵蓋的層次：同步阻塞中的行程（`spawnSync` 進行時 timer 不跑，呼叫端要自己給 `timeout` 選項並先 `stop()`）、agent 本身繞圈（行程沒卡但沒進展，要靠主線巡查心跳檔的最後輸出時間）。
 
+## 「沒驗到」怎麼從輸出看出來（2026-12-26）
+
+工具印 ✅ 只代表「跑到了、沒抓到問題」。下面幾種是「根本沒驗到」，以前會被印成綠燈或完全沒提，現在各有固定的訊號：
+
+| 訊號 | 意思 | 哪支工具 |
+|---|---|---|
+| 結尾 `SUMMARY: reader=on\|off toggle=ok\|fail ok=N warnings=N blocked=N` | 一行彙總。`reader=off`、`toggle=fail` 或 `blocked` 大於 0 時 exit code 是 1；`warnings` 只計數、要人看 | `debug-harness` |
+| `⛔ 翻譯輪沒翻到任何元素` / `⛔ 翻譯等到上限還沒結束` | 這一輪不算驗過翻譯後。page rounds 記 fail `translate-round-not-translated` / `translate-round-not-settled`；語料庫 `capture --translate` 直接不存快照 | 三支都有 |
+| `⛔ 沒有結果（no article）` | 量的當下閱讀模式已經不在了，那一段 audit 沒驗到。page rounds 記 fail `audit-error` | `debug-harness`、page rounds |
+| `CONTENT-KEPT AUDIT` 的「卡片外 N」「標記不見 N」 | toggle 前標的主文內容沒在卡片裡。卡片外比例偏高（≥ 3 塊且 ≥ 30%）page rounds 記 review `prose-outside-card`；標記不見記 `*-tag-lost` | `debug-harness`、page rounds |
+| CONTRAST 的「只掃到上限」「文字色解析不了」 | 有元素沒驗到，不印 ✅。page rounds 記 review `contrast-truncated` / `contrast-unparsed` | `debug-harness`、page rounds |
+| `⚠️ 基準另有 N 份這輪沒比（narrow x、paged y…）` | 只跑了捲動模式，翻頁與窄版的基準沒比。改 styler / paged 要加 `--variants scroll,paged,narrow` | `corpus.js check` |
+| `⚠️ …第 N 張截圖時頁碼指示器是第 M 頁` | 翻頁鍵被吃掉，逐頁截圖拍到的不是預期那一頁 | `debug-harness --paged`、`webkit-paged-probe` |
+
+`CONTENT-KEPT AUDIT` 的 byline 一行報「缺失」時先看下一行：統一作者列（v3.9.0 起）在的話，站方作者列被它取代屬正常。
+
 ## 必要條件
 
 1. **Node.js** ≥ 18（Playwright 需要）

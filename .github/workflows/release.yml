@@ -20,6 +20,16 @@ jobs:
           echo "VERSION=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           echo "VERSION_NUM=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
 
+      - name: Check tag matches manifest version
+        run: |
+          # 2026-12-26 review R11-03：三個 zip 的檔名取自 tag、web core 的檔名取自 manifest。兩者不一致時
+          #（手動打的 tag、落單的舊 tag）Release 會建立成功但少一個檔、檔名版號與內容版號也對不上——在這裡就擋下
+          MANIFEST_VERSION="$(jq -r .version jread/manifest.json)"
+          if [ "${MANIFEST_VERSION}" != "${{ steps.version.outputs.VERSION_NUM }}" ]; then
+            echo "tag ${{ steps.version.outputs.VERSION }} 與 jread/manifest.json 的版號 ${MANIFEST_VERSION} 不一致" >&2
+            exit 1
+          fi
+
       - name: Zip jread folder (Chrome)
         run: |
           # 排除金鑰檔與 .DS_Store 是保險：CI 的 checkout 本來就沒有這兩種檔（金鑰檔 gitignored）
@@ -73,6 +83,8 @@ jobs:
             jread-firefox-${{ steps.version.outputs.VERSION }}-source.zip
             jread-web-core-${{ steps.version.outputs.VERSION_NUM }}.zip
           generate_release_notes: true
+          # 清單裡任何一個檔找不到就失敗（預設只是略過，Release 會少檔而沒有紅燈）
+          fail_on_unmatched_files: true
           # GitHub 預設「建立時間最新 = Latest」會被補建舊 tag 偷走 Latest 標籤。
           # legacy 改用 semver：highest version 才是 Latest，與補建順序無關。
           make_latest: "legacy"

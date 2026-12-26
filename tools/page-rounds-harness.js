@@ -55,6 +55,15 @@ const crypto = require('crypto');
 const os = require('os');
 
 const audits = require(path.join(__dirname, 'audit-lib.js'));
+// 對比 audit 沒有 < 3:1 時要印的那一行（2026-12-26 review R11b-05）：沒掃完或有顏色解析不了時不可印成綠燈
+function contrastOkLine(label, c) {
+  const notes = [];
+  if (c.truncated) notes.push(`只掃到上限 ${c.scanned} 項，後面的沒驗到`);
+  if (c.unparsed > 0) notes.push(`${c.unparsed} 個元素的文字色解析不了、沒驗到`);
+  return notes.length
+    ? `  ⚠️  contrast (${label}): 掃到的範圍內無 < 3:1，但${notes.join('；')}`
+    : `  ✅ contrast (${label}): 無 < 3:1（掃描 ${c.scanned} 項）`;
+}
 const { NOISE_KEYWORD_TIERS } = audits;
 
 const PROJECT_ROOT = path.join(__dirname, '..');
@@ -333,7 +342,9 @@ async function setZoom(page, z) {
   if (TRANSLATE_FIRST) {
     console.log('\n===== SHINKANSEN TRANSLATE-FIRST（toggle 前翻譯） =====');
     await setZoom(page, 1);
-    audit.translatedEls = await audits.triggerShinkansenTranslate(page);
+    // 2026-12-26 review R11-04：report.settled＝有沒有等到翻完（等到上限還在翻時元素數已大於 0，光看數字分不出來）
+    audit.translateReport = {};
+    audit.translatedEls = await audits.triggerShinkansenTranslate(page, { report: audit.translateReport });
     await setZoom(page, 0.5);
   }
 
@@ -387,7 +398,9 @@ async function setZoom(page, z) {
   audit.residual.initial = await audits.runResidualText(page, NOISE_KEYWORD_TIERS);
   audit.gaps.initial = await audits.runGapAudit(page);
 
-  if (audit.residual.initial.warnings.length > 0) {
+  if (audit.residual.initial.error) {
+    console.log(`  ⛔ residual: 沒有結果（${audit.residual.initial.error}）`);
+  } else if (audit.residual.initial.warnings.length > 0) {
     console.log(`  ⚠️  residual warnings: ${audit.residual.initial.warnings.length}（strict ${audit.residual.initial.strictCount}）`);
     for (const w of audit.residual.initial.warnings.slice(0, 5)) {
       console.log(`    [${w.severity}] ${w.tag} "${w.text}" [${w.hitKeywords.join(', ')}]`);
@@ -399,7 +412,9 @@ async function setZoom(page, z) {
   // 連結 / 按鈕殘留（C1）——debug-harness 一直有、page rounds 漏接的訊號層
   // （share/social class、社群 href、icon button 文字）。低精度 → review 信號
   audit.links = await audits.runResidualLinks(page, NOISE_KEYWORD_TIERS);
-  if (audit.links.warnings.length > 0) {
+  if (audit.links.error) {
+    console.log(`  ⛔ links/buttons: 沒有結果（${audit.links.error}）`);
+  } else if (audit.links.warnings.length > 0) {
     console.log(`  ⚠️  links/buttons 可疑: ${audit.links.warnings.length}`);
     for (const w of audit.links.warnings.slice(0, 5)) {
       console.log(`    ${w.tag} "${w.text}" cls="${w.cls.slice(0, 30)}" href="${w.href}"`);
@@ -443,7 +458,7 @@ async function setZoom(page, z) {
       console.log(`    ${w.ratio}:1 ${w.tag} fg=${w.color} bg=${w.bg} "${w.text}"`);
     }
   } else {
-    console.log(`  ✅ contrast (light): 無 < 3:1（掃描 ${audit.contrast.light.scanned} 項）`);
+    console.log(contrastOkLine('light', audit.contrast.light));
   }
 
   // ---- 7b. Overflow audit（水平溢出）----
@@ -494,33 +509,21 @@ async function setZoom(page, z) {
   }
 
   // 內文掉圖 audit（toggle 後 collect；tag 已在 toggle 前做）
+  // 2026-12-26 review R11b-02：三支「標記→比對」的列印與 review 訊號改由 audit-lib.judgeTagAudits 統一判讀
+  //（卡片外、標記不見都要報；原本只印「全保留」）。這裡先各自 collect、逐筆列出被藏的，摘要行在 byline 之後一起印
   if (taggedFigures > 0) {
     audit.droppedFigures = await audits.runDroppedFigureAudit(page);
-    if (audit.droppedFigures.dropped.length > 0) {
-      console.log(`  ⚠️  內文掉圖: ${audit.droppedFigures.dropped.length}/${audit.droppedFigures.tagged}（cleaner 誤殺嫌疑）`);
-      for (const d of audit.droppedFigures.dropped) {
-        console.log(`    DROPPED: "${d.alt}" ${d.src?.slice(0, 70)}`);
-      }
-    } else {
-      console.log(`  ✅ 內文掉圖: ${audit.droppedFigures.tagged} 張內容圖全保留`);
+    for (const d of (audit.droppedFigures.dropped || [])) {
+      console.log(`    DROPPED: "${d.alt}" ${d.src?.slice(0, 70)}`);
     }
-  } else {
-    console.log('  ℹ️  內文掉圖: 原頁無內容圖候選');
   }
 
   // 誤殺長段落（A，high-precision → fail）：cleaner 把 article 內可見長散文藏掉
   if (taggedProse > 0) {
     audit.droppedProse = await audits.runDroppedProseAudit(page);
-    if (audit.droppedProse.dropped.length > 0) {
-      console.log(`  ⚠️  誤殺長段落: ${audit.droppedProse.dropped.length}/${audit.droppedProse.tagged}（cleaner 吃掉主文散文）`);
-      for (const d of audit.droppedProse.dropped) {
-        console.log(`    DROPPED-PROSE <${d.tag}> "${d.text}"`);
-      }
-    } else {
-      console.log(`  ✅ 長段落: ${audit.droppedProse.tagged} 塊主文散文全保留`);
+    for (const d of (audit.droppedProse.dropped || [])) {
+      console.log(`    DROPPED-PROSE <${d.tag}> "${d.text}"`);
     }
-  } else {
-    console.log('  ℹ️  長段落: 原頁無長散文候選');
   }
 
   // 標題進 reader card（B，review-tier）：article 標題文字要出現在 reader 可見內容
@@ -536,17 +539,11 @@ async function setZoom(page, z) {
   }
 
   // Byline（作者+日期）進 reader card（B，review-tier）：masthead carrier 要存活
-  if (taggedByline.tagged > 0) {
-    audit.bylinePresence = await audits.runDroppedBylineAudit(page);
-    if (audit.bylinePresence.missing) {
-      const lost = [audit.bylinePresence.authorDropped && '作者', audit.bylinePresence.dateDropped && '日期'].filter(Boolean).join('+');
-      console.log(`  ⚠️  byline 缺失: ${lost}被 cleaner 整塊砍（masthead carrier 全 hide）`);
-    } else {
-      console.log(`  ✅ byline: 作者/日期 carrier 存活（author ${audit.bylinePresence.author.dropped}/${audit.bylinePresence.author.tagged} hide, date ${audit.bylinePresence.date.dropped}/${audit.bylinePresence.date.tagged} hide）`);
-    }
-  } else {
-    console.log('  ℹ️  byline: 無 JSON-LD/meta 作者+日期基準或無 masthead 錨，跳過');
-  }
+  if (taggedByline.tagged > 0) audit.bylinePresence = await audits.runDroppedBylineAudit(page);
+  audit.tagJudge = audits.judgeTagAudits(
+    { prose: taggedProse, figures: taggedFigures, byline: taggedByline },
+    { prose: audit.droppedProse || null, figures: audit.droppedFigures || null, byline: audit.bylinePresence || null });
+  for (const l of audit.tagJudge.lines) console.log(l);
 
   audit.narrowText = await audits.runNarrowTextAudit(page);
   if (audit.narrowText.narrow) {
@@ -604,7 +601,9 @@ async function setZoom(page, z) {
   audit.residual.delayed = await audits.runResidualText(page, NOISE_KEYWORD_TIERS);
   audit.gaps.delayed = await audits.runGapAudit(page);
 
-  if (audit.residual.delayed.warnings.length > 0) {
+  if (audit.residual.delayed.error) {
+    console.log(`  ⛔ delayed residual: 沒有結果（${audit.residual.delayed.error}）`);
+  } else if (audit.residual.delayed.warnings.length > 0) {
     console.log(`  ⚠️  delayed residual warnings: ${audit.residual.delayed.warnings.length}（strict ${audit.residual.delayed.strictCount}）`);
     for (const w of audit.residual.delayed.warnings.slice(0, 5)) {
       console.log(`    [${w.severity}] ${w.tag} "${w.text}" [${w.hitKeywords.join(', ')}]`);
@@ -666,7 +665,7 @@ async function setZoom(page, z) {
         console.log(`    ${w.ratio}:1 ${w.tag} fg=${w.color} bg=${w.bg} "${w.text}"`);
       }
     } else {
-      console.log(`  ✅ contrast (dark): 無 < 3:1（掃描 ${audit.contrast.dark.scanned} 項）`);
+      console.log(contrastOkLine('dark', audit.contrast.dark));
     }
   }
 
@@ -726,6 +725,21 @@ async function setZoom(page, z) {
     console.log(`  ⚠️  ${audit.gaps.delayed.coverageWarning}`);
     review.push(`gap-unchecked ${Math.round(audit.gaps.delayed.uncheckedRatio * 100)}%`);
   }
+  // 2026-12-26 review R11b-04：任何一支 audit 回 error（多半是量的當下閱讀模式已經不在了）＝那一段沒驗到。
+  // 原本帶著 narrow:false 這類預設值當成通過。高精度訊號 → fail
+  const auditErrors = audits.findAuditErrors(audit);
+  if (auditErrors.length) {
+    console.log(`  ⛔ ${auditErrors.length} 支 audit 沒有結果（閱讀模式中途掉了？）：${auditErrors.join('；')}`);
+    fail.push(`audit-error x${auditErrors.length}`);
+  }
+  // R11b-02：卡片外比例偏高、標記不見（review-tier，留言沒被濾掉會誤報所以不放 fail）
+  for (const r of (audit.tagJudge?.review || [])) review.push(r);
+  // R11b-05：對比 audit 沒掃完或有顏色解析不了＝有元素沒驗到
+  for (const k of ['light', 'dark']) {
+    const c = audit.contrast?.[k];
+    if (c?.truncated) review.push(`contrast-truncated(${k})`);
+    if (c?.unparsed > 0) review.push(`contrast-unparsed(${k})x${c.unparsed}`);
+  }
   if (audit.contrast?.light?.warnings?.length > 0) fail.push(`contrast(light)x${audit.contrast.light.warnings.length}`);
   if (audit.contrast?.dark?.warnings?.length > 0) fail.push(`contrast(dark)x${audit.contrast.dark.warnings.length}`);
   if (!audit.theme?.dark?.applied) fail.push('dark-theme-not-applied');
@@ -754,6 +768,8 @@ async function setZoom(page, z) {
   // 翻譯輪卻沒翻到東西 = 這一輪根本沒驗到翻譯後 DOM，必須當高精度信號報出來
   // （靜默放行等於拿原文輪冒充翻譯驗收）
   if (TRANSLATE_FIRST && !audit.translatedEls) fail.push('translate-round-not-translated');
+  // R11-04：翻到一半就被放行（等到上限還在翻）同樣是沒驗到
+  else if (TRANSLATE_FIRST && audits.translateRoundProblem(audit.translatedEls, audit.translateReport)) fail.push('translate-round-not-settled');
 
   const myVerdict = fail.length > 0 ? 'failed' : (review.length > 0 ? 'review' : 'pass');
   finalize(myVerdict);

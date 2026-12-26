@@ -116,7 +116,29 @@ if (KEEP || LOGIN) watchdog.stop();
 
 // Shinkansen 翻譯觸發：實作住 audit-lib.js（與 page-rounds-harness 共用單一
 // 資料源，2026-08-07 抽出——原本兩支各一份必然 drift）。
-const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(page);
+// 2026-12-26 review R11b-01 / R11-04：翻譯輪的回傳值要看。原本兩個呼叫點都是裸 await——沒翻到（bridge 沒回應、
+// 限流）或等到上限還在翻時，後面的 RESIDUAL／GAP／CONTRAST 照跑、照印 ✅，等於拿原文輪冒充翻譯驗收
+const triggerShinkansenTranslate = async (page) => {
+  const report = {};
+  const n = await audits.triggerShinkansenTranslate(page, { report });
+  const problem = audits.translateRoundProblem(n, report);
+  if (problem) { console.log(`⛔ ${problem}`); process.exitCode = 1; }
+  return n;
+};
+
+// 結尾彙總用（R11b-10）：數各段印出的 ✅／⚠️／⛔。背景跑＋只看 exit code 時，原本不論結果都是 0、
+// 也沒有彙總行——有 ⛔（沒驗到）就讓 exit code 非 0；⚠️ 只計數不影響 exit code（要人看）
+const tally = { ok: 0, warn: 0, blocked: 0 };
+{
+  const rawLog = console.log.bind(console);
+  console.log = (...a) => {
+    const s = a.map((x) => (typeof x === 'string' ? x : '')).join(' ');
+    if (s.includes('⛔')) tally.blocked++;
+    else if (s.includes('⚠️')) tally.warn++;
+    else if (s.includes('✅')) tally.ok++;
+    rawLog(...a);
+  };
+}
 
 (async () => {
   if (FRESH) fs.rmSync(PROFILE_DIR, { recursive: true, force: true });
@@ -281,6 +303,16 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
   // 預期從頁首掃起）。位置記憶功能本身的驗證走獨立 probe，不靠本 harness。
   await sw.evaluate(() => chrome.storage.local.remove('readingPositions'));
 
+  // 2026-12-26 review R11b-03：「主文被誤藏」那一層的標記（長散文、內文圖、標題、byline）。原本只有 page rounds
+  // 有這層——新加的 cleaner 規則把主文段落或作者列藏掉時，這支的 residual 反而更乾淨、全部 ✅。
+  // 標記必須在 toggle **與翻譯**之前打，之後靠元素身份比對（函式都在 audit-lib，判讀與 page rounds 同一份）
+  const contentTags = {
+    figures: await audits.tagOriginalContentFigures(page),
+    prose: await audits.tagOriginalLongProse(page),
+    title: await audits.tagOriginalTitle(page),
+    byline: await audits.tagOriginalByline(page)
+  };
+
   // --translate-first：toggle JRead 之前先翻譯（對應 Jimmy 實機 Safari 順序）。
   // 翻譯完成後下面的 toggle + 所有 audit 都跑在「翻譯後 DOM」上。
   if (TRANSLATE_FIRST) {
@@ -298,6 +330,7 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
     }
   }, tabId);
   console.log('toggle:', toggle);
+  if (!toggle || !toggle.ok) console.log(`⛔ 切換閱讀模式的訊息沒送成功（${(toggle && toggle.err) || 'tabId 不明'}）——以下不是閱讀模式的結果`);
 
   await sleep(1200);
 
@@ -405,7 +438,7 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
   }
 
   if (!state.articleFound) {
-    console.log('reader mode not active — saving screenshot for inspection');
+    console.log('⛔ 閱讀模式沒進（reader mode not active）——沒有任何 audit 跑到，只留截圖供檢查');
   } else {
     // 若有 JREAD_FIND 環境變數，scroll 到文字命中該關鍵字的第一個元素附近
     const findTarget = process.env.JREAD_FIND;
@@ -426,32 +459,8 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
     }, findTarget);
     await sleep(400);
 
-    // gap 診斷：相鄰區塊元素間的實際垂直距離 > 40px 視為「可疑留白」
-    const gaps = await page.evaluate(() => {
-      const art = document.querySelector('[data-jread-active="1"]');
-      if (!art) return [];
-      const sel = 'p, h1, h2, h3, h4, h5, h6, figure, blockquote, ul, ol, pre, img, picture, video';
-      const items = [];
-      for (const el of art.querySelectorAll(sel)) {
-        if (el.dataset.jreadHidden === '1') continue;
-        if (items.length && items[items.length - 1].el.contains(el)) continue;
-        const r = el.getBoundingClientRect();
-        if (r.height < 5) continue;
-        items.push({ el, tag: el.tagName, top: r.top, bottom: r.top + r.height, text: (el.textContent || '').trim().slice(0, 30) });
-      }
-      const out = [];
-      for (let i = 1; i < items.length; i++) {
-        const g = items[i].top - items[i - 1].bottom;
-        if (g > 40) {
-          out.push({ gap: Math.round(g),
-            prev: `${items[i-1].tag} "${items[i-1].text}" bot=${Math.round(items[i-1].bottom)}`,
-            next: `${items[i].tag} "${items[i].text}" top=${Math.round(items[i].top)}` });
-        }
-        if (out.length >= 8) break;
-      }
-      return out;
-    });
-    console.log('gaps:', JSON.stringify(gaps, null, 2));
+    // （2026-12-26 review R11b-03：這裡原本有一份自己的 40px gap 掃描，與下面的 GAP AUDIT（audit-lib auditGap）
+    //  是同一份事實的第二份實作，拿掉；要看相鄰區塊的間距看 GAP AUDIT）
 
     // ---- Residual audit：列出 reader card 內所有可見 heading + 連結的文字 ----
     // 這是 forcing function：cleaner rule 跑完若仍有雜訊可見，這裡一定報
@@ -461,6 +470,8 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
 
     function printAudit(label, r) {
       console.log(`\n===== RESIDUAL AUDIT (${label}) =====`);
+      // R11b-04：audit 回 { error }（量的當下閱讀模式已經不在了）原本落到下面的 else、印成 ✅
+      if (r.error) { console.log(`⛔ 沒有結果（${r.error}）——這一段沒驗到`); console.log('==========================\n'); return; }
       console.log(`reader card 內 visible heading/a/button 總數: ${r.total}`);
       if (r.warnings && r.warnings.length > 0) {
         console.log(`\n⚠️  殘留雜訊 ${r.warnings.length} 項（cleaner rule 漏網）：`);
@@ -480,6 +491,38 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
       console.log('==========================\n');
     }
     printAudit('initial, 1.2s post-toggle', residual);
+
+    // ---- CONTENT-KEPT AUDIT（R11b-03）：toggle 前標的主文內容還在不在 ----
+    // 驗：長散文／內文圖有沒有被藏、有沒有落在卡片外、標記有沒有不見；標題與 byline carrier 有沒有存活。
+    // 不驗：沒被標到的內容（短段落、清單）、畫面上的排版——那是截圖與語料庫比對的範圍
+    {
+      console.log('\n===== CONTENT-KEPT AUDIT =====');
+      const after = {
+        prose: contentTags.prose > 0 ? await audits.runDroppedProseAudit(page) : null,
+        figures: contentTags.figures > 0 ? await audits.runDroppedFigureAudit(page) : null,
+        byline: contentTags.byline.tagged > 0 ? await audits.runDroppedBylineAudit(page) : null
+      };
+      for (const d of ((after.prose && after.prose.dropped) || [])) console.log(`    DROPPED-PROSE <${d.tag}> "${d.text}"`);
+      for (const d of ((after.figures && after.figures.dropped) || [])) console.log(`    DROPPED: "${d.alt}" ${(d.src || '').slice(0, 70)}`);
+      const judged = audits.judgeTagAudits(contentTags, after);
+      for (const l of judged.lines) console.log(l);
+      // v3.9.0 起站方作者列由統一作者列（[data-jread-meta-line]）取代——byline carrier 全被藏而這一行在，是預期行為
+      if (after.byline && after.byline.missing) {
+        const metaLine = await page.evaluate(() => {
+          const el = document.querySelector('[data-jread-active="1"] [data-jread-meta-line]');
+          return el && el.getClientRects().length ? (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80) : null;
+        });
+        console.log(metaLine
+          ? `  ℹ️  統一作者列在（「${metaLine}」）——站方作者列被它取代屬正常；內容不對再查`
+          : '  （統一作者列不在——作者與日期在卡片裡真的看不到）');
+      }
+      const title = await audits.runTitlePresenceAudit(page);
+      if (title.error) console.log(`  ⛔ 標題: 沒有結果（${title.error}）`);
+      else if (!title.checked) console.log('  ℹ️  標題: 無 og/doc title 基準，跳過');
+      else if (title.missing) console.log(`  ⚠️  標題缺失: reader 可見內容找不到標題「${title.title}」`);
+      else console.log('  ✅ 標題: 已出現在 reader card');
+      console.log('==========================\n');
+    }
 
     // 2026-11-23：自訂頁內量測（JREAD_HARNESS_EVAL＝一段運算式字串，在頁面 main world
     // 執行、結果 JSON 印出）。outline 只列前 40 項，驗「文末某個小標／清單有沒有留著」
@@ -506,7 +549,7 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
 
     function printGapAudit(label, g) {
       console.log(`\n===== GAP AUDIT (${label}) =====`);
-      if (g.error) { console.log(g.error); console.log('==========================\n'); return; }
+      if (g.error) { console.log(`⛔ 沒有結果（${g.error}）——這一段沒驗到`); console.log('==========================\n'); return; }
       // 涵蓋率警告（文字的單一資料源在 audit-lib auditGap）：有它的時候「無 gap」不可印成綠燈
       if (g.coverageWarning) console.log(`⚠️  ${g.coverageWarning}`);
       // 畫面確認（audit-lib verifyCoveredGapsByPixels）沒驗到的區間照實印——不可當成驗過
@@ -539,10 +582,16 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
 
     function printContrastAudit(label, c) {
       console.log(`\n===== CONTRAST AUDIT (${label}) =====`);
-      if (c.error) { console.log(c.error); console.log('==========================\n'); return; }
+      if (c.error) { console.log(`⛔ 沒有結果（${c.error}）——這一段沒驗到`); console.log('==========================\n'); return; }
+      // R11b-05：沒掃完、或有元素的文字色解析不了＝有東西沒驗到，不可印成綠燈
+      const notes = [];
+      if (c.truncated) notes.push(`只掃到上限 ${c.scanned} 個，後面的沒驗到`);
+      if (c.unparsed > 0) notes.push(`${c.unparsed} 個元素的文字色解析不了、沒驗到`);
       if (!c.warnings || c.warnings.length === 0) {
-        console.log(`✅ 無 < 3:1 低對比文字（掃描 ${c.scanned} 個 visible 文字載體）`);
+        if (notes.length) console.log(`⚠️  掃到的範圍內無 < 3:1，但${notes.join('；')}`);
+        else console.log(`✅ 無 < 3:1 低對比文字（掃描 ${c.scanned} 個 visible 文字載體）`);
       } else {
+        if (notes.length) console.log(`⚠️  ${notes.join('；')}`);
         console.log(`⚠️  ${c.warnings.length} 項低對比文字（< 3:1，styler theme / bg strip 誤傷或站點 dark scheme 色被白卡吃掉）：`);
         for (const w of c.warnings) {
           console.log(`   ${String(w.ratio).padStart(5)}:1  ${w.tag}.${w.cls || '(anon)'} fg=${w.color} bg=${w.bg} "${w.text}"`);
@@ -755,6 +804,11 @@ const triggerShinkansenTranslate = (page) => audits.triggerShinkansenTranslate(p
     // 實作在 audit-lib.js（與 page-rounds 共用）。
     await audits.takePagedScreenshots(page, { dir: PAGE_SCREENSHOT_DIR, prefix: 'jread' });
   }
+
+  // R11b-10：結尾彙總行＋exit code。reader=off、toggle 失敗、任何 ⛔（沒驗到）→ exit 1
+  const summaryCounts = { ...tally };
+  console.log(`\nSUMMARY: reader=${state.articleFound ? 'on' : 'off'} toggle=${toggle && toggle.ok ? 'ok' : 'fail'} ok=${summaryCounts.ok} warnings=${summaryCounts.warn} blocked=${summaryCounts.blocked}`);
+  if (!state.articleFound || !toggle || !toggle.ok || summaryCounts.blocked > 0) process.exitCode = 1;
 
   if (!KEEP) await ctx.close();
   else console.log('--keep, leaving open');

@@ -723,7 +723,37 @@ pageFns.auditContrast = function () {
     if (m) return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) };
     m = s.match(/^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)(?:\s*\/\s*([\d.]+%?))?\)$/i);
     if (m) return { r: Math.round(+m[1] * 255), g: Math.round(+m[2] * 255), b: Math.round(+m[3] * 255), a: m[4] === undefined ? 1 : (m[4].endsWith('%') ? parseFloat(m[4]) / 100 : parseFloat(m[4])) };
-    return null;
+    return viaCanvas(s);
+  }
+  // 2026-12-26 review R11b-05：上面兩種寫法以外的顏色（oklch() / lab() / color(display-p3 …)，computed value
+  // 會保留原色彩空間；Tailwind v4 的預設色票就是 oklch）交給瀏覽器轉成 sRGB——畫一個 1×1 像素再讀回來。
+  // 原本直接回 null：前景色解析不出來整個元素被略過、背景色解析不出來被當成透明，全部照印綠燈。
+  // 還是解析不了（沒有 canvas、瀏覽器不認得）回 null，由呼叫端計進 unparsed
+  const canvasCache = new Map();
+  let canvasCtx;
+  function viaCanvas(s) {
+    if (canvasCache.has(s)) return canvasCache.get(s);
+    let out = null;
+    try {
+      if (canvasCtx === undefined) {
+        const cv = document.createElement('canvas');
+        cv.width = cv.height = 1;
+        canvasCtx = (cv.getContext && cv.getContext('2d', { willReadFrequently: true })) || null;
+      }
+      if (canvasCtx) {
+        canvasCtx.fillStyle = '#010203';
+        canvasCtx.fillStyle = s;
+        // 不認得的顏色字串：fillStyle 維持上一個值
+        if (canvasCtx.fillStyle !== '#010203' || /^#?010203$/i.test(s)) {
+          canvasCtx.clearRect(0, 0, 1, 1);
+          canvasCtx.fillRect(0, 0, 1, 1);
+          const d = canvasCtx.getImageData(0, 0, 1, 1).data;
+          out = { r: d[0], g: d[1], b: d[2], a: d[3] / 255 };
+        }
+      }
+    } catch (_) { out = null; }
+    canvasCache.set(s, out);
+    return out;
   }
   function lum(c) {
     const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
@@ -782,21 +812,28 @@ pageFns.auditContrast = function () {
   const warnings = [];
   let scanned = 0;
   let shadowScanned = 0;
+  let truncated = false;
+  let unparsed = 0;
+  const SCAN_CAP = 1500;
   for (const [el, inShadow] of collect(art, [], false)) {
-    if (warnings.length >= 20 || scanned >= 1500) break;
+    if (warnings.length >= 20) break;
+    // 掃滿上限：後面還有元素沒看——回 truncated，呼叫端不可印成綠燈（no silent caps）
+    if (scanned >= SCAN_CAP) { truncated = true; break; }
     const tag = el.tagName.toUpperCase();
     if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'NOSCRIPT' || tag === 'TITLE' || tag === 'DESC') continue;
     let direct = '';
     for (const n of el.childNodes) if (n.nodeType === 3) direct += n.textContent;
     direct = direct.replace(/\s+/g, ' ').trim();
     if (direct.length < 4) continue;
+    // 看不見的不佔額度（原本 scanned++ 在可見性判斷之前，被藏掉的元素也吃掉 1500 的額度）
+    if (!isVisible(el)) continue;
     scanned++;
     if (inShadow) shadowScanned++;
-    if (!isVisible(el)) continue;
     const r = el.getBoundingClientRect();
     if (r.width < 5 || r.height < 5) continue;
     const fg = parseColor(getComputedStyle(el).color);
-    if (!fg || fg.a < 0.5) continue;
+    if (!fg) { unparsed++; continue; }
+    if (fg.a < 0.5) continue;
     const bg = effBg(el);
     const ratio = contrast(fg, bg);
     if (ratio < 3) {
@@ -810,7 +847,7 @@ pageFns.auditContrast = function () {
       });
     }
   }
-  return { scanned, shadowScanned, warnings };
+  return { scanned, shadowScanned, warnings, truncated, unparsed };
 };
 
 // ---- Content width audit（內文段落寬 == 版心寬，px 級）----
@@ -2243,7 +2280,7 @@ async function takePageFlipScreenshots(page, opts) {
     const art = document.querySelector('[data-jread-active="1"]');
     const ind = (document.getElementById('__jread-page-indicator') || {}).textContent || '';
     const m = ind.match(/(\d+)\s*\/\s*(\d+)/);
-    return { scrollLeft: art ? art.scrollLeft : 0, total: m ? parseInt(m[2], 10) : 0 };
+    return { scrollLeft: art ? art.scrollLeft : 0, total: m ? parseInt(m[2], 10) : 0, cur: m ? parseInt(m[1], 10) : 0 };
   });
   // 等翻頁動畫停：scrollLeft 連續兩次讀值相同（上限 2s）
   const settle = async () => {
@@ -2262,6 +2299,7 @@ async function takePageFlipScreenshots(page, opts) {
   const indices = shotIndices(fullCount, maxPages, tailPages);
   const count = indices.length;
   const paths = [];
+  const flipMismatch = [];
   let cur = 0;
   for (let k = 0; k < indices.length; k++) {
     const i = indices[k];
@@ -2277,10 +2315,23 @@ async function takePageFlipScreenshots(page, opts) {
       }
       cur = i;
     }
+    // 2026-12-26 review R11b-09：按完鍵核對頁碼指示器真的到了第 i+1 頁。原本只「按鍵→等」——按鍵被焦點中的
+    // 站方元素吃掉、或翻頁鍵方向不對時，N 張全是同一頁，檔名卻是 page-01…page-N（垂直版 takePagedScreenshots
+    // 同樣的核對 2026-11-23 已補）。讀不到指示器（total 0）時不核對，下面另有一行 ⚠️
+    if (total) {
+      const st = await readState();
+      if (st.cur !== i + 1) {
+        flipMismatch.push({ expected: i + 1, actual: st.cur });
+        console.log(`  ⚠️ ${prefix}: 第 ${i + 1} 張截圖時頁碼指示器是第 ${st.cur} 頁——翻頁鍵沒生效，這張拍到的不是第 ${i + 1} 頁`);
+      }
+    }
     const p = path.join(dir, `${prefix}-page-${String(i + 1).padStart(2, '0')}.png`);
     await page.screenshot({ path: p });
     paths.push(p);
   }
+  // 呼叫端要判定「截圖不可信」時讀這兩個屬性（回傳值仍是路徑陣列，既有呼叫端不用改）
+  paths.flipMismatch = flipMismatch;
+  paths.noIndicator = !total;
   if (fullCount > count) {
     console.log(`  ⚠️ ${prefix}: 截圖頁數達上限 ${maxPages}${tailPages ? '（另拍最後幾頁）' : ''}，中間／尾端 ${fullCount - count} 頁未拍（共 ${fullCount} 頁）`);
   }
@@ -2464,28 +2515,106 @@ async function triggerShinkansenTranslate(page, opts = {}) {
     window.dispatchEvent(new CustomEvent('shinkansen-debug-request', { detail: { action: 'GET_STATE' } }));
   })).catch(() => null);
   const maxWait = opts.maxWaitMs || (engine === 'gemini' ? 300000 : 120000);
+  const pollMs = opts.pollMs || 1500;
   const start = Date.now();
   let n = 0, prev = -1, stable = 0, bridgeOk = false, idleSeen = 0;
+  // 2026-12-26 review R11-04：settled＝「確認翻完才離開迴圈」。等到 maxWait 還在翻時 n 多半已大於 0，
+  // 原本照樣回 n、呼叫端分不出「翻完」與「還在翻就被放行」——後面的 audit 與截圖跑在一半原文一半譯文的 DOM 上，
+  // 語料庫則把半翻譯的頁面存成「翻譯後快照」
+  let settled = false;
   while (Date.now() - start < maxWait) {
-    await sleep(1500);
+    await sleep(pollMs);
     n = await page.evaluate(() => document.querySelectorAll('[data-shinkansen-translated]').length);
     const st = await getState();
     if (st) {
       bridgeOk = true;
       // 連兩次 translating=false 才收（剛觸發時旗標可能還沒立起來）
-      if (!st.translating && n > 0) { if (++idleSeen >= 2) break; } else idleSeen = 0;
+      if (!st.translating && n > 0) { if (++idleSeen >= 2) { settled = true; break; } } else idleSeen = 0;
       // 一直沒開始翻（沒元素、旗標也沒立）→ 20s 放棄，交給呼叫端判「沒驗到」
       if (!st.translating && n === 0 && Date.now() - start >= 20000) break;
       continue;
     }
     // fallback：舊判斷（bridge 不可用時，上限仍 20s，避免無翻譯時乾等 120s）
-    if (n > 0 && n === prev) { if (++stable >= 2) break; } else stable = 0;
+    if (n > 0 && n === prev) { if (++stable >= 2) { settled = true; break; } } else stable = 0;
     prev = n;
     if (!bridgeOk && Date.now() - start >= 20000) break;
   }
   if (!bridgeOk) log('（Shinkansen GET_STATE 無回應，改用元素數穩定判斷）');
-  log(`Shinkansen 翻譯元素數: ${n}（${((Date.now() - start) / 1000).toFixed(1)}s）`);
+  const waitedMs = Date.now() - start;
+  log(`Shinkansen 翻譯元素數: ${n}（${(waitedMs / 1000).toFixed(1)}s）`);
+  if (n > 0 && !settled) log(`⛔ 等了 ${(waitedMs / 1000).toFixed(0)} 秒翻譯還沒結束——頁面可能是一半原文一半譯文，這一輪不算驗過翻譯後`);
+  if (opts.report && typeof opts.report === 'object') Object.assign(opts.report, { count: n, settled, waitedMs });
   return n;
+}
+
+// 翻譯輪的結果算不算「驗到了」（三支工具共用的判讀，R11-04 / R11b-01）。
+// 回 null＝可以用；否則回一句原因。report 是 triggerShinkansenTranslate 填的 opts.report
+function translateRoundProblem(n, report) {
+  if (!n) return '翻譯輪沒翻到任何元素——接下來的結果跑在原文 DOM 上，這一輪不算驗過翻譯後';
+  if (report && report.settled === false) return `翻譯等到上限還沒結束（已翻 ${n} 個元素）——頁面可能一半原文一半譯文，這一輪不算驗過翻譯後`;
+  return null;
+}
+
+// 「標記 → 比對」三支 audit（長散文、內文圖、byline）的判讀，兩支 harness 共用（2026-12-26 review R11b-02）。
+// 原本只有「在卡片內且被藏」才算 dropped：
+//   - 落在卡片外的只累加 outside、沒有任何地方讀它，訊息卻印「N 塊主文散文全保留」（N 是標記總數）——
+//     detector 選到太小的容器、一半的主文在卡片外時整輪 pass
+//   - toggle 後找得到的標記比 toggle 前少（帶標記的節點被換掉）也不判定，byline 兩個維度都 0/0 仍印 ✅
+// before＝toggle 前各支 tag 函式的回傳（數字或 { tagged }）；after＝toggle 後各支 collect 的結果（沒跑的給 null）。
+// 回 { lines: [要印的字], review: [review 訊號], warn: 幾行帶 ⚠️ }——fail 級的判定（prose-dropped 等）不在這裡，
+// 維持在各 harness 原本的位置
+function judgeTagAudits(before, after) {
+  const lines = [];
+  const review = [];
+  const num = (v) => (v && typeof v === 'object' ? (v.tagged || 0) : (v || 0));
+  const part = (label, unit, tagged, r, reviewKey, outsideIsSignal) => {
+    if (!tagged) { lines.push(`  ℹ️  ${label}: 原頁無候選`); return; }
+    if (!r) { lines.push(`  ⚠️  ${label}: 標了 ${tagged} ${unit}但沒有比對結果`); review.push(`${reviewKey}-tag-lost x${tagged}`); return; }
+    const lost = Math.max(0, tagged - (r.tagged || 0));
+    const dropped = (r.dropped || []).length;
+    const outside = r.outside || 0;
+    const counts = `卡片內可見 ${r.insideVisible || 0}／卡片外 ${outside}／被藏 ${dropped}${lost ? `／標記不見 ${lost}` : ''}（toggle 前標了 ${tagged} ${unit}）`;
+    const outsideBad = outsideIsSignal && outside >= 3 && outside / Math.max(1, r.tagged) >= 0.3;
+    if (lost) review.push(`${reviewKey}-tag-lost x${lost}`);
+    if (outsideBad) review.push(`${reviewKey}-outside-card x${outside}/${r.tagged}`);
+    if (dropped || lost || outsideBad) lines.push(`  ⚠️  ${label}: ${counts}${outsideBad ? '——卡片外的比例偏高，可能是主文容器選小了（留言沒被濾掉也會這樣，看截圖）' : ''}`);
+    else if (outside) lines.push(`  ✅ ${label}: ${counts}`);
+    else lines.push(`  ✅ ${label}: ${r.insideVisible || 0} ${unit}全在卡片內且可見`);
+  };
+  part('長段落', '塊', num(before.prose), after.prose, 'prose', true);
+  part('內文圖', '張', num(before.figures), after.figures, 'figure', false);
+  const bTagged = num(before.byline);
+  if (!bTagged) lines.push('  ℹ️  byline: 無 JSON-LD/meta 作者+日期基準或無 masthead 錨，跳過');
+  else {
+    const b = after.byline;
+    const found = b ? (b.author.tagged + b.date.tagged) : 0;
+    const lost = Math.max(0, bTagged - found);
+    if (lost) review.push(`byline-tag-lost x${lost}`);
+    if (!b || !found) lines.push(`  ⚠️  byline: toggle 前標了 ${bTagged} 個 carrier，toggle 後一個都找不到（節點被換掉？）——沒驗到`);
+    else if (b.missing) {
+      const what = [b.authorDropped && '作者', b.dateDropped && '日期'].filter(Boolean).join('+');
+      lines.push(`  ⚠️  byline 缺失: ${what}被 cleaner 整塊砍（masthead carrier 全 hide）`);
+    } else {
+      lines.push(`  ${lost ? '⚠️ ' : '✅'} byline: 作者/日期 carrier 存活（author ${b.author.dropped}/${b.author.tagged} hide, date ${b.date.dropped}/${b.date.tagged} hide${lost ? `；另有 ${lost} 個標記不見` : ''}）`);
+    }
+  }
+  return { lines, review, warn: lines.filter((l) => l.includes('⚠️')).length };
+}
+
+// audit 結果裡帶 error 的（多半是 { error: 'no article' }＝量的當下閱讀模式已經不在了）。
+// 2026-12-26 review R11b-04：原本 debug-harness 把這種結果印成 ✅、page rounds 的判定段完全不看 .error
+//（帶著 narrow:false 這類預設值當成通過，或在 .warnings.length 丟 TypeError）。回 ['residual.delayed: no article', …]
+function findAuditErrors(audit, prefix, depth) {
+  const out = [];
+  if (!audit || typeof audit !== 'object' || Array.isArray(audit) || (depth || 0) > 3) return out;
+  for (const k of Object.keys(audit)) {
+    const v = audit[k];
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const name = prefix ? `${prefix}.${k}` : k;
+    if (typeof v.error === 'string' && v.error) out.push(`${name}: ${v.error}`);
+    else out.push(...findAuditErrors(v, name, (depth || 0) + 1));
+  }
+  return out;
 }
 
 // Shinkansen 載入路徑解析（2026-09-17）。Shinkansen 2026-09-11 起把 debug bridge 的
@@ -2636,6 +2765,9 @@ module.exports = {
   pageLooksChinese,
   runLangDetect,
   triggerShinkansenTranslate,
+  translateRoundProblem,
+  judgeTagAudits,
+  findAuditErrors,
   NOISE_AUDIT_KEYWORDS,
   NOISE_KEYWORDS_STRICT,
   NOISE_KEYWORDS_CONTEXTUAL,

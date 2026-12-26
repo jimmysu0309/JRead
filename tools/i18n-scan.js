@@ -256,7 +256,8 @@ function listFiles(targets) {
     if (st.isDirectory()) { for (const f of fs.readdirSync(p)) walk(path.join(p, f)); return; }
     if (/\.(js|html)$/.test(p)) out.push(p);
   };
-  for (const t of targets) walk(path.join(ROOT, t));
+  // path.resolve：相對路徑照舊以專案根為準，絕對路徑也收（原本 join 會把絕對路徑接在專案根後面）
+  for (const t of targets) walk(path.resolve(ROOT, t));
   return out.filter((f) => !SKIP_FILES.has(path.relative(ROOT, f)) && !/instapaper-keys\.js$/.test(f));
 }
 
@@ -293,4 +294,6 @@ if (require.main === module) {
     for (const m of r.missing) console.log(`  ${m.file}:${m.line}\t${m.text}`);
   }
   console.log(`\n漏包 _t()：${r.unwrapped.length}　缺譯：${r.missing.length}　_t() 鍵：${new Set(r.keys.map((k) => k.key)).size}`);
+  // 2026-12-26 review R11b-10：有漏包或缺譯時 exit 1（--json 模式照舊 exit 0，給程式讀的）
+  if (r.unwrapped.length || r.missing.length) process.exitCode = 1;
 }
