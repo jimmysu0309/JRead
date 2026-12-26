@@ -206,7 +206,10 @@
   }
 
   function toggle() {
-    if (!isYouTubeWatch()) return; // 非 watch 頁 → 沉默 no-op
+    // 非 watch 頁不能「開」。「關」不看頁面種類（v3.28.6，review 2026-12-26 R7-05）：影片頁開著無邊
+    // 模式切到首頁時版面已撤、但 active 旗標刻意留著（回到影片頁自動重套）——這時按快速鍵想關，
+    // 原本因為不在影片頁直接 return，旗標還是 true，點下一支影片又自動進無邊模式
+    if (!active && !isYouTubeWatch()) return;
     active = !active;
     if (active) apply();
     else unapply();

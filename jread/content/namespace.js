@@ -2169,6 +2169,13 @@ globalThis.browser = globalThis.browser ?? globalThis.chrome;
     isEditableTarget(el) {
       if (!el) return false;
       if (el.tagName === 'BUTTON') return true;
+      // v3.28.6（review 2026-12-26 R4-05）：空白鍵、方向鍵在這些元素上有自己的原生行為，一樣讓出去——
+      // 有控制列的 <video>／<audio>（空白鍵播放／暫停、左右鍵快轉）、<summary>（空白鍵展開／收合）、
+      // role="button"（空白鍵觸發）。原本焦點在播放中的影片上按空白鍵想暫停，結果頁面往下捲、影片繼續播
+      const tag = el.tagName;
+      if ((tag === 'VIDEO' || tag === 'AUDIO') && el.hasAttribute && el.hasAttribute('controls')) return true;
+      if (tag === 'SUMMARY') return true;
+      if (el.getAttribute && el.getAttribute('role') === 'button') return true;
       return window.__JRead.isTextInputTarget(el);
     },
 

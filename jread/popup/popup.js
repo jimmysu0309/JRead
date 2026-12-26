@@ -69,6 +69,15 @@ function closePanel() {
   try { window.parent.postMessage({ type: 'jread-close-panel' }, '*'); } catch (_e) {}
 }
 if (IS_PANEL) {
+  // v3.28.6（review 2026-12-26 R7b-02）：浮層模式自己接 Esc。浮層是擴充來源的 iframe，點過裡面任何
+  // 控制項之後焦點在 iframe 內，按鍵不會傳到外層頁面（外層那支 Esc 處理收不到）——剛打開時 Esc 有效、
+  // 點過之後無效。設定檔命名輸入框自己處理 Esc 並 stopPropagation，不會走到這裡
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || e.repeat) return;
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    closePanel();
+  });
   document.body.classList.add('panel-mode');
   const postPanelSize = () => {
     try {
