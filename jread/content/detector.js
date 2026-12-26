@@ -1068,7 +1068,9 @@
       if (el.tagName === 'DIV' && !isParagraphLikeDiv(el)) continue;
       if (isSignalExcluded(el)) continue;
       const text = (el.innerText || el.textContent || '').trim();
-      if (text.length < SIGNAL_MIN_TEXT) continue;
+      // v3.28.9（review 2026-12-26 R6-08，Jimmy 裁定修）：字數門檻用 CJK 加權（同檔其餘門檻早已如此）。
+      // 原本中文 13～24 字的短段落不計分；翻譯後字數約剩一半，同一段原文算、譯文不算
+      if (cjkWeightedLen(text) < SIGNAL_MIN_TEXT) continue;
       const base = seedScore(text);
       const p = el.parentElement;
       if (p) scoreMap.set(p, (scoreMap.get(p) || 0) + base);
@@ -1104,7 +1106,9 @@
           tag.indexOf('-') < 0) continue;
 
       const textLen = scoredTextLen(el);
-      if (textLen < MIN_TEXT_LEN) continue;
+      // v3.28.9（R6-08）：候選門檻用 CJK 加權——整篇 100～199 字的中文短文原本沒有任何候選、
+      // heuristic 回 null。textLen 本身維持 raw（後面的密度與計分沿用原量尺，不重新校準）
+      if (cjkWeightedLen(scoredText(el)) < MIN_TEXT_LEN) continue;
 
       // v1.7.8：連結目錄候選直接 reject（404 頁站台選單，見 isLinkDirectory
       // 註解）——linkDensity 乘法懲罰在「無競爭者」時擋不住
@@ -1356,7 +1360,7 @@
 
     const first = blocksWithH1[0];
     const firstText = (first.innerText || first.textContent || '').trim();
-    if (firstText.length < MIN_TEXT_LEN) return articleEl;
+    if (cjkWeightedLen(firstText) < MIN_TEXT_LEN) return articleEl; // v3.28.9（R6-08）：CJK 加權
     if (firstH1BlockIsTitleOnly(first, blocksWithH1)) return articleEl;
     return first;
   }
