@@ -197,6 +197,15 @@ The same measurement module can also be run against the live site: `node tools/d
 
 **Modes**: by default only scroll mode at 1280×900 is run. `--variants scroll,paged,narrow` adds page mode and a 430-wide viewport; each mode has its own baseline.
 
+**Other shared options**:
+
+| Flag | Default | What it does |
+|---|---|---|
+| `--jobs N` | 4 | How many browsers replay at once. Lower it when the machine is under load, or when you suspect "did not settle during measurement" is caused by load (`--jobs 1` is the most stable and the slowest) |
+| `--wait <ms>` | 4500 | How long to wait after entering reader mode before measuring (it has to outlast the 1-second and 3-second re-measure timers; a smaller value measures a layout that is not finished) |
+| `--shots N\|all` | 12 screens for scroll and 430-wide, 40 pages for page mode | How many screens / pages `shot` captures from the start; `all` captures to the end |
+| `--tail N` | 4 | How many screens / pages `shot` also captures from the end (the only way to see the tail of a long article); `--tail 0` skips it |
+
 **What this checks and what it doesn't**:
 
 - Checks: on the same frozen DOM, whether detection (which main article container is chosen), cleaning (which text and media are still visible) and layout (each block's position and size) have changed
@@ -229,7 +238,7 @@ Three safeguards, with `tools/watchdog.js` as the single source of truth:
 
 - **Overall deadline**: every script under `tools/` that opens a browser starts with `require('./watchdog.js').install({ name, limitSec })`. When the deadline passes it prints `WATCHDOG: <名稱> 超過 N 秒未結束` ("<name> did not finish within N seconds") plus the last line of output (= the step after which it got stuck), exits with **exit 124**, and closes the browser too. Defaults: `debug-harness` 300 seconds (normally about 35 seconds), `page-rounds-harness` 600 seconds per pass (both passes together normally take about 2 minutes). The interactive `--keep` / `--login` modes have no deadline. `JREAD_WATCHDOG_SEC=<seconds>` overrides it; `0` disables it
 - **Per-site timeout in batches**: `batch-page-rounds.sh` wraps each site in `timeout -k 15 $SITE_TIMEOUT_SEC` (default 1350 seconds = the two-pass limit plus headroom); a timeout is recorded as `TIMEOUT` and the batch moves on to the next site, with a separate column in the final tally. **TIMEOUT = not verified**, and you must say so when reporting. Progress is written to `docs/excluded/page-rounds/_batch-progress.log` (one line when each site starts and one when it finishes)
-- **Heartbeat file**: a running tool writes its progress to `~/.jread-debug/heartbeat/<pid>.json` every 5 seconds (immediately when there's new output) and removes it on exit. Check with `node tools/watchdog.js`: it lists all running tools, `STALE` = no output for more than 120 seconds, `DEAD` = the process is gone; exits 1 if anything is abnormal
+- **Heartbeat file**: a running tool writes its progress to `~/.jread-debug/heartbeat/<pid>.json` every 5 seconds (immediately when there's new output) and removes it on exit. Check with `node tools/watchdog.js`: it lists all running tools, `STALE` = no output for more than 120 seconds, `DEAD` = the process is gone; exits 1 if anything is abnormal. `--stale <seconds>` changes the no-output threshold (default 120); `--clean` also deletes heartbeat files left behind by dead processes (otherwise every check reports the same `DEAD` again)
 
 **Hand-written probes follow the same rule**: add an `install` line at the top, and wrap long-running shell commands in `timeout`. Forcing function: `test/regression/tools-watchdog.spec.js` (fails if a new browser-opening script under `tools/` doesn't install the watchdog).
 
@@ -517,7 +526,8 @@ run it yourself:
   # verify page mode (writes settings.pagedMode=true before toggling, prints PAGED AUDIT:
   # computed column CSS values / page count / keyboard page-turn stride)
   node tools/debug-harness.js --fresh --paged
-  # for the other flags (--url / --translate-first / --set k=v / --scheme / --width / --height / --html / --profile)
+  # for the other flags (--url / --translate-first / --set k=v / --scheme / --width / --height / --html / --profile /
+  # --pre-scroll / --pre-wait <ms>)
   # and when to use them, see the /harness-verify skill; for non-Chinese sites, also run --translate-first
 
 Then Read `.playwright-mcp/jread-viewport.png` and analyze the stdout log.
@@ -540,6 +550,9 @@ column-count: 1 bug was green in Chrome and completely broken in Safari). Two wa
    `node tools/webkit-paged-probe.js --url <URL>` directly (or `--html <snapshot>`, `--corpus <corpus id>`
    to replay corpus snapshots offline; `--scheme dark` to simulate system dark mode; `--set pagedMode=false` to run scroll mode; `--engine chromium`
    to run Chromium with the same injection method, `--ext <old jread copy>` for before/after comparisons, `--exit` to verify restoration on exit;
+   `--viewports 1440x900,1280x720,430x850` sets the viewport sizes to sweep (these three are the default), `--label <name>`
+   sets the output file prefix, `--no-shots` outputs JSON only, `--snapshot <out.html>` skips reader mode and saves the page as
+   a replayable snapshot for `--html`;
    it outputs a layout-fingerprint JSON + per-page screenshots, see the file header for usage). How it works: it can't load the extension,
    so it injects the content scripts into the page's main world via `addScriptTag` plus chrome API
    stubs (`setContent` doesn't trigger `addInitScript`, so the stubs must go in an in-page `<script>`).

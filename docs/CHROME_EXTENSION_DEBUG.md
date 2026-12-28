@@ -195,6 +195,15 @@ node tools/corpus.js run --out /tmp/census --after ./my-census.js
 
 **模式**：預設只跑捲動模式 1280×900。`--variants scroll,paged,narrow` 加跑翻頁模式與 430 寬；每種模式各有自己的基準。
 
+**其他共用選項**：
+
+| 旗標 | 預設 | 作用 |
+|---|---|---|
+| `--jobs N` | 4 | 同時開幾個瀏覽器重放。機器吃緊、或懷疑「量測期間沒穩定下來」是負載造成時調小（`--jobs 1` 最穩、最慢） |
+| `--wait <ms>` | 4500 | 進閱讀模式後等多久才量（要蓋過 1 秒與 3 秒兩個重測計時器，調小會量到還沒排完的版面） |
+| `--shots N\|all` | 捲動與 430 寬 12 屏、翻頁 40 頁 | `shot` 從頭拍幾屏／頁；`all` 拍到底 |
+| `--tail N` | 4 | `shot` 另外拍最後幾屏／頁（長文的文末才看得到）；`--tail 0` 不拍 |
+
 **這條驗什麼、不驗什麼**：
 
 - 驗：同一份凍結 DOM 上，偵測（選哪個主文容器）、清除（哪些文字與媒體還看得到）、排版（每個區塊的位置與尺寸）有沒有變
@@ -227,7 +236,7 @@ forcing function：`test/regression/tools-corpus.spec.js`（比對邏輯的分�
 
 - **整體期限**：`tools/` 下每支會開瀏覽器的腳本開頭都 `require('./watchdog.js').install({ name, limitSec })`。超過期限印 `WATCHDOG: <名稱> 超過 N 秒未結束` 加最後一行輸出（＝卡在哪一步之後），以 **exit 124** 結束，瀏覽器一併關掉。預設值：`debug-harness` 300 秒（正常約 35 秒）、`page-rounds-harness` 單輪 600 秒（正常雙輪合計約 2 分鐘）。`--keep` / `--login` 互動模式不設期限。`JREAD_WATCHDOG_SEC=<秒>` 可覆寫，`0` 關閉
 - **批次每站逾時**：`batch-page-rounds.sh` 每站用 `timeout -k 15 $SITE_TIMEOUT_SEC` 包一層（預設 1350 秒＝兩輪上限加餘裕），逾時記為 `TIMEOUT` 繼續下一站，收尾統計獨立一欄。**TIMEOUT＝沒驗到**，回報時要說出來。進度寫在 `docs/excluded/page-rounds/_batch-progress.log`（每站開跑與結束各一行）
-- **心跳檔**：執行中的工具每 5 秒（有新輸出時即時）把進度寫到 `~/.jread-debug/heartbeat/<pid>.json`，結束時移除。巡查用 `node tools/watchdog.js`：列出所有執行中的工具，`STALE`＝超過 120 秒沒輸出、`DEAD`＝行程已不在；有異常時 exit 1
+- **心跳檔**：執行中的工具每 5 秒（有新輸出時即時）把進度寫到 `~/.jread-debug/heartbeat/<pid>.json`，結束時移除。巡查用 `node tools/watchdog.js`：列出所有執行中的工具，`STALE`＝超過 120 秒沒輸出、`DEAD`＝行程已不在；有異常時 exit 1。`--stale <秒>` 改久無輸出的門檻（預設 120）；`--clean` 順手刪掉已死行程留下的心跳檔（不刪的話每次巡查都會再報一次 `DEAD`）
 
 **自寫 probe 一律比照**：開頭加一行 `install`，長時間的 shell 命令用 `timeout` 包起來。forcing function：`test/regression/tools-watchdog.spec.js`（`tools/` 下新增會開瀏覽器的腳本沒裝看門狗就 fail）。
 
@@ -514,7 +523,8 @@ fixture 的正確定位是**forcing function（鎖住行為不回歸）**，不�
   # 驗收翻頁模式（先寫 settings.pagedMode=true 再 toggle，印 PAGED AUDIT：
   # column CSS 算出值 / 頁數 / 鍵盤翻頁 stride）
   node tools/debug-harness.js --fresh --paged
-  # 其餘 flag（--url / --translate-first / --set k=v / --scheme / --width / --height / --html / --profile）
+  # 其餘 flag（--url / --translate-first / --set k=v / --scheme / --width / --height / --html / --profile /
+  # --pre-scroll / --pre-wait <ms>）
   # 與選用時機見 /harness-verify skill；非中文站要補跑 --translate-first
 
 然後 Read `.playwright-mcp/jread-viewport.png`、分析 stdout log。
@@ -536,7 +546,10 @@ column-count: 1 bug 即 Chrome 綠、Safari 全滅）。WebKit 軌兩條驗法�
 1. **Playwright WebKit**（`npx playwright install webkit`）：翻頁模式直接用
    `node tools/webkit-paged-probe.js --url <URL>`（或 `--html <快照>`、`--corpus <語料庫 id>`
    離線重放語料庫快照；`--scheme dark` 模擬系統深色；`--set pagedMode=false` 跑捲動模式；`--engine chromium`
-   同一套注入法跑 Chromium、`--ext <舊版 jread 副本>` 做前後比對、`--exit` 驗退出還原，
+   同一套注入法跑 Chromium、`--ext <舊版 jread 副本>` 做前後比對、`--exit` 驗退出還原；
+   `--viewports 1440x900,1280x720,430x850` 指定要掃的視窗尺寸（預設就是這三種）、`--label <名稱>`
+   指定輸出檔名前綴、`--no-shots` 只要 JSON 不截圖、`--snapshot <out.html>` 不進閱讀模式、把頁面存成
+   可回放的快照給 `--html` 用，
    輸出版面指紋 JSON＋逐頁截圖，用法見檔頭）。做法：不能載 extension，
    改把 content script 以 `addScriptTag` 注入 page main world + chrome API
    stub（`setContent` 不觸發 `addInitScript`，stub 要放頁內 `<script>`）。
