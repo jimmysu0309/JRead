@@ -2196,6 +2196,21 @@
       const res = await saveToJReader({ token: c.token, base: c.base, payload: body, fetchImpl, timeoutMs, log: false });
       jlog('POST JReader 回應', { ok: !!res.ok, status: res.status, error: res.error, ms: Date.now() - sendT0 },
         res.ok ? 'info' : 'error');
+      // v3.29.1：這個網址已經存過、而這次的內容該取代舊的（payload.replaceExisting，目前只有 YouTube 影片：
+      // 舊文章多半是從 Readwise 匯入的佔位文字）→ 再送一次帶 replace。分兩次送、第二次不帶 tags 改帶
+      // add_tags：tags 在伺服器是整組換掉，會洗掉使用者自己加的標籤；不認得 add_tags 的舊伺服器只是
+      // 沒補到標籤。伺服器換內容前會把舊的存成上一版，文章資訊的版本紀錄可以復原
+      if (res.ok && res.status === 200 && res.data && res.data.existed && !res.data.replaced && payload && payload.replaceExisting) {
+        const again = Object.assign({}, body, { replace: true });
+        delete again.tags;
+        if (body.tags) again.add_tags = body.tags;
+        const t1 = Date.now();
+        const res2 = await saveToJReader({ token: c.token, base: c.base, payload: again, fetchImpl, timeoutMs, log: false });
+        jlog('POST JReader（取代舊內容）回應', { ok: !!res2.ok, status: res2.status, error: res2.error, ms: Date.now() - t1 },
+          res2.ok ? 'info' : 'error');
+        if (res2.ok && res2.data && res2.data.replaced) res2.replaced = true;
+        return res2;
+      }
       return res;
     }
     if (noReaderCreds(service, c)) return { ok: false, error: 'NO_CREDENTIALS' };
@@ -2443,6 +2458,7 @@
     const o = opts || {};
     const label = o.serviceLabel || 'Readwise Reader';
     if (result && result.ok) {
+      if (result.replaced) return { message: _t('已更新 {label} 裡的這篇', { label }), kind: 'success' }; // v3.29.1
       return {
         message: (o.existsOn200 && result.status === 200) ? _t('已存在於 {label}', { label }) : _t('已送到 {label}', { label }),
         kind: 'success'

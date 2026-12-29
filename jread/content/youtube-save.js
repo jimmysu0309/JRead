@@ -361,7 +361,9 @@
         tags: [TAG],
         // Readwise Reader 自己會把 YouTube 網址存成影片文件（內嵌播放器＋同步逐字稿），
         // 比我們合成的文章好 → 送 Readwise 時只送網址不送 html（popup-core sendDocument）
-        urlOnlyForReadwise: true
+        urlOnlyForReadwise: true,
+        // v3.29.1：這支影片存過就用這次的內容取代（舊文章多半是匯入的佔位文字；只有 JReader 認）
+        replaceExisting: true
       }
     };
   }
