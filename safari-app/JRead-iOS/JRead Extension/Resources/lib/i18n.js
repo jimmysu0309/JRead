@@ -342,6 +342,7 @@
     "內容過大，改送精簡版…": "Article too large, sending a lighter version…",
     "已存在於 {label}": "Already in {label}",
     "已送到 {label}": "Sent to {label}",
+    "已更新 {label} 裡的這篇": "Updated in {label}",
     "尚未設定 {label} 憑證，請到{place}填入": "No {label} credentials yet. Add them in {place}",
     "設定頁": "Settings",
     "「進階設定」": "“Settings”",
