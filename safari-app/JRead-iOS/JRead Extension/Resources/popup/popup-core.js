@@ -38,6 +38,7 @@
     'content/floating-icon.js',
     'content/cinema-mode.js',
     'content/youtube-borderless.js',
+    'content/youtube-save.js',
     'content/x-thread.js',
     'content/fb-post.js',
     'content/detector.js',
@@ -352,7 +353,18 @@
     return (han / total >= 0.15 && kana / total < 0.05) ? 'zh-TW' : '';
   }
 
-  function buildReadwisePayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text } = {}) {
+  // v3.29.0：payload.tags → 乾淨的字串陣列（去空白、去空值、去重複）。Readwise / JReader 共用
+  function cleanTags(tags) {
+    if (!Array.isArray(tags)) return [];
+    const out = [];
+    for (const t of tags) {
+      const s = typeof t === 'string' ? t.trim() : '';
+      if (s && !out.includes(s)) out.push(s);
+    }
+    return out;
+  }
+
+  function buildReadwisePayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text, tags } = {}) {
     if (!url || typeof url !== 'string') {
       throw new Error('buildReadwisePayload: url 必填'); // i18n-ignore：開發者錯誤
     }
@@ -426,6 +438,9 @@
     // 其他頁面用主文純文字判斷，判不出來不帶欄位（維持自動偵測）。
     const language = isTranslated ? 'zh-TW' : detectHanLanguage(text);
     if (language) body.language = language;
+    // v3.29.0：標籤（目前只有存 YouTube 影片會帶 ['YouTube']，content/youtube-save.js）
+    const tagList = cleanTags(tags);
+    if (tagList.length) body.tags = tagList;
     return body;
   }
 
@@ -1062,7 +1077,7 @@
   // 回應：201 新建 / 200 已存在（同 Readwise，existsOn200）/ 400 INVALID_PAYLOAD /
   // 401·403 AUTH / 413 HTTP（TOO_LARGE）/ 429 RATE_LIMIT。
   const JREADER_SAVE_SOURCE = 'jread-extension';
-  function buildJReaderPayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text } = {}) {
+  function buildJReaderPayload({ url, html, title, imageUrl, author, publishedDate, summary, isTranslated, text, tags } = {}) {
     if (!url || typeof url !== 'string') {
       throw new Error('buildJReaderPayload: url 必填'); // i18n-ignore：開發者錯誤
     }
@@ -1078,6 +1093,8 @@
     const language = isTranslated ? 'zh-TW' : detectHanLanguage(text);
     if (language) body.language = language;
     if (isTranslated) body.is_translated = true;
+    const tagList = cleanTags(tags); // v3.29.0
+    if (tagList.length) body.tags = tagList;
     body.source = JREADER_SAVE_SOURCE;
     return body;
   }
@@ -2187,6 +2204,9 @@
     // 圖在 reader 端會被導成 1×1（見 inlineRawHtmlImages 註解）。非翻譯頁不做：
     // 那條走 Readwise 自家 imgproxy，內嵌只會白白撐大 payload。
     let sendPayload = payload || {};
+    // v3.29.0：YouTube 影片送 Readwise 只送網址——Reader 自己會存成影片文件（內嵌播放器＋
+    // 同步逐字稿），帶 html 反而變成一篇靜態文章。標題、作者、摘要、標籤照帶
+    if (sendPayload.urlOnlyForReadwise) sendPayload = Object.assign({}, sendPayload, { html: '' });
     let inlineInfo = null;
     if (sendPayload.isTranslated && sendPayload.html) {
       const t0 = Date.now();

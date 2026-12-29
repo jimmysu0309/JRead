@@ -48,6 +48,7 @@
     "送出中…": "Sending…",
     "切換分頁模式": "Toggle page mode",
     "送到 {service}": "Send to {service}",
+    "逐字稿": "Transcript",
     "進入 Reader": "Open Reader",
     "設定檔：{name}": "Profile: {name}",
     "找不到設定檔：{name}": "Profile not found: {name}",
