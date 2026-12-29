@@ -24,7 +24,7 @@ It turns a web article into a clean page of text and images, hiding ads, sidebar
 - Expands content the site collapses by default
 - Reads an X (Twitter) thread as a single article, and opens a Facebook post in the same layout
 - Edit mode: remove leftover clutter by hand before printing or saving
-- On YouTube video pages: cinema mode enlarges and centres the video and hides comments and recommendations
+- On YouTube video pages: cinema mode enlarges and centres the video and hides comments and recommendations; videos can also be saved to your read-later service (thumbnail, description and transcript, tagged YouTube automatically)
 
 **Read later (optional)**
 

@@ -829,7 +829,10 @@ async function runSendToServiceFlow(tabId, startedAt) {
 
   logSave('閱讀模式狀態', { active: !!(state && state.active), elapsedMs: since() });
 
-  if (!state || !state.active) {
+  // v3.29.0：YouTube 影片頁不必（也不該）先進閱讀模式——那裡的閱讀模式是影院模式，
+  // 影片資料由 content/youtube-save.js 直接抽
+  const isYouTubeVideo = !!(state && state.siteMode === 'youtube-cinema');
+  if ((!state || !state.active) && !isYouTubeVideo) {
     const { toggleWithInjectionFallback } = self.__JReadPopup;
     const toggleResult = await toggleWithInjectionFallback(tabId, {
       sendMessage,

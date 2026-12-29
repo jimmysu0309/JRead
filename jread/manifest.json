@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JRead",
-  "version": "3.28.11",
+  "version": "3.29.0",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "minimum_chrome_version": "111",
@@ -64,6 +64,7 @@
         "content/floating-icon.js",
         "content/cinema-mode.js",
         "content/youtube-borderless.js",
+        "content/youtube-save.js",
         "content/x-thread.js",
         "content/fb-post.js",
         "content/detector.js",
