@@ -2336,6 +2336,10 @@
       if (item.__removeAttr && item.el.removeAttribute) {
         item.el.removeAttribute(item.__removeAttr);
       }
+      // v3.29.3：第二個要拿掉的 attr（補上去的原生 controls）
+      if (item.__removeAttr2 && item.el.removeAttribute) {
+        item.el.removeAttribute(item.__removeAttr2);
+      }
     }
   }
 
@@ -13776,6 +13780,10 @@
     if (!articleEl || !articleEl.querySelectorAll) return;
     for (const video of articleEl.querySelectorAll('video')) {
       if (video.hasAttribute('controls')) continue;
+      // v3.29.3：要按播放的內容影片（有封面、不自動播、不循環、不靜音）不是裝飾——
+      // Substack 自家播放器沒有原生 controls 又是 absolute，原本被這條整塊藏掉
+      //（判定與實例見 NS.isClickToPlayVideo）
+      if (NS.isClickToPlayVideo && NS.isClickToPlayVideo(video)) continue;
       if (isInPreserved(video)) continue;
       let cs;
       try { cs = window.getComputedStyle(video); } catch (_) { continue; }
@@ -13794,6 +13802,41 @@
       if (nonLinkProseWeight(wrapper) > HERO_VIDEO_WRAPPER_MAX_PROSE) continue;
       hide(wrapper, hidden);
     }
+  }
+
+  // ---- 主文內：要按播放的內容影片補原生控制列（v3.29.3，Substack 實證）----
+  // 自訂播放器的播放鍵是站方疊在影片上的 <button>，閱讀模式「按鈕一律清」之後影片
+  // 只剩一張封面、按不了。這類影片（NS.isClickToPlayVideo：有封面、不自動播、不循環、
+  // 不靜音，而且沒有原生 controls）補上瀏覽器原生控制列，退出閱讀模式時拿掉。
+  // 不碰：已有 controls 的、會自己播的裝飾影片、已被藏掉的（自己或祖先）、播放器外殼裡
+  // 沒有站方按鈕的（我們沒拿走任何東西就不補——維基的影片縮圖在靜態 HTML 裡沒有按鈕，
+  // 補了 controls 會觸發 styler「含 video[controls] 的祖先鏈一律 block＋影片撐滿寬」，
+  // 浮動 figure 的圖說被擠成 32px 寬的直條；語料庫 fa / he 維基實證）。
+  // 靜態（clean）與動態（observer 接到晚掛上的播放器）共用這一支
+  const NATIVE_CONTROLS_ATTR = 'data-jread-native-controls';
+  // 播放器外殼裡有沒有站方自己的控制鍵：從 video 往上最多 5 層，碰到含段落 / 標題或
+  // 第二支影片的容器就停（那已經不是這支影片的外殼）
+  function videoHasCustomControl(video, articleEl) {
+    let el = video.parentElement;
+    for (let i = 0; el && el !== articleEl && i < 5; i++, el = el.parentElement) {
+      if (el.querySelector('p, h1, h2, h3, h4, h5, h6') || el.querySelectorAll('video').length > 1) return false;
+      if (el.querySelector('button, [role="button"]')) return true;
+    }
+    return false;
+  }
+  function giveClickToPlayVideoControls(video, hidden, articleEl) {
+    if (!video || video.tagName !== 'VIDEO' || video.hasAttribute('controls')) return false;
+    if (!NS.isClickToPlayVideo || !NS.isClickToPlayVideo(video)) return false;
+    if (video.closest && video.closest('[data-jread-hidden="1"]')) return false;
+    if (!videoHasCustomControl(video, articleEl)) return false;
+    video.setAttribute('controls', '');
+    video.setAttribute(NATIVE_CONTROLS_ATTR, '1');
+    addStyleResets(hidden, [{ el: video, prev: {}, __removeAttr: NATIVE_CONTROLS_ATTR, __removeAttr2: 'controls' }]);
+    return true;
+  }
+  function giveClickToPlayVideosControls(articleEl, hidden) {
+    if (!articleEl || !articleEl.querySelectorAll) return;
+    for (const video of articleEl.querySelectorAll('video')) giveClickToPlayVideoControls(video, hidden, articleEl);
   }
 
   // ---- 主文內：影片被清掉後留下的「標題連結＋摘要」（v2.5.26，foxnews 實證）----
@@ -16085,6 +16128,13 @@
     // 時舊版仍 return，同批 addedNode 的 keyword container / button / heading 全
     // 漏清（React / Shinkansen 整棵 wrapper re-append 場景）。以下 recommendation /
     // Substack 分支同款修法。
+    // v3.29.3：晚掛上的自訂播放器（進閱讀模式後站方才把 <video> 放進佔位殼）補原生
+    // 控制列——與靜態 giveClickToPlayVideosControls 共用同一支；不 return，同批的按鈕
+    // 照常往下清
+    if (node.tagName === 'VIDEO') giveClickToPlayVideoControls(node, hiddenList, articleEl);
+    else if (node.querySelectorAll) {
+      for (const v of node.querySelectorAll('video')) giveClickToPlayVideoControls(v, hiddenList, articleEl);
+    }
     if (node.matches && node.matches(VIDEO_PLAYER_WIDGET_ROOT_SEL)) {
       if (hideVideoPlayerWidgetFrom(node, articleEl, hiddenList)) return;
     }
@@ -17529,6 +17579,8 @@
       safeRun(hideInsideArticleDecorativeLineSvgs, articleEl, hidden);
       safeRun(hideInsideArticleCtaIcons, articleEl, hidden);
       safeRun(hideInsideArticleViewCounts, articleEl, hidden);
+      // v3.29.3：站方播放鍵（按鈕）清完之後，要按播放的內容影片補原生控制列
+      safeRun(giveClickToPlayVideosControls, articleEl, hidden);
       safeRun(hideInsideArticleNav, articleEl, hidden);
       safeRun(hideInsideArticleFooter, articleEl, hidden);
       safeRun(hideInsideArticleDirectChildLinkBlocks, articleEl, hidden);
