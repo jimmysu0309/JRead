@@ -778,9 +778,31 @@
   }
 
   // ---- 工具 -------------------------------------------------------------
+  // v3.29.2：工具類 CSS 框架（Tailwind / UnoCSS / Windi）的「變體前綴」不是元件命名。
+  // `marker:text-current/50` 的 `marker` 指的是 `::marker` 偽元素、`md:` 是斷點、
+  // `hover:` 是狀態——冒號前面那段只說明「什麼情況下套用」，後面才是樣式本身，兩者
+  // 都不描述這個元素是什麼。拿前綴去比雜訊關鍵字會誤中：X 新版前端（Tailwind）長文
+  // 的編號清單 `<ol class="… list-decimal marker:text-current/50">` 命中 `marker`
+  // token，15 條預測（全文四分之三）整個被藏（Jimmy 2026-12-30 回報
+  // x.com/mustafasuleyman/status/2137942334503370810「只收到第一頁」）。
+  // 做法：class token 只留最後一個「不在括號裡的冒號」之後那段（`[&>li]:mt-2` → `mt-2`；
+  // `bg-[url(https://…)]` 的冒號在括號裡、不動）。沒有冒號的 token 原樣回傳。
+  function stripUtilityVariant(tok) {
+    if (tok.indexOf(':') < 0) return tok;
+    let depth = 0;
+    let cut = -1;
+    for (let i = 0; i < tok.length; i++) {
+      const c = tok[i];
+      if (c === '[' || c === '(') depth++;
+      else if (c === ']' || c === ')') depth--;
+      else if (c === ':' && depth <= 0) cut = i;
+    }
+    return cut >= 0 ? tok.slice(cut + 1) : tok;
+  }
+
   function markerOf(el) {
     // el.className 在 SVG 是 SVGAnimatedString，不是 string；用 classList 保險
-    const classList = Array.from(el.classList || []).join(' ');
+    const classList = Array.from(el.classList || []).map(stripUtilityVariant).join(' ');
     const id = el.id || '';
     return (classList + ' ' + id).toLowerCase();
   }
@@ -836,7 +858,7 @@
   function keywordHitIsOnlyHeadingSlugId(el) {
     const id = (el.id || '').toLowerCase();
     if (!id) return false;
-    const clsMarker = Array.from(el.classList || []).join(' ').toLowerCase();
+    const clsMarker = Array.from(el.classList || []).map(stripUtilityVariant).join(' ').toLowerCase();
     if (clsMarker && (NOISE_KEYWORD_RE.test(clsMarker) ||
         AD_BOUNDARY_RE.test(clsMarker) || AD_SUFFIX_RE.test(clsMarker))) return false;
     // 2026-10-07 review A-08：heading 自己掛 slug id（<h2 id="ad-hoc-workflows">）
@@ -1036,6 +1058,12 @@
     if (nonAnchorTextLen(el, lenOf || mainTextLen) < (minLen === undefined ? 100 : minLen)) return false;
     // figure/pre/code 內的 div 是圖說 / 程式碼結構，不是散文段落
     if (el.closest && el.closest('figure, pre, code')) return false;
+    return isInlineOnlyBlock(el);
+  }
+  // 子節點全是行內層級（tag 在 NS.INLINE_TEXT_TAGS，或 computed display 是 inline 家族）
+  // ＝這個區塊自己就是一段字，不是包著其他區塊的外殼。isProseParagraphDiv 與
+  // wrapperContainsMainContentP 的 <li> 那一輪共用
+  function isInlineOnlyBlock(el) {
     const inlineTags = (NS && NS.INLINE_TEXT_TAGS) || null;
     const win = el.ownerDocument && el.ownerDocument.defaultView;
     for (const ch of el.children) {
@@ -1087,6 +1115,18 @@
       if (acc >= 300) return true;
       // v1.7.76：WYSIWYG 段落 div（零 direct text、文字在 inline 巢狀內）
       if (isProseParagraphDiv(div)) return true;
+    }
+    // v3.29.2：清單項也是段落載體。編號 / 項目清單寫成的文章（「15 個預測」「10 個
+    // 理由」）每一項是一整段散文、直接放在 <li> 裡，沒有 <p> 也沒有 <div>——上面兩輪
+    // 都掃不到，整個清單對所有主文保護都是「無主文」（X 長文實例見 stripUtilityVariant
+    // 註解：15 項、每項約 500 字）。只認「子節點全是行內層級」的 <li>，文字量算非連結
+    // 的（推薦清單 / 目錄的 <li> 幾乎全是連結文字，不會因此享保護），門檻與 <p> 相同
+    for (const li of wrapper.querySelectorAll('li')) {
+      if (!isInlineOnlyBlock(li)) continue;
+      const ll = nonAnchorTextLen(li, mainTextLen);
+      if (ll >= 100) return true;
+      acc += ll;
+      if (acc >= 300) return true;
     }
     return false;
   }
