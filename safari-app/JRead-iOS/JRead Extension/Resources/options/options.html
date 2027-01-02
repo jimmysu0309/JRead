@@ -878,6 +878,36 @@
       margin: 32px 0 24px;
       font-style: italic;
     }
+
+    /* ==========================================================
+       深色介面（v3.30.0）——設定頁是瀏覽器分頁 / App 內頁，跟系統外觀（prefers-color-scheme）。
+       底 / 卡片 / 字對齊選單（popup.html）的深色變數；主色換成 Apple 深色系統藍 #0a84ff。
+       App 圖示色票與進度條預覽是所見即所得的樣本，不跟著變。
+       ========================================================== */
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --jr-primary-50:  #10284a;
+        --jr-primary-600: #0a84ff;
+        --jr-primary-700: #409cff;
+        --jr-neutral-50:  #161618;
+        --jr-neutral-100: #2e2e33;
+        --jr-neutral-200: #3a3a3f;
+        --jr-neutral-300: #4a4a50;
+        --jr-neutral-500: #98989f;
+        --jr-neutral-600: #b0b0b6;
+        --jr-neutral-700: #b8b8bf;
+        --jr-neutral-800: #e5e5ea;
+        --jr-neutral-900: #f2f2f5;
+        --jr-surface:     #1f1f22;
+        --jr-success-600: #30d158;
+        --jr-danger-600:  #ff6961;
+      }
+      .container { box-shadow: 0 4px 20px rgba(0, 0, 0, 0.4); }
+      .token-test-btn:hover { background: #333338; }
+      #shortcut-hint { color: #fcd9a8; }
+      #shortcut-hint:not(:empty) { background: #3a2a12; border-color: #7a5520; }
+    }
   </style>
 </head>
 <body>
